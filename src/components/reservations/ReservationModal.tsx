@@ -476,55 +476,27 @@ export function ReservationModal() {
         sanitized.waiter_id = data.waiter_id;
       }
 
-      let insertedData: any = null;
-      let error: any = null;
-
-      const result = await supabase
-        .from('reservations')
-        .insert(sanitized)
-        .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-        .single();
-      
-      insertedData = result.data;
-      error = result.error;
-
-      if (error && (
-        error.message.includes('is_prepayment') ||
-        error.message.includes('prepayment') ||
-        error.message.includes('payment_status') ||
-        error.message.includes('bizum') ||
-        error.message.includes('schema cache') ||
-        error.message.includes('column')
-      )) {
-        console.warn('Falling back insert without prepayment columns in modal...');
-        const fallbackSanitized = { ...sanitized };
-        delete fallbackSanitized.is_prepayment;
-        delete fallbackSanitized.prepayment_amount;
-        delete fallbackSanitized.prepayment_reason;
-        delete fallbackSanitized.payment_status;
-        delete fallbackSanitized.payment_method;
-        delete fallbackSanitized.bizum_phone;
-        delete fallbackSanitized.bizum_name;
-        delete fallbackSanitized.send_email;
-
-        const retryResult = await supabase
-          .from('reservations')
-          .insert(fallbackSanitized)
-          .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-          .single();
-        insertedData = retryResult.data;
-        error = retryResult.error;
-      }
+      // ui_create_reservation usa pg_advisory_xact_lock para evitar
+      // doble-booking cuando dos empleados guardan a la vez la misma mesa.
+      const { tenant_id: _tenantId, ...rpcPayload } = sanitized;
+      const { data: rpcData, error } = await supabase.rpc(
+        'ui_create_reservation',
+        { p_data: rpcPayload }
+      );
 
       if (error) {
-        toast.error('Error al guardar la reserva: ' + error.message);
+        if (error.message.includes('table_conflict')) {
+          toast.error('La mesa ya fue reservada por otro empleado en ese intervalo. Elige otra mesa o un horario diferente.');
+        } else {
+          toast.error('Error al guardar la reserva: ' + error.message);
+        }
         return;
       }
 
-      // Add to store
-      useReservationStore.setState((state) => ({
-        reservations: [insertedData, ...state.reservations]
-      }));
+      const insertedData: any = rpcData;
+
+      // Refresca el store para obtener la fila con relaciones
+      await useReservationStore.getState().fetchReservations();
 
       // Trigger actual email sending
       if ((data.send_email || prepaymentRequired) && data.guest_email) {
