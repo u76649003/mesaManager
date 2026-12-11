@@ -228,7 +228,7 @@ export function executeConsultarMesasLibres(
       r.date === targetDate &&
       !['cancelled', 'no_show', 'completed'].includes(r.status) &&
       target >= parseMinutes(r.time.slice(0, 5)) &&
-      target < parseMinutes(r.time.slice(0, 5)) + 90
+      target < parseMinutes(r.time.slice(0, 5)) + (r.duration_minutes ?? 90)
     );
   });
 
@@ -263,7 +263,7 @@ export function executeBuscarMejorMesa(
         r.date === targetDate &&
         !['cancelled', 'no_show', 'completed'].includes(r.status) &&
         target >= parseMinutes(r.time.slice(0, 5)) &&
-        target < parseMinutes(r.time.slice(0, 5)) + 90
+        target < parseMinutes(r.time.slice(0, 5)) + (r.duration_minutes ?? 90)
       );
     })
     .sort((a, b) => (a.capacity - party_size) - (b.capacity - party_size));
