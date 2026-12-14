@@ -40,3 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 *.apk
+
+# Android native module
+android-native/local.properties
+android-native/**/*.apk
+android-native/.gradle/
+android-native/app/build/

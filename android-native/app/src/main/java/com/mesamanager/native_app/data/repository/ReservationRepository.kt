@@ -1,0 +1,45 @@
+package com.mesamanager.native_app.data.repository
+
+import com.mesamanager.native_app.data.SupabaseClient
+import com.mesamanager.native_app.data.model.Reservation
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.rpc
+import kotlinx.serialization.Serializable
+
+class ReservationRepository {
+    private val db = SupabaseClient.client.postgrest
+
+    suspend fun getReservationsByDate(date: String): List<Reservation> =
+        db["reservations"].select {
+            filter {
+                eq("date", date)
+                neq("status", "cancelled")
+                neq("status", "no_show")
+            }
+        }.decodeList()
+
+    suspend fun createReservation(payload: ReservationPayload): Reservation {
+        return db.rpc("ui_create_reservation", mapOf("p_data" to payload))
+            .decodeSingle()
+    }
+}
+
+@Serializable
+data class ReservationPayload(
+    val guest_name: String,
+    val guest_phone: String? = null,
+    val guest_email: String? = null,
+    val party_size: Int,
+    val date: String,
+    val time: String,
+    val duration_minutes: Int = 90,
+    val notes: String? = null,
+    val table_id: String? = null,
+    val group_id: String? = null,
+    val room_id: String? = null,
+    val status: String = "confirmed",
+    val send_email: Boolean = false,
+    val is_prepayment: Boolean = false,
+    val prepayment_amount: Int = 0,
+    val payment_status: String = "no_payment_required",
+)
