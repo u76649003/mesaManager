@@ -271,9 +271,9 @@ fun FloorCanvas(
 ) {
     BoxWithConstraints(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Stone100)
-            .border(1.dp, Stone200, RoundedCornerShape(8.dp)),
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFEEF2ED))
+            .border(1.dp, Stone200, RoundedCornerShape(12.dp)),
     ) {
         val containerWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val containerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
@@ -281,58 +281,58 @@ fun FloorCanvas(
 
         val scaleX = containerWidthPx / canvasWidth
         val scaleY = containerHeightPx / canvasHeight
-        val scale = minOf(scaleX, scaleY) * 0.95f
+        val scale = minOf(scaleX, scaleY) * 0.92f
 
         val offsetX = (containerWidthPx - canvasWidth * scale) / 2f
         val offsetY = (containerHeightPx - canvasHeight * scale) / 2f
 
-        // Selection outline overlay
+        // Dashed selection outline when 2+ tables are picked
         if (selectedTableIds.size >= 2) {
-            val selectedTables = tables.filter { it.id in selectedTableIds }
-            val minX = selectedTables.minOf { it.position_x } * scale + offsetX - 4f
-            val minY = selectedTables.minOf { it.position_y } * scale + offsetY - 4f
-            val maxX = selectedTables.maxOf { it.position_x + 60f } * scale + offsetX + 4f
-            val maxY = selectedTables.maxOf { it.position_y + 60f } * scale + offsetY + 4f
-
+            val sel = tables.filter { it.id in selectedTableIds }
+            val tableSz = 60f
+            val minX = sel.minOf { it.position_x } * scale + offsetX - 6f
+            val minY = sel.minOf { it.position_y } * scale + offsetY - 6f
+            val maxX = sel.maxOf { it.position_x + tableSz } * scale + offsetX + 6f
+            val maxY = sel.maxOf { it.position_y + tableSz } * scale + offsetY + 6f
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
                     color = Color(0xFF166534),
                     topLeft = Offset(minX, minY),
                     size = Size(maxX - minX, maxY - minY),
-                    style = Stroke(
-                        width = 3f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 5f)),
-                    ),
+                    style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 6f))),
                 )
             }
         }
 
-        // Tables
+        // Draw each table
         tables.forEach { table ->
+            val tableSizePx = 60f * scale
             val xPx = table.position_x * scale + offsetX
             val yPx = table.position_y * scale + offsetY
-            val tableSizePx = 54f * scale
-
             val isSelected = table.id in selectedTableIds
-            val (bgColor, borderColor) = when {
-                isSelected -> Pair(Green50, Green800)
-                table.status == "occupied" -> Pair(Color(0xFFFFE4E4), RedTable)
-                table.status == "reserved" -> Pair(Color(0xFFFFEDD5), OrangeTable)
-                table.status == "cleaning" -> Pair(Color(0xFFFFFBEB), Color(0xFFEAB308))
-                else -> Pair(Color.White, Stone200)
+
+            // Status → fill color and border color (vivid, matches mockup)
+            val (bg, border, labelColor) = when {
+                isSelected -> Triple(Color(0xFF166534), Color(0xFF0F4522), Color.White)
+                table.status == "occupied" -> Triple(Color(0xFFDC2626), Color(0xFF991B1B), Color.White)
+                table.status == "reserved" -> Triple(Color(0xFFF97316), Color(0xFFC2410C), Color.White)
+                table.status == "cleaning" -> Triple(Color(0xFFFACC15), Color(0xFFB45309), Color(0xFF1C1917))
+                else -> Triple(Color.White, Color(0xFF9CA3AF), Color(0xFF1C1917))
             }
+
+            // Shape: "square"/"rectangle" → rounded rect, everything else → circle
+            val isCircle = table.shape != "square" && table.shape != "rectangle"
+            val clipShape = if (isCircle) androidx.compose.foundation.shape.CircleShape
+                           else RoundedCornerShape(6.dp)
 
             with(density) {
                 Box(
                     modifier = Modifier
                         .offset(x = xPx.toDp(), y = yPx.toDp())
                         .size(tableSizePx.toDp())
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(bgColor)
-                        .border(
-                            BorderStroke(if (isSelected) 3.dp else 1.dp, borderColor),
-                            RoundedCornerShape(6.dp),
-                        )
+                        .clip(clipShape)
+                        .background(bg)
+                        .border(BorderStroke(if (isSelected) 3.dp else 1.5.dp, border), clipShape)
                         .clickable { onTableClick(table.id) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -342,17 +342,18 @@ fun FloorCanvas(
                     ) {
                         Text(
                             text = table.label,
-                            fontSize = (10f * scale).coerceIn(8f, 16f).sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = (11f * scale).coerceIn(9f, 16f).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = labelColor,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         table.capacity?.let { cap ->
                             Text(
-                                text = "$cap",
-                                fontSize = (8f * scale).coerceIn(6f, 12f).sp,
-                                color = Stone500,
+                                text = "${cap}p",
+                                fontSize = (8f * scale).coerceIn(6f, 11f).sp,
+                                color = labelColor.copy(alpha = 0.75f),
                                 textAlign = TextAlign.Center,
                             )
                         }

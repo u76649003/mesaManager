@@ -22,6 +22,7 @@ import androidx.navigation.compose.rememberNavController
 import com.mesamanager.native_app.data.SupabaseClient
 import com.mesamanager.native_app.ui.agenda.AgendaScreen
 import com.mesamanager.native_app.ui.auth.LoginScreen
+import com.mesamanager.native_app.ui.hablar.HablarScreen
 import com.mesamanager.native_app.ui.service.ServiceScreen
 import com.mesamanager.native_app.ui.theme.Green800
 import io.github.jan.supabase.auth.auth
@@ -187,41 +188,3 @@ fun EquipoScreen() {
     }
 }
 
-@Composable
-fun HablarScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                Icons.Default.Mic,
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                tint = Green800,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text("Asistente de voz", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Integración de voz pendiente",
-                color = androidx.compose.ui.graphics.Color(0xFF78716C),
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.height(24.dp))
-            // What's needed note
-            Card(
-                modifier = Modifier.padding(horizontal = 32.dp),
-                colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFF0FDF4)),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Para activar la voz:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Green800)
-                    Spacer(Modifier.height(6.dp))
-                    Text("• Permiso RECORD_AUDIO", fontSize = 12.sp)
-                    Text("• Integración con API de voz (STT)", fontSize = 12.sp)
-                    Text("• Conexión al asistente del servidor", fontSize = 12.sp)
-                }
-            }
-        }
-    }
-}

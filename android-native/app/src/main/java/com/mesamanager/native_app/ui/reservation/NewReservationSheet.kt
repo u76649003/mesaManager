@@ -451,26 +451,29 @@ fun CompactFloorCanvas(
         tables.forEach { table ->
             val xPx = table.position_x * scale + offsetX
             val yPx = table.position_y * scale + offsetY
-            val tableSizePx = 48f * scale
+            val tableSizePx = 56f * scale
 
             val isSelected = table.id in selectedTableIds
-            val (bgColor, borderColor) = when {
-                isSelected -> Pair(Green50, Green800)
-                table.status == "occupied" -> Pair(Color(0xFFFFE4E4), RedTable)
-                table.status == "reserved" -> Pair(Color(0xFFFFEDD5), OrangeTable)
-                else -> Pair(Color.White, Stone200)
+            val (bg, border, labelColor) = when {
+                isSelected -> Triple(Color(0xFF166534), Color(0xFF0F4522), Color.White)
+                table.status == "occupied" -> Triple(Color(0xFFDC2626), Color(0xFF991B1B), Color.White)
+                table.status == "reserved" -> Triple(Color(0xFFF97316), Color(0xFFC2410C), Color.White)
+                else -> Triple(Color.White, Color(0xFF9CA3AF), Color(0xFF1C1917))
             }
+            val isCircle = table.shape != "square" && table.shape != "rectangle"
+            val clipShape = if (isCircle) androidx.compose.foundation.shape.CircleShape
+                           else RoundedCornerShape(4.dp)
 
             with(density) {
                 Box(
                     modifier = Modifier
                         .offset(x = xPx.toDp(), y = yPx.toDp())
                         .size(tableSizePx.toDp())
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(bgColor)
+                        .clip(clipShape)
+                        .background(bg)
                         .border(
-                            BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
-                            RoundedCornerShape(4.dp),
+                            BorderStroke(if (isSelected) 2.dp else 1.dp, border),
+                            clipShape,
                         )
                         .clickable {
                             if (table.status != "occupied") onTableClick(table.id)
@@ -480,7 +483,8 @@ fun CompactFloorCanvas(
                     Text(
                         text = table.label,
                         fontSize = (9f * scale).coerceIn(7f, 14f).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Bold,
+                        color = labelColor,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
