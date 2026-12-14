@@ -122,6 +122,7 @@ export interface StoreSnapshot {
     party_size: number;
     status: string;
     table_id?: string | null;
+    duration_minutes?: number | null;
   }>;
   todayReservations: Array<{
     id: string;
@@ -132,6 +133,7 @@ export interface StoreSnapshot {
     party_size: number;
     status: string;
     table_id?: string | null;
+    duration_minutes?: number | null;
     table?: { label: string } | null;
   }>;
   selectedDate: string;
