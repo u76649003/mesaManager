@@ -522,10 +522,72 @@ export function ReservationModal() {
     }
   };
 
-  /* ── Map picker table button ─────────────────────── */
+  /* ── Map picker — plano visual a escala ─────────── */
   const renderMapPicker = () => {
-    const activeRoom = rooms.find((r) => r.id === activeRoomId);
     const roomTables = tables.filter((t) => t.is_active && t.room_id === activeRoomId);
+
+    // Dimensiones de mesa según capacidad (misma lógica que FloorCanvas)
+    const getDim = (cap: number) => {
+      if (cap <= 2) return { w: 72, h: 72 };
+      if (cap <= 4) return { w: 90, h: 90 };
+      if (cap <= 6) return { w: 120, h: 80 };
+      return { w: 150, h: 90 };
+    };
+
+    // Calcular bounding box del conjunto de mesas
+    const CONTAINER_W = 390;
+    const CONTAINER_H = 300;
+    const PAD = 16;
+
+    let scale = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (roomTables.length > 0) {
+      const minX = Math.min(...roomTables.map((t) => t.position_x));
+      const minY = Math.min(...roomTables.map((t) => t.position_y));
+      const maxX = Math.max(...roomTables.map((t) => { const { w } = getDim(t.capacity ?? t.table_type?.capacity ?? 4); return t.position_x + w; }));
+      const maxY = Math.max(...roomTables.map((t) => { const { h } = getDim(t.capacity ?? t.table_type?.capacity ?? 4); return t.position_y + h; }));
+      const contentW = maxX - minX;
+      const contentH = maxY - minY;
+      scale = Math.min((CONTAINER_W - PAD * 2) / contentW, (CONTAINER_H - PAD * 2) / contentH, 1);
+      offsetX = PAD - minX * scale;
+      offsetY = PAD - minY * scale;
+    }
+
+    // Contorno de grupo seleccionado
+    const selTs = roomTables.filter((t) => selectedTables.includes(t.id));
+    let groupOverlay: React.ReactNode = null;
+    if (selTs.length >= 2) {
+      const pad = 10;
+      const gMinX = Math.min(...selTs.map((t) => t.position_x)) * scale + offsetX - pad;
+      const gMinY = Math.min(...selTs.map((t) => t.position_y)) * scale + offsetY - pad;
+      const gMaxX = Math.max(...selTs.map((t) => { const { w } = getDim(t.capacity ?? t.table_type?.capacity ?? 4); return t.position_x + w; })) * scale + offsetX + pad;
+      const gMaxY = Math.max(...selTs.map((t) => { const { h } = getDim(t.capacity ?? t.table_type?.capacity ?? 4); return t.position_y + h; })) * scale + offsetY + pad;
+      const totalCap = selTs.reduce((s, t) => s + (t.capacity ?? t.table_type?.capacity ?? 4), 0);
+      const groupLabel = selTs.map((t) => t.label).join(' + ') + ' · ' + totalCap + ' plazas';
+      groupOverlay = (
+        <div
+          style={{
+            position: 'absolute',
+            left: gMinX, top: gMinY,
+            width: gMaxX - gMinX, height: gMaxY - gMinY,
+            border: '2.5px dashed #15803d',
+            borderRadius: 12,
+            pointerEvents: 'none',
+            zIndex: 10,
+          }}
+        >
+          <span style={{
+            position: 'absolute', top: -11, left: '50%',
+            transform: 'translateX(-50%)',
+            background: '#15803d', color: 'white',
+            fontSize: 9, fontWeight: 900,
+            padding: '1px 8px', borderRadius: 20, whiteSpace: 'nowrap',
+          }}>{groupLabel}</span>
+        </div>
+      );
+    }
 
     return (
       <div className="border-2 border-stone-200 rounded-2xl overflow-hidden bg-stone-50">
@@ -548,16 +610,31 @@ export function ReservationModal() {
           ))}
         </div>
 
-        {/* Table grid list */}
-        <div className="p-3 grid grid-cols-4 gap-2">
+        {/* Plano visual a escala */}
+        <div
+          className="relative bg-white overflow-hidden"
+          style={{ width: '100%', height: CONTAINER_H }}
+        >
+          {roomTables.length === 0 && (
+            <p className="absolute inset-0 flex items-center justify-center text-slate-400 text-xs font-bold">Sin mesas en este salón</p>
+          )}
+          {groupOverlay}
           {roomTables.map((table) => {
             const isSelected = selectedTables.includes(table.id);
             const isOccupied = isTableReservedAtSlot(table.id);
             const cap = table.capacity ?? table.table_type?.capacity ?? 4;
+            const { w, h } = getDim(cap);
+            const shape = table.table_type?.shape;
+            const isCircle = shape === 'circle' || shape === 'oval';
+            const left = table.position_x * scale + offsetX;
+            const top  = table.position_y * scale + offsetY;
+            const tw   = w * scale;
+            const th   = h * scale;
             return (
               <button
                 key={table.id}
                 type="button"
+                title={`Mesa ${table.label} · ${cap}p`}
                 onClick={() => {
                   if (isOccupied) {
                     toast.warning(`Mesa ${table.label} ya reservada en este intervalo.`);
@@ -565,27 +642,35 @@ export function ReservationModal() {
                   }
                   toggleMapTable(table.id);
                 }}
-                className={cn(
-                  'py-2.5 rounded-xl border-2 text-center transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer',
-                  isOccupied
-                    ? 'bg-red-50 border-red-200 text-red-500 opacity-60 cursor-not-allowed'
-                    : isSelected
-                    ? 'bg-green-800 border-green-800 text-white shadow-sm'
-                    : 'bg-white border-stone-200 text-slate-700 hover:bg-stone-50'
-                )}
+                style={{
+                  position: 'absolute',
+                  left, top, width: tw, height: th,
+                  borderRadius: isCircle ? '50%' : 10 * scale,
+                  transform: table.rotation ? `rotate(${table.rotation}deg)` : undefined,
+                  transition: 'background 0.15s, border-color 0.15s',
+                  cursor: isOccupied ? 'not-allowed' : 'pointer',
+                  zIndex: 5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 1,
+                  border: isSelected ? '2.5px solid #15803d' : isOccupied ? '2px solid #fca5a5' : '2px solid #d1d5db',
+                  background: isSelected ? '#15803d' : isOccupied ? '#fff1f2' : '#ffffff',
+                  color: isSelected ? '#ffffff' : isOccupied ? '#ef4444' : '#374151',
+                  boxShadow: isSelected ? '0 2px 8px rgba(21,128,61,0.25)' : '0 1px 3px rgba(0,0,0,0.08)',
+                }}
               >
-                <span className="text-sm font-black leading-none">{table.label}</span>
-                <span className="text-[9px] font-bold opacity-80 leading-none">{cap}p</span>
+                <span style={{ fontSize: Math.max(9, 13 * scale), fontWeight: 900, lineHeight: 1 }}>{table.label}</span>
+                <span style={{ fontSize: Math.max(7, 9 * scale), fontWeight: 700, opacity: 0.8, lineHeight: 1 }}>{cap}p</span>
               </button>
             );
           })}
-          {roomTables.length === 0 && (
-            <p className="col-span-4 text-center py-4 text-slate-400 text-xs font-bold">Sin mesas en este salón</p>
-          )}
         </div>
 
+        {/* Resumen selección */}
         {selectedTables.length > 0 && (
-          <div className="px-3 pb-3">
+          <div className="px-3 py-2 border-t border-stone-200">
             <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-xl px-3 py-2">
               <span className="text-green-900 text-xs font-black">{getSelectionLabel()} · {getCapacityLabel()}</span>
               <button
@@ -598,6 +683,19 @@ export function ReservationModal() {
             </div>
           </div>
         )}
+
+        {/* Leyenda */}
+        <div className="flex gap-3 px-3 pb-2 pt-1">
+          <span className="flex items-center gap-1 text-[9px] font-bold text-slate-400">
+            <span className="w-3 h-3 rounded-sm bg-green-800 inline-block" /> Seleccionada
+          </span>
+          <span className="flex items-center gap-1 text-[9px] font-bold text-slate-400">
+            <span className="w-3 h-3 rounded-sm bg-red-50 border border-red-300 inline-block" /> Ocupada
+          </span>
+          <span className="flex items-center gap-1 text-[9px] font-bold text-slate-400">
+            <span className="w-3 h-3 rounded-sm bg-white border border-gray-300 inline-block" /> Libre
+          </span>
+        </div>
       </div>
     );
   };
