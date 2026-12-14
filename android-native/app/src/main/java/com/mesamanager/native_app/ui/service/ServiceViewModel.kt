@@ -71,6 +71,14 @@ class ServiceViewModel : ViewModel() {
 
     fun setDate(date: String) {
         selectedDate.value = date
+        viewModelScope.launch {
+            try {
+                upcomingReservations.value = reservationRepo
+                    .getReservationsByDate(date)
+                    .filter { it.status in listOf("confirmed", "pending") }
+                    .sortedBy { it.time }
+            } catch (_: Exception) {}
+        }
     }
 
     fun openNewReservation() {

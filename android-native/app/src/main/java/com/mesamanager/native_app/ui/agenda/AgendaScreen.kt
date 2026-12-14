@@ -283,10 +283,9 @@ fun ReservationCard(reservation: Reservation, modifier: Modifier = Modifier) {
                 )
             }
 
-            HorizontalDivider(
+            VerticalDivider(
                 modifier = Modifier
                     .height(48.dp)
-                    .width(1.dp)
                     .padding(horizontal = 4.dp),
                 color = Stone200,
             )
