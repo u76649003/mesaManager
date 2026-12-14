@@ -2,10 +2,12 @@ package com.mesamanager.native_app.ui.service
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.repository.FloorRepository
+import com.mesamanager.native_app.data.repository.ReservationRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
@@ -14,6 +16,7 @@ import kotlinx.datetime.todayIn
 
 class ServiceViewModel : ViewModel() {
     private val floorRepo = FloorRepository()
+    private val reservationRepo = ReservationRepository()
 
     val rooms = MutableStateFlow<List<Room>>(emptyList())
     val tables = MutableStateFlow<List<Table>>(emptyList())
@@ -26,6 +29,7 @@ class ServiceViewModel : ViewModel() {
     val showNewReservation = MutableStateFlow(false)
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
+    val upcomingReservations = MutableStateFlow<List<Reservation>>(emptyList())
 
     init {
         load()
@@ -43,6 +47,10 @@ class ServiceViewModel : ViewModel() {
                 }
                 tables.value = floorRepo.getAllTables()
                 shifts.value = floorRepo.getShifts()
+                upcomingReservations.value = reservationRepo
+                    .getReservationsByDate(selectedDate.value)
+                    .filter { it.status in listOf("confirmed", "pending") }
+                    .sortedBy { it.time }
             } catch (e: Exception) {
                 errorMessage.value = e.message
             } finally {

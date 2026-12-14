@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
@@ -50,6 +52,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
     val selectedTableIds by viewModel.selectedTableIds.collectAsState()
     val showNewReservation by viewModel.showNewReservation.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val upcomingReservations by viewModel.upcomingReservations.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -73,17 +76,18 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                 title = {
                     Column {
                         Text(
-                            "Servicio",
+                            "MesaManager",
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                         )
-                        activeShift?.let {
-                            Text(
-                                it.name,
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.8f),
-                            )
-                        }
+                        Text(
+                            buildString {
+                                append(formatDateShort(selectedDate))
+                                activeShift?.let { append(" · ${it.name}") }
+                            },
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
@@ -146,6 +150,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    // Floor plan — main content area
                     if (roomTables.isNotEmpty()) {
                         FloorCanvas(
                             tables = roomTables,
@@ -155,8 +160,8 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                             onTableClick = { viewModel.toggleTableSelection(it) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(360.dp)
-                                .padding(8.dp),
+                                .height(340.dp)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                     } else {
                         Box(
@@ -169,6 +174,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                         }
                     }
 
+                    // Combined tables banner
                     if (selectedTableIds.size >= 2) {
                         val selectedTables = roomTables.filter { it.id in selectedTableIds }
                         val totalCapacity = selectedTables.sumOf { it.capacity ?: 0 }
@@ -189,6 +195,9 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                             )
                         }
                     }
+
+                    // Próximas llegadas section
+                    ProximasLlegadasSection(reservations = upcomingReservations)
 
                     Spacer(modifier = Modifier.height(80.dp))
                 }
@@ -350,6 +359,110 @@ fun FloorCanvas(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProximasLlegadasSection(reservations: List<Reservation>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Próximas llegadas",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                color = Stone900,
+            )
+            Text(
+                "${reservations.size}",
+                fontSize = 13.sp,
+                color = Stone500,
+            )
+        }
+
+        if (reservations.isEmpty()) {
+            Text(
+                "Sin reservas pendientes",
+                color = Stone500,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        } else {
+            reservations.take(5).forEach { reservation ->
+                ProximasLlegadasRow(reservation)
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun ProximasLlegadasRow(reservation: Reservation) {
+    val statusColor = when (reservation.status) {
+        "confirmed" -> Color(0xFF166534)
+        "pending" -> Color(0xFFD97706)
+        else -> Stone500
+    }
+    val statusLabel = when (reservation.status) {
+        "confirmed" -> "Confirmada"
+        "pending" -> "Pendiente"
+        else -> reservation.status
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                reservation.time.take(5),
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = Stone900,
+                modifier = Modifier.width(44.dp),
+            )
+            Text(
+                reservation.guest_name,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${reservation.party_size}p",
+                fontSize = 13.sp,
+                color = Stone500,
+            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = statusColor.copy(alpha = 0.1f),
+            ) {
+                Text(
+                    statusLabel,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    color = statusColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
         }
     }

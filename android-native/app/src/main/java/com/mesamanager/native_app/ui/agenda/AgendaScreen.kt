@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,6 +36,14 @@ fun AgendaScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showNewReservation by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    // Group reservations by hour (HH from time string)
+    val grouped: Map<String, List<Reservation>> = remember(reservations) {
+        reservations
+            .sortedBy { it.time }
+            .groupBy { it.time.take(2) + ":00" }
+    }
 
     Scaffold(
         topBar = {
@@ -53,22 +60,12 @@ fun AgendaScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
                 actions = {
-                    // Date picker button
                     IconButton(onClick = { showDatePicker = true }) {
                         Icon(
                             Icons.Default.CalendarToday,
                             contentDescription = "Cambiar fecha",
                             tint = Color.White,
                         )
-                    }
-                    // Ver plano button
-                    TextButton(
-                        onClick = onNavigateToService,
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
-                    ) {
-                        Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Ver plano", fontSize = 13.sp)
                     }
                 },
             )
@@ -83,29 +80,56 @@ fun AgendaScreen(
             }
         },
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(Stone50),
         ) {
+            // Día / Semana tab strip
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color.White,
+                contentColor = Green800,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Día") },
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Semana") },
+                )
+            }
+
             when {
                 isLoading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = Green800,
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = Green800)
+                    }
+                }
+                selectedTab == 1 -> {
+                    // Week view placeholder
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Vista semanal próximamente", color = Stone500)
+                    }
                 }
                 reservations.isEmpty() -> {
                     Column(
-                        modifier = Modifier.align(Alignment.Center),
+                        modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            "Sin reservas para este día",
-                            color = Stone500,
-                            fontSize = 16.sp,
-                        )
+                        Text("Sin reservas para este día", color = Stone500, fontSize = 16.sp)
                         Spacer(Modifier.height(8.dp))
                         TextButton(onClick = { showNewReservation = true }) {
                             Text("Crear reserva", color = Green800)
@@ -115,20 +139,53 @@ fun AgendaScreen(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         item {
                             Text(
                                 "${reservations.size} reservas",
                                 color = Stone500,
                                 fontSize = 13.sp,
-                                modifier = Modifier.padding(bottom = 4.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
-                        items(reservations) { reservation ->
-                            ReservationCard(reservation)
+
+                        grouped.forEach { (hourLabel, hourReservations) ->
+                            item {
+                                // Hour header
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        hourLabel,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = Green800,
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.weight(1f),
+                                        color = Stone200,
+                                    )
+                                    Text(
+                                        "${hourReservations.size}",
+                                        fontSize = 12.sp,
+                                        color = Stone500,
+                                    )
+                                }
+                            }
+                            items(hourReservations) { reservation ->
+                                ReservationCard(
+                                    reservation = reservation,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                                )
+                            }
                         }
+
                         item { Spacer(Modifier.height(72.dp)) }
                     }
                 }
@@ -179,7 +236,7 @@ fun AgendaScreen(
 }
 
 @Composable
-fun ReservationCard(reservation: Reservation) {
+fun ReservationCard(reservation: Reservation, modifier: Modifier = Modifier) {
     val statusColor = when (reservation.status) {
         "confirmed" -> Color(0xFF166534)
         "seated" -> Color(0xFF1D4ED8)
@@ -198,7 +255,7 @@ fun ReservationCard(reservation: Reservation) {
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
@@ -226,7 +283,7 @@ fun ReservationCard(reservation: Reservation) {
                 )
             }
 
-            Divider(
+            HorizontalDivider(
                 modifier = Modifier
                     .height(48.dp)
                     .width(1.dp)
@@ -245,13 +302,6 @@ fun ReservationCard(reservation: Reservation) {
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                 )
-                reservation.table_id?.let {
-                    Text(
-                        text = "Mesa $it",
-                        fontSize = 12.sp,
-                        color = Stone500,
-                    )
-                }
                 reservation.guest_phone?.let {
                     Text(text = it, fontSize = 12.sp, color = Stone500)
                 }
