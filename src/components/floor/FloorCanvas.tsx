@@ -701,6 +701,59 @@ export function FloorCanvas({ room, onTableClick, onRoomChange }: FloorCanvasPro
                 return <MergeOverlay key={group.id} group={group} tables={memberTables} />;
               })}
 
+            {/* Preview contorno de selección múltiple (Nueva reserva) */}
+            {selectedTableIds.length >= 2 && (() => {
+              const selTs = roomTables.filter((t: Table) => selectedTableIds.includes(t.id));
+              if (selTs.length < 2) return null;
+              const getDim = (cap: number) => {
+                if (cap <= 2) return { w: 72, h: 72 };
+                if (cap <= 4) return { w: 90, h: 90 };
+                if (cap <= 6) return { w: 120, h: 80 };
+                return { w: 150, h: 90 };
+              };
+              const pad = 18;
+              const minX = Math.min(...selTs.map((t: Table) => t.position_x)) - pad;
+              const minY = Math.min(...selTs.map((t: Table) => t.position_y)) - pad;
+              const maxX = Math.max(...selTs.map((t: Table) => {
+                const { w } = getDim(t.capacity ?? t.table_type?.capacity ?? 4);
+                return t.position_x + w;
+              })) + pad;
+              const maxY = Math.max(...selTs.map((t: Table) => {
+                const { h } = getDim(t.capacity ?? t.table_type?.capacity ?? 4);
+                return t.position_y + h;
+              })) + pad;
+              const totalCap = selTs.reduce((sum: number, t: Table) => sum + (t.capacity ?? t.table_type?.capacity ?? 4), 0);
+              const label = selTs.map((t: Table) => t.label).join(' + ') + ' · ' + totalCap + ' plazas';
+              return (
+                <div
+                  key="preview-group"
+                  style={{
+                    position: 'absolute',
+                    left: minX, top: minY,
+                    width: maxX - minX, height: maxY - minY,
+                    border: '3px dashed #15803d',
+                    borderRadius: 18,
+                    pointerEvents: 'none',
+                    zIndex: 20,
+                  }}
+                >
+                  <span style={{
+                    position: 'absolute',
+                    top: -13, left: '50%',
+                    transform: 'translateX(-50%)',
+                    background: '#15803d',
+                    color: 'white',
+                    fontSize: 10,
+                    fontWeight: 900,
+                    padding: '2px 10px',
+                    borderRadius: 20,
+                    whiteSpace: 'nowrap',
+                    letterSpacing: '0.03em',
+                  }}>{label}</span>
+                </div>
+              );
+            })()}
+
             {/* Mesas */}
             {roomTables.map((table: Table) => {
               const isSeated = table.status === 'occupied' || table.current_reservation?.status === 'seated';
