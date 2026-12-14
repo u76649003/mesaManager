@@ -2,15 +2,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 function cleanTextForSpeech(input: string): string {
   return input
-    // Remove markdown symbols
     .replace(/[*#_~`>[\]()]/g, ' ')
-    // Replace currency and common symbols with Spanish words
     .replace(/€/g, ' euros ')
     .replace(/&/g, ' y ')
     .replace(/%/g, ' por ciento ')
-    // Remove emojis
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
-    // Normalize extra spaces
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -33,7 +29,6 @@ function splitIntoSpeechChunks(text: string, maxChunkLen = 140): string[] {
       if (trimmed.length <= maxChunkLen) {
         current = trimmed;
       } else {
-        // Further split by comma or words if a single sentence is very long
         const parts = trimmed.split(/([,:]\s*)/);
         let sub = '';
         for (const part of parts) {
@@ -49,13 +44,39 @@ function splitIntoSpeechChunks(text: string, maxChunkLen = 140): string[] {
     }
   }
 
-  if (current.trim()) {
-    chunks.push(current.trim());
-  }
-
+  if (current.trim()) chunks.push(current.trim());
   return chunks.length ? chunks : [text.slice(0, maxChunkLen)];
 }
 
+// ── OpenAI TTS (best quality, requires OPENAI_API_KEY) ────────
+async function fetchOpenAIAudio(text: string, apiKey: string): Promise<Buffer | null> {
+  try {
+    const response = await fetch('https://api.openai.com/v1/audio/speech', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'tts-1',
+        input: text,
+        voice: 'nova',   // natural, warm female voice
+        speed: 1.0,
+        response_format: 'mp3',
+      }),
+    });
+
+    if (response.ok) {
+      const buf = Buffer.from(await response.arrayBuffer());
+      if (buf.byteLength > 100) return buf;
+    }
+  } catch (err) {
+    console.warn('[TTS] OpenAI TTS failed:', err);
+  }
+  return null;
+}
+
+// ── Microsoft Edge Neural TTS (es-ES-ElviraNeural) ────────────
 async function fetchEdgeNeuralAudio(chunk: string): Promise<Buffer | null> {
   try {
     const escaped = chunk.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -75,47 +96,38 @@ async function fetchEdgeNeuralAudio(chunk: string): Promise<Buffer | null> {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
         },
         body: ssml,
-        next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(5000),
       }
     );
 
     if (response.ok) {
-      const arrayBuffer = await response.arrayBuffer();
-      if (arrayBuffer.byteLength > 100) {
-        return Buffer.from(arrayBuffer);
-      }
+      const buf = Buffer.from(await response.arrayBuffer());
+      if (buf.byteLength > 100) return buf;
     }
   } catch (err) {
-    console.warn('[TTS] Edge Neural Speech fetch failed, falling back to Google:', err);
+    console.warn('[TTS] Edge Neural TTS failed:', err);
   }
   return null;
 }
 
-async function fetchAudioChunk(chunk: string): Promise<Buffer> {
-  const neuralBuffer = await fetchEdgeNeuralAudio(chunk);
-  if (neuralBuffer) return neuralBuffer;
-
+// ── Google Translate TTS (last resort) ────────────────────────
+async function fetchGoogleAudio(chunk: string): Promise<Buffer> {
   const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=es&client=tw-ob`;
   const response = await fetch(url, {
     headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       'Referer': 'https://translate.google.com/',
     },
-    // Cache repeated phrases for instant response
     next: { revalidate: 86400 },
   });
 
-  if (!response.ok) {
-    throw new Error(`TTS upstream returned status ${response.status}`);
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
-  return Buffer.from(arrayBuffer);
+  if (!response.ok) throw new Error(`Google TTS ${response.status}`);
+  return Buffer.from(await response.arrayBuffer());
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const textParam = req.nextUrl.searchParams.get('text');
-  if (!textParam || !textParam.trim()) {
+  if (!textParam?.trim()) {
     return NextResponse.json({ error: 'Text parameter is required' }, { status: 400 });
   }
 
@@ -124,12 +136,36 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'No readable speech text' }, { status: 400 });
   }
 
-  try {
-    const chunks = splitIntoSpeechChunks(cleaned);
-    const audioBuffers = await Promise.all(chunks.map(fetchAudioChunk));
-    const combined = Buffer.concat(audioBuffers);
+  const openaiKey = process.env.OPENAI_API_KEY || null;
 
-    return new NextResponse(combined, {
+  try {
+    let combined: Buffer;
+
+    if (openaiKey) {
+      // OpenAI TTS: single call for the full text (no need to chunk)
+      const buf = await fetchOpenAIAudio(cleaned, openaiKey);
+      if (buf) {
+        combined = buf;
+      } else {
+        // Fallback to Edge Neural per chunk
+        const chunks = splitIntoSpeechChunks(cleaned);
+        const buffers = await Promise.all(chunks.map(async (c) => {
+          const b = await fetchEdgeNeuralAudio(c);
+          return b ?? await fetchGoogleAudio(c);
+        }));
+        combined = Buffer.concat(buffers);
+      }
+    } else {
+      // No OpenAI key: Edge Neural → Google Translate
+      const chunks = splitIntoSpeechChunks(cleaned);
+      const buffers = await Promise.all(chunks.map(async (c) => {
+        const b = await fetchEdgeNeuralAudio(c);
+        return b ?? await fetchGoogleAudio(c);
+      }));
+      combined = Buffer.concat(buffers);
+    }
+
+    return new NextResponse(combined.buffer as ArrayBuffer, {
       status: 200,
       headers: {
         'Content-Type': 'audio/mpeg',
@@ -138,10 +174,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       },
     });
   } catch (error) {
-    console.error('[TTS-API] Error generating speech audio:', error);
-    return NextResponse.json(
-      { error: 'Failed to synthesize speech audio' },
-      { status: 500 }
-    );
+    console.error('[TTS-API] Error generating speech:', error);
+    return NextResponse.json({ error: 'Failed to synthesize speech' }, { status: 500 });
   }
 }

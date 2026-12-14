@@ -5,11 +5,9 @@
 // Returns null if AI is unavailable → caller uses parseAssistantIntent fallback.
 // Returns an AIResponseKind object on success.
 //
-// Provider priority: LOCAL (llama.cpp) → OLLAMA (HTTP) → parseAssistantIntent
-// The local provider is initialized lazily on first call.
+// Single provider: Gemini via /api/assistant/chat
 
 import { callAssistantChat } from './ollama';
-import { localLlamaProvider } from './localProvider';
 import {
   AI_TOOLS, ALLOWED_TOOLS,
   executeConsultarEstado,
@@ -32,7 +30,6 @@ import type {
   ConversationSession,
   StoreSnapshot,
   AIToolCall,
-  AIMessage,
 } from './types';
 
 // Mutation tool names — these produce proposals, not direct execution
@@ -52,40 +49,6 @@ function abortPreviousRequest(): AbortController {
   return activeController;
 }
 
-// ── Provider chain ───────────────────────────────────────────
-// Tries LOCAL (llama.cpp) first, then OLLAMA (HTTP), then returns null.
-
-let localInitStarted = false;
-
-async function callAIWithFallback(
-  messages: import('./types').AIMessage[],
-  tools: import('./types').AITool[],
-  restaurantContext: string,
-  signal: AbortSignal
-): Promise<import('./types').AIProviderResponse | null> {
-  // ── 1. Try LOCAL provider ──────────────────────────────────
-  if (!localInitStarted) {
-    localInitStarted = true;
-    void localLlamaProvider.initialize(); // kick off async init in background
-  }
-
-  if (localLlamaProvider.available) {
-    try {
-      console.info('[AI] Using LOCAL provider (llama.cpp)');
-      const result = await localLlamaProvider.chat(messages, tools, signal);
-      if (result.finish_reason !== 'error') return result;
-      console.warn('[AI] LOCAL provider returned error — falling back to Ollama');
-    } catch (err) {
-      console.warn('[AI] LOCAL provider threw:', err, '— falling back to Ollama');
-    }
-  } else {
-    console.info('[AI] LOCAL provider not ready — trying Ollama');
-  }
-
-  // ── 2. Try OLLAMA provider (HTTP) ─────────────────────────
-  return callAssistantChat({ messages, tools, restaurantContext }, signal);
-}
-
 // ── Main entry ───────────────────────────────────────────────
 export async function processWithAI(
   command: string,
@@ -101,7 +64,6 @@ export async function processWithAI(
   // ── Build/update system message ──────────────────────────
   const restaurantContext = buildRestaurantContext(store);
   const systemPrompt = buildSystemPrompt(assistantName, restaurantContext);
-  // Always update the first (system) message with fresh context
   if (session.messages[0]?.role === 'system') {
     session.messages[0].content = systemPrompt;
   }
@@ -109,17 +71,16 @@ export async function processWithAI(
   // ── Add user turn ────────────────────────────────────────
   addUserMessage(session, command);
 
-  // ── Call AI (LOCAL → OLLAMA → null) ──────────────────────
+  // ── Call Gemini ──────────────────────────────────────────
   const controller = abortPreviousRequest();
   console.info('[AI] Processing:', command);
 
-  const aiResponse = await callAIWithFallback(
-    session.messages, AI_TOOLS, restaurantContext, controller.signal
+  const aiResponse = await callAssistantChat(
+    { messages: session.messages, tools: AI_TOOLS, restaurantContext },
+    controller.signal
   );
 
   if (!aiResponse) {
-    // AI unavailable — remove the user message we just added so fallback
-    // processes it cleanly (it will call parseAssistantIntent directly)
     session.messages.pop();
     return null;
   }
@@ -128,7 +89,6 @@ export async function processWithAI(
 
   // ── Handle tool calls ────────────────────────────────────
   if (aiResponse.finish_reason === 'tool_calls' && aiResponse.tool_calls?.length) {
-    // Validate whitelist
     const invalid = aiResponse.tool_calls.find((tc) => !ALLOWED_TOOLS.has(tc.function.name));
     if (invalid) {
       console.warn('[AI] Blocked unknown tool:', invalid.function.name);
@@ -136,20 +96,17 @@ export async function processWithAI(
       return { kind: 'text', text: 'No puedo hacer eso ahora mismo.' };
     }
 
-    // Add assistant message with tool_calls (required by spec)
     session.messages.push({
       role: 'assistant',
       content: aiResponse.content ?? '',
       tool_calls: aiResponse.tool_calls,
     });
 
-    // Execute each tool
     const toolResults: Array<{ id: string; result: string }> = [];
     for (const tc of aiResponse.tool_calls) {
       const result = await executeTool(tc, store, session, assistantName);
       toolResults.push({ id: tc.id, result: JSON.stringify(result.data) });
 
-      // Mutation tools produce a proposal — return it immediately
       if (result.kind === 'proposal') {
         addToolResult(session, tc.id, JSON.stringify(result.data));
         return {
@@ -162,19 +119,18 @@ export async function processWithAI(
       }
     }
 
-    // Add tool results to history
     for (const tr of toolResults) {
       addToolResult(session, tr.id, tr.result);
     }
 
-    // Make a second AI call to get the natural-language response
+    // Second call to get natural-language response
     const controller2 = abortPreviousRequest();
-    const followUp = await callAIWithFallback(
-      session.messages, AI_TOOLS, restaurantContext, controller2.signal
+    const followUp = await callAssistantChat(
+      { messages: session.messages, tools: AI_TOOLS, restaurantContext },
+      controller2.signal
     );
 
     if (!followUp || !followUp.content) {
-      // Fallback: summarise results ourselves
       const summaries = toolResults.map((tr) => tr.result).join('\n');
       addAssistantMessage(session, summaries);
       return { kind: 'text', text: formatFallbackSummary(toolResults) };
@@ -218,7 +174,6 @@ async function executeTool(
 
     case 'consultar_mesas_libres': {
       const data = executeConsultarMesasLibres(args as Parameters<typeof executeConsultarMesasLibres>[0], toolCtx);
-      // Update structured context with search results
       if ('mesas' in data && Array.isArray((data as { mesas: Array<{ label: string }> }).mesas)) {
         updateContext(session, {
           lastSearchResults: (data as { mesas: Array<{ label: string }> }).mesas.map((m) => m.label),
@@ -256,17 +211,9 @@ async function executeTool(
       return { kind: 'data', data: executeConsultarReservasHoy(toolCtx) };
 
     case 'consultar_reservas_fecha': {
-      // Simple data return; actual Supabase query handled by API route
       const dateStr = args.date as string;
       if (!dateStr) return { kind: 'data', data: { error: 'Falta la fecha' } };
-      return {
-        kind: 'data',
-        data: {
-          _action: 'fetch_reservations_date',
-          date: dateStr,
-          // The API route will handle this; we return a marker for the follow-up
-        },
-      };
+      return { kind: 'data', data: { _action: 'fetch_reservations_date', date: dateStr } };
     }
 
     case 'crear_reserva': {
@@ -283,7 +230,6 @@ async function executeTool(
       const noteStr = notes ? ` (Nota: ${notes})` : '';
       const contactStr = guest_phone ? ` · Tel: ${guest_phone}` : guest_email ? ` · Email: ${guest_email}` : '';
 
-      // Find table if label provided, or automatically recommend best available
       let resolvedTable = table_label
         ? store.tables.find((t) => t.label.toLocaleLowerCase('es-ES') === table_label.toLocaleLowerCase('es-ES'))
         : null;
@@ -299,10 +245,8 @@ async function executeTool(
       const summary = `Crear reserva para ${guest_name}, ${party_size} personas, el ${normDate} a las ${normTime}${mesaStr}${noteStr}${contactStr}.`;
       const operation: Record<string, unknown> = {
         action: 'create_reservation',
-        guest_name,
-        party_size,
-        date: normDate,
-        time: normTime,
+        guest_name, party_size,
+        date: normDate, time: normTime,
         duration_minutes: duration_minutes ?? 90,
         notes,
         ...(guest_phone ? { guest_phone } : {}),
@@ -317,7 +261,6 @@ async function executeTool(
       const { reservation_id, date, time, party_size } = args as {
         reservation_id: string; date?: string; time?: string; party_size?: number;
       };
-      // Try to resolve by ID, number, or from context
       const resolvedId = reservation_id || session.context.activeReservationId;
       if (!resolvedId) return { kind: 'data', data: { error: 'No sé qué reserva modificar' } };
 
