@@ -363,9 +363,9 @@ export function TableDetailModal({ table, onClose }: TableDetailModalProps) {
 
                     {table.status === 'reserved' && isToday && (
                       <ActionButton
-                        icon={<CheckCircle2 size={18} />}
-                        label="Sentar Clientes (Confirmar Llegada)"
-                        color="indigo"
+                        icon={<CheckCircle2 size={20} />}
+                        label="✅ Ha llegado — Sentar"
+                        color="green"
                         onClick={handleSeat}
                       />
                     )}
@@ -397,12 +397,13 @@ function ActionButton({
 }: {
   icon: React.ReactNode;
   label: string;
-  color: 'indigo' | 'emerald' | 'violet' | 'red' | 'slate';
+  color: 'indigo' | 'emerald' | 'green' | 'violet' | 'red' | 'slate';
   onClick: () => void;
 }) {
   const colors = {
     indigo:  'bg-blue-600 hover:bg-blue-700 text-white border-2 border-blue-600 shadow-md shadow-blue-600/10 py-3.5 rounded-2xl text-sm font-black',
     emerald: 'bg-emerald-600 hover:bg-emerald-700 text-white border-2 border-emerald-600 shadow-md shadow-emerald-600/10 py-3.5 rounded-2xl text-sm font-black',
+    green:   'bg-green-700 hover:bg-green-800 text-white border-2 border-green-700 shadow-md shadow-green-700/15 py-4 rounded-2xl text-base font-black',
     violet:  'bg-violet-650 hover:bg-violet-750 text-white border-2 border-violet-650 shadow-md shadow-violet-600/10 py-3.5 rounded-2xl text-sm font-black',
     red:     'bg-red-600 hover:bg-red-700 text-white border-2 border-red-600 shadow-md shadow-red-600/10 py-3.5 rounded-2xl text-sm font-black',
     slate:   'bg-slate-100 hover:bg-slate-200 text-slate-800 border-2 border-slate-300 py-3.5 rounded-2xl text-sm font-black',

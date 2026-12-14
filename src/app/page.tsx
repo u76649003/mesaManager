@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -18,7 +19,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
 import type { Table, Room } from '@/types';
 
-export default function DashboardPage() {
+function DashboardPageInner() {
   const {
     rooms,
     tables,
@@ -44,7 +45,17 @@ export default function DashboardPage() {
     selectedShiftId,
     setSelectedShift,
     selectedDate,
+    setSelectedDate,
   } = useReservationStore();
+
+  // Apply ?date= param from Agenda "Ver plano" link
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    const dateParam = searchParams.get('date');
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      setSelectedDate(dateParam);
+    }
+  }, [searchParams, setSelectedDate]);
 
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
   const isMobile = useIsMobile();
@@ -407,9 +418,9 @@ export default function DashboardPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-100 text-slate-900 flex items-center justify-center">
+      <div className="min-h-screen bg-stone-50 text-slate-900 flex items-center justify-center">
         <div className="text-center space-y-4">
-          <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="w-12 h-12 border-4 border-green-800 border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-slate-650 text-sm font-bold">Cargando gestión de sala...</p>
         </div>
       </div>
@@ -418,7 +429,7 @@ export default function DashboardPage() {
 
   if (!activeRoom) {
     return (
-      <div className="min-h-screen bg-slate-100 text-slate-900 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-stone-50 text-slate-900 flex items-center justify-center p-6">
         <div className="text-center space-y-4 max-w-md">
           <h2 className="text-2xl font-black">No se encontraron salones</h2>
           <p className="text-slate-600 font-bold">
@@ -457,7 +468,7 @@ export default function DashboardPage() {
               className={cn(
                 "flex-1 py-2 text-sm font-black rounded-xl transition-all cursor-pointer text-center",
                 activeView === 'map'
-                  ? "bg-blue-600 text-white shadow-md"
+                  ? "bg-green-800 text-white shadow-md"
                   : "text-slate-650 hover:text-slate-900"
               )}
             >
@@ -468,7 +479,7 @@ export default function DashboardPage() {
               className={cn(
                 "flex-1 py-2 text-sm font-black rounded-xl transition-all cursor-pointer text-center",
                 activeView === 'list'
-                  ? "bg-blue-600 text-white shadow-md"
+                  ? "bg-green-800 text-white shadow-md"
                   : "text-slate-650 hover:text-slate-900"
               )}
             >
@@ -477,7 +488,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Vista dividida: Lista izquierda + Canvas derecho */}
+        {/* Vista dividida: Lista izquierda + Canvas centro + Próximas llegadas derecha */}
         <div className="dashboard-split flex-1 overflow-hidden">
           {/* Columna 1: Lista de Reservas (Izquierda en PC, pestaña en Móvil) */}
           <div className={cn("h-full flex-col overflow-hidden", isMobile ? (activeView === 'list' ? "flex" : "hidden") : "flex")}>
@@ -496,7 +507,7 @@ export default function DashboardPage() {
             />
           </div>
 
-          {/* Columna 2: Plano de Sala y Mandos (Derecha en PC, pestaña en Móvil) */}
+          {/* Columna 2: Plano de Sala y Mandos (Centro en PC, pestaña en Móvil) */}
           <div className={cn("flex-col p-1.5 md:p-3 gap-2 md:gap-3 overflow-hidden flex-1", isMobile ? (activeView === 'map' ? "flex" : "hidden") : "flex")}>
 
             {/* Cabecera del plano con Leyenda y Selector de Horas (Timeline) */}
@@ -619,7 +630,7 @@ export default function DashboardPage() {
                                 className={cn(
                                   "px-2.5 md:px-3.5 py-1 md:py-1.5 rounded-xl border text-[10px] md:text-xs font-bold transition-all shrink-0 flex items-center gap-1 md:gap-1.5",
                                   isActive
-                                    ? "bg-blue-600 border-blue-650 text-white shadow-md cursor-pointer border-2"
+                                    ? "bg-green-800 border-green-800 text-white shadow-md cursor-pointer border-2"
                                     : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-950 cursor-pointer border-2"
                                 )}
                               >
@@ -646,6 +657,18 @@ export default function DashboardPage() {
               onTableClick={(table) => setSelectedTable(table)}
             />
           </div>
+
+          {/* Columna 3: Próximas llegadas (solo desktop) */}
+          <ProximasLlegadas
+            reservations={reservations}
+            tables={tables}
+            onReservationClick={(res) => {
+              if (res.table_id) {
+                const t = tables.find((t) => t.id === res.table_id);
+                if (t) { setSelectedTable(t); selectTable(t.id); }
+              }
+            }}
+          />
         </div>
       </div>
 
@@ -851,6 +874,92 @@ export default function DashboardPage() {
           );
         })()}
       </AnimatePresence>
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense>
+      <DashboardPageInner />
+    </Suspense>
+  );
+}
+
+interface ProximasLlegadasProps {
+  reservations: any[];
+  tables: any[];
+  onReservationClick: (res: any) => void;
+}
+
+function ProximasLlegadas({ reservations, tables, onReservationClick }: ProximasLlegadasProps) {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+
+  const upcoming = reservations
+    .filter((r) => {
+      if (r.date !== todayStr) return false;
+      if (r.status === 'cancelled' || r.status === 'no_show' || r.status === 'completed') return false;
+      const [h, m] = r.time.slice(0, 5).split(':').map(Number);
+      const rMin = h * 60 + m;
+      return rMin >= nowMin - 30 && rMin <= nowMin + 180; // -30 min to +3 hours
+    })
+    .sort((a, b) => a.time.localeCompare(b.time))
+    .slice(0, 12);
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'confirmed': return { label: 'Confirmada', bg: 'bg-amber-100', text: 'text-amber-800' };
+      case 'seated':    return { label: 'En sala',    bg: 'bg-red-100',   text: 'text-red-800' };
+      case 'pending':   return { label: 'Pendiente',  bg: 'bg-slate-100', text: 'text-slate-700' };
+      default:          return { label: status,       bg: 'bg-slate-100', text: 'text-slate-700' };
+    }
+  };
+
+  return (
+    <div className="hidden xl:flex flex-col w-[220px] shrink-0 border-l-2 border-stone-200 bg-stone-50 overflow-hidden">
+      <div className="px-4 py-3 border-b border-stone-200">
+        <h3 className="text-xs font-black text-slate-700 uppercase tracking-wider">Próximas llegadas</h3>
+        <p className="text-[10px] text-slate-400 font-bold mt-0.5">Próximas 3 horas</p>
+      </div>
+      <div className="flex-1 overflow-y-auto py-2">
+        {upcoming.length === 0 ? (
+          <div className="px-4 py-6 text-center">
+            <p className="text-slate-400 text-xs font-bold">Sin llegadas próximas</p>
+          </div>
+        ) : (
+          <ul className="space-y-1 px-2">
+            {upcoming.map((res) => {
+              const badge = getStatusBadge(res.status);
+              const tableLabel = res.table_id
+                ? tables.find((t: any) => t.id === res.table_id)?.label ?? '—'
+                : '—';
+              return (
+                <li key={res.id}>
+                  <button
+                    onClick={() => onReservationClick(res)}
+                    className="w-full text-left px-3 py-2.5 rounded-2xl hover:bg-stone-100 transition-colors border-2 border-transparent hover:border-stone-200 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <span className="text-sm font-black text-slate-900">{res.time.slice(0, 5)}</span>
+                      <span className={cn('text-[9px] font-black px-1.5 py-0.5 rounded-lg uppercase tracking-wide', badge.bg, badge.text)}>
+                        {badge.label}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-700 truncate leading-tight">{res.guest_name}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-[10px] text-slate-400 font-bold">👥 {res.party_size}</span>
+                      {tableLabel !== '—' && (
+                        <span className="text-[10px] text-slate-400 font-bold">· M{tableLabel}</span>
+                      )}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

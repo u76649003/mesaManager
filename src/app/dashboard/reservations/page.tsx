@@ -42,6 +42,7 @@ import {
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { cn, getStatusColor, getStatusLabel } from '@/lib/utils';
+import Link from 'next/link';
 import type { Reservation, Room, Shift, Table, TableGroup } from '@/types';
 
 export default function ReservationsCalendarPage() {
@@ -859,6 +860,19 @@ function DayCalendarView({
 
   return (
     <div className="space-y-6">
+      {/* Acceso rápido al plano para esta fecha */}
+      <div className="flex items-center justify-between">
+        <p className="text-xs text-slate-500 font-bold">
+          {format(date, "EEEE, d 'de' MMMM", { locale: es })}
+        </p>
+        <Link
+          href={`/?date=${dateStr}`}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-800 text-white text-xs font-black hover:bg-green-700 transition-colors shadow-sm"
+        >
+          🗺️ Ver plano
+        </Link>
+      </div>
+
       {pendingPaymentRes.length > 0 && (
         <div className="p-5 bg-amber-50/50 border-2 border-amber-250 rounded-3xl space-y-4 shadow-sm">
           <div className="flex items-center gap-2 border-b border-amber-200 pb-3">
