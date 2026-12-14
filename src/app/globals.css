@@ -172,12 +172,18 @@ body {
    ============================================================ */
 .dashboard-split {
   display: grid;
-  grid-template-columns: 360px 1fr;
+  grid-template-columns: 360px 1fr 220px;
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  gap: 16px;
+  gap: 0;
+}
+
+@media (max-width: 1279px) {
+  .dashboard-split {
+    grid-template-columns: 360px 1fr;
+  }
 }
 
 @media (max-width: 1023px) {

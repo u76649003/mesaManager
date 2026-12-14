@@ -53,11 +53,11 @@ export function Sidebar({ activeRoom, rooms, onRoomChange }: SidebarProps) {
   return (
     <>
       {/* Desktop Sidebar (hidden on mobile) */}
-      <aside className={cn("sidebar flex-col justify-between h-screen border-r-2 border-slate-200 bg-white p-6 w-[240px] shrink-0 z-40", isMobile ? "hidden" : "flex")}>
+      <aside className={cn("sidebar flex-col justify-between h-screen border-r-2 border-stone-200 bg-stone-50 p-6 w-[240px] shrink-0 z-40", isMobile ? "hidden" : "flex")}>
 
         {/* Brand Header */}
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 border border-blue-550 shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-green-800 flex items-center justify-center text-white shadow-md shadow-green-800/20 border border-green-700 shrink-0">
             <ChefHat size={24} />
           </div>
           <div className="min-w-0">
@@ -70,7 +70,7 @@ export function Sidebar({ activeRoom, rooms, onRoomChange }: SidebarProps) {
           </div>
         </div>
 
-        <div className="h-[1.5px] bg-slate-100 mb-4 w-full" />
+        <div className="h-[1.5px] bg-stone-200 mb-4 w-full" />
 
         {/* Navigation list */}
         <nav className="flex flex-col gap-2 flex-1 overflow-y-auto">
@@ -83,8 +83,8 @@ export function Sidebar({ activeRoom, rooms, onRoomChange }: SidebarProps) {
                 className={cn(
                   'flex items-center gap-3.5 px-4 py-3.5 rounded-2xl transition-all cursor-pointer border-2 text-sm font-bold',
                   isActive
-                    ? 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-600/15'
-                    : 'text-slate-650 border-transparent hover:bg-slate-50 hover:text-slate-900'
+                    ? 'bg-green-800 border-green-800 text-white shadow-lg shadow-green-800/15'
+                    : 'text-slate-650 border-transparent hover:bg-stone-100 hover:text-slate-900'
                 )}
               >
                 <Icon size={20} className="shrink-0" />
@@ -108,11 +108,11 @@ export function Sidebar({ activeRoom, rooms, onRoomChange }: SidebarProps) {
                     className={cn(
                       'w-full flex items-center gap-3 px-4 py-3 rounded-2xl transition-all border-2 text-xs font-bold text-left cursor-pointer',
                       isSelected
-                        ? 'bg-slate-100 border-slate-300 text-slate-900 shadow-sm'
-                        : 'text-slate-650 border-transparent hover:bg-slate-50 hover:text-slate-900'
+                        ? 'bg-stone-100 border-stone-300 text-slate-900 shadow-sm'
+                        : 'text-slate-650 border-transparent hover:bg-stone-100 hover:text-slate-900'
                     )}
                   >
-                    <MapPin size={16} className={cn("shrink-0", isSelected ? "text-blue-600" : "text-slate-400")} />
+                    <MapPin size={16} className={cn("shrink-0", isSelected ? "text-green-700" : "text-slate-400")} />
                     <span className="truncate">{room.name}</span>
                   </button>
                 );
@@ -121,7 +121,7 @@ export function Sidebar({ activeRoom, rooms, onRoomChange }: SidebarProps) {
           )}
         </nav>
 
-        <div className="h-[1.5px] bg-slate-100 my-4 w-full" />
+        <div className="h-[1.5px] bg-stone-200 my-4 w-full" />
 
         {/* Footer Profile & Logout */}
         <div className="flex flex-col gap-3 mt-auto">
@@ -152,7 +152,7 @@ export function Sidebar({ activeRoom, rooms, onRoomChange }: SidebarProps) {
       </aside>
 
       {/* Mobile Bottom Navigation (hidden on desktop) */}
-      <div className={cn("fixed bottom-0 left-0 right-0 h-16 bg-white/90 backdrop-blur-lg border-t border-slate-200 z-[9999] items-center justify-around px-2 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)] text-slate-800", isMobile ? "flex" : "hidden")}>
+      <div className={cn("fixed bottom-0 left-0 right-0 h-16 bg-stone-50/90 backdrop-blur-lg border-t border-stone-200 z-[9999] items-center justify-around px-2 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)] text-slate-800", isMobile ? "flex" : "hidden")}>
 
         {NAV_ITEMS.map(({ icon: Icon, label, id, href }) => {
           const isActive = activeNav === id;
@@ -162,13 +162,13 @@ export function Sidebar({ activeRoom, rooms, onRoomChange }: SidebarProps) {
               href={href}
               className={cn(
                 'flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-all relative',
-                isActive ? 'text-blue-600' : 'text-slate-450 hover:text-slate-900'
+                isActive ? 'text-green-700' : 'text-slate-450 hover:text-slate-900'
               )}
             >
               {isActive && (
                 <motion.div
                   layoutId="mobileNavActive"
-                  className="absolute -top-1 w-10 h-1 bg-blue-600 rounded-full"
+                  className="absolute -top-1 w-10 h-1 bg-green-700 rounded-full"
                   transition={{ type: 'spring', stiffness: 380, damping: 30 }}
                 />
               )}
