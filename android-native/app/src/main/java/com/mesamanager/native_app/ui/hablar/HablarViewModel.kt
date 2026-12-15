@@ -92,6 +92,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var sessionJob: Job? = null
+    private var listeningTimeout: Job? = null
 
     // Legacy pending reservation — used as fallback when AI is unavailable
     private var pendingReservation: PendingReservation? = null
@@ -152,17 +153,30 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStartListening() {
         mode.value = VoiceMode.LISTENING
+        listeningTimeout?.cancel()
+        listeningTimeout = viewModelScope.launch {
+            delay(10_000L)
+            if (mode.value == VoiceMode.LISTENING) {
+                mode.value = VoiceMode.IDLE
+                partialText.value = ""
+            }
+        }
     }
 
     fun onPartialResult(text: String) { partialText.value = text }
 
-    fun onRecognitionError() { partialText.value = ""; mode.value = VoiceMode.IDLE }
+    fun onRecognitionError() {
+        listeningTimeout?.cancel()
+        partialText.value = ""
+        mode.value = VoiceMode.IDLE
+    }
 
     /**
      * Entry point for every recognition result.
      * Routes to AI pipeline first; falls back to legacy regex NLP on failure.
      */
     fun onCommandReceived(raw: String) {
+        listeningTimeout?.cancel()
         partialText.value = ""
         val text = raw.trim().lowercase()
         if (text.isBlank()) { mode.value = VoiceMode.IDLE; return }
@@ -178,17 +192,22 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 val greeting = "Dime."
                 messages.value = messages.value + ChatMessage(greeting, isUser = false)
                 mode.value = VoiceMode.SPEAKING
-                speakAndWait(greeting)
+                try { speakAndWait(greeting) } catch (_: Exception) {}
                 mode.value = VoiceMode.IDLE
             }
             return
         }
 
         viewModelScope.launch {
-            val response = routeCommand(command)
+            val response = try {
+                routeCommand(command)
+            } catch (e: Exception) {
+                Log.e(TAG, "routeCommand failed", e)
+                "Ha habido un error. Inténtalo de nuevo."
+            }
             messages.value = messages.value + ChatMessage(response, isUser = false)
             mode.value = VoiceMode.SPEAKING
-            speakAndWait(response)
+            try { speakAndWait(response) } catch (_: Exception) {}
             mode.value = VoiceMode.IDLE
         }
     }

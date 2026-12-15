@@ -62,7 +62,11 @@ fun VoiceFab(
     val mode by vm.mode.collectAsState()
     var hasPermission by remember { mutableStateOf(false) }
 
-    val recognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
+    val recognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else null
+    }
 
     fun buildIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -74,19 +78,29 @@ fun VoiceFab(
 
     fun startListening() {
         if (hasPermission && mode == VoiceMode.IDLE) {
-            recognizer.stopListening()   // safety: cancel any lingering session first
+            recognizer?.stopListening()   // safety: cancel any lingering session first
             vm.onStartListening()
-            recognizer.startListening(buildIntent())
+            recognizer?.startListening(buildIntent())
         }
     }
 
-    recognizer.setRecognitionListener(object : RecognitionListener {
+    recognizer?.setRecognitionListener(object : RecognitionListener {
         override fun onReadyForSpeech(p: Bundle?) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rms: Float) {}
         override fun onBufferReceived(b: ByteArray?) {}
         override fun onEndOfSpeech() {}
-        override fun onError(e: Int) { vm.onRecognitionError() }
+        override fun onError(e: Int) {
+            when (e) {
+                SpeechRecognizer.ERROR_NO_MATCH,
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> vm.onRecognitionError()
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                    recognizer?.cancel()
+                    vm.onRecognitionError()
+                }
+                else -> vm.onRecognitionError()
+            }
+        }
         override fun onResults(r: Bundle?) {
             val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
             vm.onCommandReceived(text)
@@ -110,7 +124,7 @@ fun VoiceFab(
     // Stop recognizer while processing/speaking to prevent self-listening
     LaunchedEffect(mode) {
         when (mode) {
-            VoiceMode.PROCESSING, VoiceMode.SPEAKING -> recognizer.stopListening()
+            VoiceMode.PROCESSING, VoiceMode.SPEAKING -> recognizer?.stopListening()
             VoiceMode.IDLE -> {
                 // Brief pause before restarting so TTS audio tail doesn't get captured
                 kotlinx.coroutines.delay(600)
@@ -121,7 +135,7 @@ fun VoiceFab(
     }
 
     DisposableEffect(Unit) {
-        onDispose { recognizer.stopListening(); recognizer.destroy() }
+        onDispose { recognizer?.stopListening(); recognizer?.destroy() }
     }
 
     // Pulse animation
