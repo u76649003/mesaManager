@@ -56,6 +56,8 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
     val selectedTableIds by viewModel.selectedTableIds.collectAsState()
     val showNewReservation by viewModel.showNewReservation.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val errorMessage by viewModel.errorMessage.collectAsState()
+    val selectedShift by viewModel.selectedShift.collectAsState()
     val upcomingReservations by viewModel.upcomingReservations.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
@@ -129,6 +131,37 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                 .padding(innerPadding)
                 .background(Stone50),
         ) {
+            // Turno selector (Desayuno / Comida / Cena / Noche)
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items(ServiceShift.entries) { shift ->
+                    FilterChip(
+                        selected = shift == selectedShift,
+                        onClick = { viewModel.selectShift(shift) },
+                        label = {
+                            Text(
+                                shift.label,
+                                fontSize = 13.sp,
+                                color = if (shift == selectedShift) Color.White else Stone900,
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Stone100,
+                            selectedContainerColor = Green800,
+                            labelColor = Stone900,
+                            selectedLabelColor = Color.White,
+                        ),
+                        border = null,
+                    )
+                }
+            }
+
             if (rooms.isNotEmpty()) {
                 LazyRow(
                     modifier = Modifier
@@ -145,6 +178,13 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                         )
                     }
                 }
+            }
+
+            errorMessage?.let { msg ->
+                ServiceErrorBanner(
+                    message = msg,
+                    onRetry = { viewModel.load() },
+                )
             }
 
             if (isLoading) {
@@ -273,6 +313,43 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                 viewModel.load()
             },
         )
+    }
+}
+
+@Composable
+fun ServiceErrorBanner(message: String, onRetry: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        color = Color(0xFFFEE2E2),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                message.ifBlank { "Error al cargar el servicio" },
+                color = Color(0xFFB91C1C),
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = onRetry,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFB91C1C),
+                    contentColor = Color.White,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("Reintentar", fontSize = 13.sp)
+            }
+        }
     }
 }
 
