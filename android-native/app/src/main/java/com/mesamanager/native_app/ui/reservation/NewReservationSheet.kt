@@ -12,6 +12,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.*
@@ -64,7 +67,6 @@ fun NewReservationSheet(
     var showRoomDropdown by remember { mutableStateOf(false) }
     var showDurationDropdown by remember { mutableStateOf(false) }
     var showPhoneField by remember { mutableStateOf(false) }
-    var showEmailField by remember { mutableStateOf(false) }
     var showNotesField by remember { mutableStateOf(false) }
     var notesText by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -89,6 +91,8 @@ fun NewReservationSheet(
 
     val roomTables = tables.filter { it.room_id == selectedRoomId }
     val selectedRoom = rooms.find { it.id == selectedRoomId }
+    val selectedTables = roomTables.filter { it.id in selectedTableIds }
+    val totalCapacity = selectedTables.sumOf { it.capacity ?: 0 }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -154,7 +158,15 @@ fun NewReservationSheet(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("Personas", fontSize = 12.sp, color = Stone500)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = Stone500)
+                            Spacer(Modifier.width(3.dp))
+                            Text("Comensales", fontSize = 11.sp, color = Stone500)
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
@@ -235,6 +247,30 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(8.dp))
 
+                // Capacity warning
+                if (totalCapacity > 0 && partySize > totalCapacity) {
+                    val overflow = partySize - totalCapacity
+                    val bgColor = if (overflow <= 2) Color(0xFFFEF3C7) else Color(0xFFFFEDD5)
+                    val borderCol = if (overflow <= 2) Color(0xFFF59E0B) else Color(0xFFF97316)
+                    val warningMsg = if (overflow <= 2)
+                        "La mesa tiene capacidad para $totalCapacity personas. Se necesitarán sillas adicionales."
+                    else
+                        "Para $partySize comensales es mejor unir mesas. Puedes seleccionar mesas adicionales en el plano."
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bgColor, RoundedCornerShape(8.dp))
+                            .border(1.dp, borderCol, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("⚠️", fontSize = 15.sp)
+                        Text(warningMsg, fontSize = 12.sp, color = Color(0xFF92400E))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 // 2b. Row: room
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
@@ -313,13 +349,38 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(8.dp))
 
-                // 5. Phone / Email / Notes (collapsible extras)
+                // Email (always visible)
+                OutlinedTextField(
+                    value = guestEmail,
+                    onValueChange = { viewModel.guestEmail.value = it },
+                    label = { Text("Email (opcional)") },
+                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = Stone500) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Enviar confirmación por email", fontSize = 13.sp, color = Stone500)
+                    Switch(
+                        checked = sendEmail,
+                        onCheckedChange = { if (guestEmail.isNotBlank()) viewModel.sendEmail.value = it },
+                        enabled = guestEmail.isNotBlank(),
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Green800),
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                // 5. Phone / Notes (collapsible extras)
                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     TextButton(onClick = { showPhoneField = !showPhoneField }) {
                         Text(if (showPhoneField) "− Tel." else "+ Tel.", color = Green800, fontSize = 13.sp)
-                    }
-                    TextButton(onClick = { showEmailField = !showEmailField }) {
-                        Text(if (showEmailField) "− Email" else "+ Email", color = Green800, fontSize = 13.sp)
                     }
                     TextButton(onClick = { showNotesField = !showNotesField }) {
                         Text(if (showNotesField) "− Notas" else "+ Notas", color = Green800, fontSize = 13.sp)
@@ -336,40 +397,17 @@ fun NewReservationSheet(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                if (showEmailField) {
-                    OutlinedTextField(
-                        value = guestEmail,
-                        onValueChange = { viewModel.guestEmail.value = it },
-                        label = { Text("Email (opcional)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    )
-                    if (guestEmail.isNotBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Enviar confirmación por email", fontSize = 13.sp, color = Stone500)
-                            Switch(
-                                checked = sendEmail,
-                                onCheckedChange = { viewModel.sendEmail.value = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Green800),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
+
                 if (showNotesField) {
                     OutlinedTextField(
                         value = notesText,
                         onValueChange = { notesText = it; viewModel.notes.value = it },
-                        label = { Text("Notas (alergias, trona, mesa con vista…)") },
+                        label = { Text("Notas") },
+                        placeholder = { Text("Alergias, celebración, preferencias de mesa…", color = Stone500) },
+                        leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null, tint = Stone500) },
                         modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
+                        minLines = 3,
+                        maxLines = 5,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     )
                     Spacer(Modifier.height(8.dp))
@@ -379,12 +417,10 @@ fun NewReservationSheet(
 
                 // 6. Summary
                 if (guestName.isNotBlank() || selectedTableIds.isNotEmpty()) {
-                    val selectedTables = roomTables.filter { it.id in selectedTableIds }
-                    val totalCap = selectedTables.sumOf { it.capacity ?: 0 }
                     val tableLabel = when {
                         selectedTables.isEmpty() -> "Sin mesa asignada"
                         selectedTables.size == 1 -> "Mesa ${selectedTables[0].label}"
-                        else -> selectedTables.joinToString(" + ") { it.label } + " · $totalCap plazas"
+                        else -> selectedTables.joinToString(" + ") { it.label } + " · $totalCapacity plazas"
                     }
 
                     Card(

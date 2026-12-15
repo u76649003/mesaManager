@@ -63,6 +63,13 @@ class AISettings(context: Context) {
     val geminiEnabled: Boolean
         get() = geminiApiKey.isNotBlank()
 
+    // ── Web app ───────────────────────────────────────────────────────────────
+
+    /** Base URL of the web app — used to build payment links sent to guests. */
+    var webBaseUrl: String
+        get() = prefs.getString("web_base_url", "") ?: ""
+        set(v) = prefs.edit().putString("web_base_url", v.trimEnd('/')).apply()
+
     // ── Provider preference ───────────────────────────────────────────────────
 
     /**

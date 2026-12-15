@@ -43,6 +43,7 @@ import com.mesamanager.native_app.ui.floor.tableDim
 import com.mesamanager.native_app.ui.floor.tableColors
 import com.mesamanager.native_app.ui.hablar.HablarViewModel
 import com.mesamanager.native_app.ui.hablar.VoiceFab
+import com.mesamanager.native_app.ui.hablar.VoiceMode
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
@@ -70,6 +71,9 @@ fun ServiceScreen(
     val upcomingReservations by viewModel.upcomingReservations.collectAsState()
     val overdueReservations by viewModel.overdueReservations.collectAsState()
     val currentTime by viewModel.currentTime.collectAsState()
+    val voiceMode by voiceVm.mode.collectAsState()
+    val voiceMessages by voiceVm.messages.collectAsState()
+    val lastAssistantMessage = voiceMessages.lastOrNull { !it.isUser }
 
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -143,12 +147,16 @@ fun ServiceScreen(
             }
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .background(Stone50),
+                .padding(innerPadding),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Stone50),
+            ) {
             // Turno selector (Desayuno / Comida / Cena / Noche)
             LazyRow(
                 modifier = Modifier
@@ -262,6 +270,11 @@ fun ServiceScreen(
                         val selectedTables = roomTables.filter { it.id in selectedTableIds }
                         val totalCapacity = selectedTables.sumOf { it.capacity ?: 0 }
                         val labels = selectedTables.joinToString(" + ") { it.label }
+                        val bannerText = if (totalCapacity > 0) {
+                            "$labels · $totalCapacity plazas combinadas"
+                        } else {
+                            "$labels · ${selectedTables.size} mesas combinadas"
+                        }
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -270,7 +283,7 @@ fun ServiceScreen(
                             border = BorderStroke(1.dp, Green800),
                         ) {
                             Text(
-                                "$labels · $totalCapacity plazas combinadas",
+                                bannerText,
                                 modifier = Modifier.padding(12.dp),
                                 color = Green800,
                                 fontWeight = FontWeight.Medium,
@@ -299,6 +312,42 @@ fun ServiceScreen(
                     }
 
                     Spacer(modifier = Modifier.height(80.dp))
+                }
+            }
+        }
+
+            // Voice response overlay — appears above the FAB when assistant speaks
+            androidx.compose.animation.AnimatedVisibility(
+                visible = voiceMode == VoiceMode.SPEAKING || voiceMode == VoiceMode.PROCESSING,
+                enter = androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 76.dp),
+            ) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (voiceMode == VoiceMode.PROCESSING) {
+                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                        Text(
+                            text = if (voiceMode == VoiceMode.PROCESSING) "Procesando…"
+                                   else lastAssistantMessage?.text ?: "…",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
