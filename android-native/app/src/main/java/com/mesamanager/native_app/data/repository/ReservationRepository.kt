@@ -18,6 +18,39 @@ class ReservationRepository {
             }
         }.decodeList()
 
+    suspend fun getAllReservations(startDate: String, endDate: String): List<Reservation> =
+        db["reservations"].select {
+            filter {
+                gte("date", startDate)
+                lte("date", endDate)
+                neq("status", "cancelled")
+            }
+        }.decodeList()
+
+    suspend fun updateReservationStatus(id: String, status: String) {
+        db["reservations"].update(mapOf("status" to status)) {
+            filter { eq("id", id) }
+        }
+    }
+
+    suspend fun cancelReservation(id: String) {
+        updateReservationStatus(id, "cancelled")
+    }
+
+    suspend fun updateReservationFields(id: String, fields: Map<String, String>) {
+        if (fields.isEmpty()) return
+        // Build a map of Any? for the update
+        val updates: Map<String, Any?> = fields.entries.associate { (k, v) ->
+            k to when (k) {
+                "party_size" -> v.toIntOrNull() ?: v
+                else -> v
+            }
+        }
+        db["reservations"].update(updates) {
+            filter { eq("id", id) }
+        }
+    }
+
     suspend fun createReservation(payload: ReservationPayload): Reservation {
         return db.rpc("ui_create_reservation", mapOf("p_data" to payload))
             .decodeSingle()

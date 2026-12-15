@@ -1,10 +1,10 @@
 package com.mesamanager.native_app.ui.reservation
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,24 +13,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.data.model.Table
+import com.mesamanager.native_app.ui.floor.drawTableFull
+import com.mesamanager.native_app.ui.floor.tableDim
+import com.mesamanager.native_app.ui.floor.tableColors
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -60,6 +60,8 @@ fun NewReservationSheet(
     var showTimePicker by remember { mutableStateOf(false) }
     var showRoomDropdown by remember { mutableStateOf(false) }
     var showPhoneField by remember { mutableStateOf(false) }
+    var showNotesField by remember { mutableStateOf(false) }
+    var notesText by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -86,6 +88,7 @@ fun NewReservationSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Stone50,
     ) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -95,6 +98,7 @@ fun NewReservationSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(innerPadding)
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
@@ -268,13 +272,22 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(8.dp))
 
-                // 5. Phone (collapsible)
-                TextButton(onClick = { showPhoneField = !showPhoneField }) {
-                    Text(
-                        if (showPhoneField) "− Ocultar teléfono" else "+ Añadir teléfono",
-                        color = Green800,
-                        fontSize = 13.sp,
-                    )
+                // 5. Phone + Notes (collapsible extras)
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                    TextButton(onClick = { showPhoneField = !showPhoneField }) {
+                        Text(
+                            if (showPhoneField) "− Tel." else "+ Tel.",
+                            color = Green800,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    TextButton(onClick = { showNotesField = !showNotesField }) {
+                        Text(
+                            if (showNotesField) "− Notas" else "+ Notas",
+                            color = Green800,
+                            fontSize = 13.sp,
+                        )
+                    }
                 }
                 if (showPhoneField) {
                     OutlinedTextField(
@@ -285,9 +298,21 @@ fun NewReservationSheet(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     )
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (showNotesField) {
+                    OutlinedTextField(
+                        value = notesText,
+                        onValueChange = { notesText = it; viewModel.notes.value = it },
+                        label = { Text("Notas (opcional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 3,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    )
+                    Spacer(Modifier.height(8.dp))
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(8.dp))
 
                 // 6. Summary
                 if (guestName.isNotBlank() || selectedTableIds.isNotEmpty()) {
@@ -407,89 +432,67 @@ fun CompactFloorCanvas(
     onTableClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val textPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val subPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.argb(217, 255, 255, 255)
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Stone100)
-            .border(1.dp, Stone200, RoundedCornerShape(8.dp)),
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFEEF2ED))
+            .border(1.dp, Stone200, RoundedCornerShape(12.dp)),
     ) {
-        val containerWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        val containerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
-        val density = LocalDensity.current
+        val containerW = with(LocalDensity.current) { maxWidth.toPx() }
+        val containerH = with(LocalDensity.current) { maxHeight.toPx() }
+        val scale = minOf(containerW / canvasWidth, containerH / canvasHeight) * 0.88f
+        val offsetX = (containerW - canvasWidth * scale) / 2f
+        val offsetY = (containerH - canvasHeight * scale) / 2f
 
-        val scaleX = containerWidthPx / canvasWidth
-        val scaleY = containerHeightPx / canvasHeight
-        val scale = minOf(scaleX, scaleY) * 0.95f
-
-        val offsetX = (containerWidthPx - canvasWidth * scale) / 2f
-        val offsetY = (containerHeightPx - canvasHeight * scale) / 2f
-
-        // Selection outline overlay
-        if (selectedTableIds.size >= 2) {
-            val selectedTables = tables.filter { it.id in selectedTableIds }
-            val minX = selectedTables.minOf { it.position_x } * scale + offsetX - 4f
-            val minY = selectedTables.minOf { it.position_y } * scale + offsetY - 4f
-            val maxX = selectedTables.maxOf { it.position_x + 60f } * scale + offsetX + 4f
-            val maxY = selectedTables.maxOf { it.position_y + 60f } * scale + offsetY + 4f
-
-            val totalCap = selectedTables.sumOf { it.capacity ?: 0 }
-            val labels = selectedTables.joinToString("+") { it.label }
-
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(
-                    color = Color(0xFF166534),
-                    topLeft = Offset(minX, minY),
-                    size = Size(maxX - minX, maxY - minY),
-                    style = Stroke(
-                        width = 3f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 5f)),
-                    ),
-                )
-            }
-        }
-
-        tables.forEach { table ->
-            val xPx = table.position_x * scale + offsetX
-            val yPx = table.position_y * scale + offsetY
-            val tableSizePx = 56f * scale
-
-            val isSelected = table.id in selectedTableIds
-            val (bg, border, labelColor) = when {
-                isSelected -> Triple(Color(0xFF166534), Color(0xFF0F4522), Color.White)
-                table.status == "occupied" -> Triple(Color(0xFFDC2626), Color(0xFF991B1B), Color.White)
-                table.status == "reserved" -> Triple(Color(0xFFF97316), Color(0xFFC2410C), Color.White)
-                else -> Triple(Color.White, Color(0xFF9CA3AF), Color(0xFF1C1917))
-            }
-            val isCircle = table.shape != "square" && table.shape != "rectangle"
-            val clipShape = if (isCircle) androidx.compose.foundation.shape.CircleShape
-                           else RoundedCornerShape(4.dp)
-
-            with(density) {
-                Box(
-                    modifier = Modifier
-                        .offset(x = xPx.toDp(), y = yPx.toDp())
-                        .size(tableSizePx.toDp())
-                        .clip(clipShape)
-                        .background(bg)
-                        .border(
-                            BorderStroke(if (isSelected) 2.dp else 1.dp, border),
-                            clipShape,
-                        )
-                        .clickable {
-                            if (table.status != "occupied") onTableClick(table.id)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = table.label,
-                        fontSize = (9f * scale).coerceIn(7f, 14f).sp,
-                        fontWeight = FontWeight.Bold,
-                        color = labelColor,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(tables, selectedTableIds) {
+                    detectTapGestures { tap ->
+                        tables.forEach { table ->
+                            if (table.status == "occupied") return@forEach
+                            val (twRaw, thRaw) = tableDim(table.capacity ?: 2)
+                            val tw = twRaw * scale; val th = thRaw * scale
+                            val cx = table.position_x * scale + offsetX + tw / 2f
+                            val cy = table.position_y * scale + offsetY + th / 2f
+                            val hitR = maxOf(tw, th) / 2f * 1.5f
+                            val dx = tap.x - cx; val dy = tap.y - cy
+                            if (kotlin.math.sqrt(dx * dx + dy * dy) <= hitR) {
+                                onTableClick(table.id)
+                                return@forEach
+                            }
+                        }
+                    }
+                },
+        ) {
+            tables.forEach { table ->
+                val cap = table.capacity ?: 2
+                val (twRaw, thRaw) = tableDim(cap)
+                val tw = twRaw * scale; val th = thRaw * scale
+                val isCircle = table.shape != "square" && table.shape != "rectangle"
+                val isSelected = table.id in selectedTableIds
+                val cx = table.position_x * scale + offsetX + tw / 2f
+                val cy = table.position_y * scale + offsetY + th / 2f
+                val colors = tableColors(table.status ?: "available", isSelected)
+                drawTableFull(table, cx, cy, tw, th, isCircle, isSelected, colors[0], colors[1], colors[2], colors[3], textPaint, subPaint)
             }
         }
     }

@@ -4,7 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -20,10 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -34,15 +32,22 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Table
+import com.mesamanager.native_app.ui.floor.buildChairs
+import com.mesamanager.native_app.ui.floor.drawTableFull
+import com.mesamanager.native_app.ui.floor.tableDim
+import com.mesamanager.native_app.ui.floor.tableColors
+import com.mesamanager.native_app.ui.hablar.HablarViewModel
+import com.mesamanager.native_app.ui.hablar.VoiceFab
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.*
+import kotlin.math.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
+fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarViewModel = viewModel()) {
     val rooms by viewModel.rooms.collectAsState()
     val tables by viewModel.tables.collectAsState()
     val shifts by viewModel.shifts.collectAsState()
@@ -103,13 +108,19 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { viewModel.openNewReservation() },
-                containerColor = Green800,
-                contentColor = Color.White,
-                icon = { Icon(Icons.Default.Add, "Nueva reserva") },
-                text = { Text("Nueva reserva") },
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VoiceFab(vm = voiceVm, size = 52.dp)
+                ExtendedFloatingActionButton(
+                    onClick = { viewModel.openNewReservation() },
+                    containerColor = Green800,
+                    contentColor = Color.White,
+                    icon = { Icon(Icons.Default.Add, "Nueva reserva") },
+                    text = { Text("Nueva reserva") },
+                )
+            }
         },
     ) { innerPadding ->
         Column(
@@ -162,6 +173,8 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                                 .height(340.dp)
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
+                        // Color legend
+                        TableColorLegend(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                     } else {
                         Box(
                             modifier = Modifier
@@ -171,6 +184,19 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                         ) {
                             Text("Sin mesas en este salón", color = Stone500)
                         }
+                    }
+
+                    // Single-table quick-action bar
+                    if (selectedTableIds.size == 1) {
+                        val tableId = selectedTableIds.first()
+                        val table = roomTables.find { it.id == tableId }
+                        TableQuickActionBar(
+                            tableLabel = table?.label ?: tableId,
+                            onOcupar = { viewModel.updateTableStatus(tableId, "occupied") },
+                            onLimpiar = { viewModel.updateTableStatus(tableId, "cleaning") },
+                            onLiberar = { viewModel.updateTableStatus(tableId, "available") },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
                     }
 
                     // Combined tables banner
@@ -196,7 +222,10 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                     }
 
                     // Próximas llegadas section
-                    ProximasLlegadasSection(reservations = upcomingReservations)
+                    ProximasLlegadasSection(
+                        reservations = upcomingReservations,
+                        onMarkArrived = { viewModel.markArrived(it) },
+                    )
 
                     Spacer(modifier = Modifier.height(80.dp))
                 }
@@ -269,103 +298,81 @@ fun FloorCanvas(
     onTableClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val textPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val subPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.argb(217, 255, 255, 255)
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFFEEF2ED))
             .border(1.dp, Stone200, RoundedCornerShape(12.dp)),
     ) {
-        val containerWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        val containerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
-        val density = LocalDensity.current
+        val containerW = with(LocalDensity.current) { maxWidth.toPx() }
+        val containerH = with(LocalDensity.current) { maxHeight.toPx() }
+        val scale = minOf(containerW / canvasWidth, containerH / canvasHeight) * 0.88f
+        val offsetX = (containerW - canvasWidth * scale) / 2f
+        val offsetY = (containerH - canvasHeight * scale) / 2f
 
-        val scaleX = containerWidthPx / canvasWidth
-        val scaleY = containerHeightPx / canvasHeight
-        val scale = minOf(scaleX, scaleY) * 0.92f
-
-        val offsetX = (containerWidthPx - canvasWidth * scale) / 2f
-        val offsetY = (containerHeightPx - canvasHeight * scale) / 2f
-
-        // Dashed selection outline when 2+ tables are picked
-        if (selectedTableIds.size >= 2) {
-            val sel = tables.filter { it.id in selectedTableIds }
-            val tableSz = 60f
-            val minX = sel.minOf { it.position_x } * scale + offsetX - 6f
-            val minY = sel.minOf { it.position_y } * scale + offsetY - 6f
-            val maxX = sel.maxOf { it.position_x + tableSz } * scale + offsetX + 6f
-            val maxY = sel.maxOf { it.position_y + tableSz } * scale + offsetY + 6f
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(
-                    color = Color(0xFF166534),
-                    topLeft = Offset(minX, minY),
-                    size = Size(maxX - minX, maxY - minY),
-                    style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 6f))),
-                )
-            }
+        // Centre of each table in canvas coords
+        fun tableCentre(table: Table): Pair<Float, Float> {
+            val (tw, th) = tableDim(table.capacity ?: 2)
+            return Pair(table.position_x * scale + offsetX + tw * scale / 2f,
+                        table.position_y * scale + offsetY + th * scale / 2f)
         }
 
-        // Draw each table
-        tables.forEach { table ->
-            val tableSizePx = 60f * scale
-            val xPx = table.position_x * scale + offsetX
-            val yPx = table.position_y * scale + offsetY
-            val isSelected = table.id in selectedTableIds
-
-            // Status → fill color and border color (vivid, matches mockup)
-            val (bg, border, labelColor) = when {
-                isSelected -> Triple(Color(0xFF166534), Color(0xFF0F4522), Color.White)
-                table.status == "occupied" -> Triple(Color(0xFFDC2626), Color(0xFF991B1B), Color.White)
-                table.status == "reserved" -> Triple(Color(0xFFF97316), Color(0xFFC2410C), Color.White)
-                table.status == "cleaning" -> Triple(Color(0xFFFACC15), Color(0xFFB45309), Color(0xFF1C1917))
-                else -> Triple(Color.White, Color(0xFF9CA3AF), Color(0xFF1C1917))
-            }
-
-            // Shape: "square"/"rectangle" → rounded rect, everything else → circle
-            val isCircle = table.shape != "square" && table.shape != "rectangle"
-            val clipShape = if (isCircle) androidx.compose.foundation.shape.CircleShape
-                           else RoundedCornerShape(6.dp)
-
-            with(density) {
-                Box(
-                    modifier = Modifier
-                        .offset(x = xPx.toDp(), y = yPx.toDp())
-                        .size(tableSizePx.toDp())
-                        .clip(clipShape)
-                        .background(bg)
-                        .border(BorderStroke(if (isSelected) 3.dp else 1.5.dp, border), clipShape)
-                        .clickable { onTableClick(table.id) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = table.label,
-                            fontSize = (11f * scale).coerceIn(9f, 16f).sp,
-                            fontWeight = FontWeight.Bold,
-                            color = labelColor,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        table.capacity?.let { cap ->
-                            Text(
-                                text = "${cap}p",
-                                fontSize = (8f * scale).coerceIn(6f, 11f).sp,
-                                color = labelColor.copy(alpha = 0.75f),
-                                textAlign = TextAlign.Center,
-                            )
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(tables, selectedTableIds) {
+                    detectTapGestures { tap ->
+                        tables.forEach { table ->
+                            val (cx, cy) = tableCentre(table)
+                            val (tw, th) = tableDim(table.capacity ?: 2)
+                            val hitR = maxOf(tw, th) * scale / 2f * 1.5f
+                            if (sqrt((tap.x - cx).pow(2) + (tap.y - cy).pow(2)) <= hitR) {
+                                onTableClick(table.id)
+                                return@forEach
+                            }
                         }
                     }
-                }
+                },
+        ) {
+            tables.forEach { table ->
+                val cap = table.capacity ?: 2
+                val (twRaw, thRaw) = tableDim(cap)
+                val tw = twRaw * scale; val th = thRaw * scale
+                val isCircle = table.shape != "square" && table.shape != "rectangle"
+                val isSelected = table.id in selectedTableIds
+                val cx = table.position_x * scale + offsetX + tw / 2f
+                val cy = table.position_y * scale + offsetY + th / 2f
+
+                val colors = tableColors(table.status ?: "available", isSelected)
+                drawTableFull(table, cx, cy, tw, th, isCircle, isSelected, colors[0], colors[1], colors[2], colors[3], textPaint, subPaint)
             }
         }
     }
 }
 
 @Composable
-fun ProximasLlegadasSection(reservations: List<Reservation>) {
+fun ProximasLlegadasSection(
+    reservations: List<Reservation>,
+    onMarkArrived: (String) -> Unit = {},
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -400,7 +407,7 @@ fun ProximasLlegadasSection(reservations: List<Reservation>) {
             )
         } else {
             reservations.take(5).forEach { reservation ->
-                ProximasLlegadasRow(reservation)
+                ProximasLlegadasRow(reservation = reservation, onMarkArrived = onMarkArrived)
                 Spacer(Modifier.height(4.dp))
             }
         }
@@ -408,16 +415,19 @@ fun ProximasLlegadasSection(reservations: List<Reservation>) {
 }
 
 @Composable
-fun ProximasLlegadasRow(reservation: Reservation) {
+fun ProximasLlegadasRow(
+    reservation: Reservation,
+    onMarkArrived: (String) -> Unit = {},
+) {
     val statusColor = when (reservation.status) {
         "confirmed" -> Color(0xFF166534)
-        "pending" -> Color(0xFFD97706)
-        else -> Stone500
+        "pending"   -> Color(0xFFD97706)
+        else        -> Stone500
     }
     val statusLabel = when (reservation.status) {
         "confirmed" -> "Confirmada"
-        "pending" -> "Pendiente"
-        else -> reservation.status
+        "pending"   -> "Pendiente"
+        else        -> reservation.status
     }
 
     Card(
@@ -428,9 +438,9 @@ fun ProximasLlegadasRow(reservation: Reservation) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 reservation.time.take(5),
@@ -463,6 +473,96 @@ fun ProximasLlegadasRow(reservation: Reservation) {
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
+            }
+            // Ha llegado action
+            OutlinedButton(
+                onClick = { onMarkArrived(reservation.id) },
+                border = BorderStroke(1.dp, Green800),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(32.dp),
+            ) {
+                Text("Ha llegado", fontSize = 11.sp, color = Green800)
+            }
+        }
+    }
+}
+
+@Composable
+fun TableColorLegend(modifier: Modifier = Modifier) {
+    val items = listOf(
+        Color(0xFF22C55E) to "Libre",
+        Color(0xFFF59E0B) to "Reservada",
+        Color(0xFFEF4444) to "Ocupada",
+        Color(0xFF8B5CF6) to "Limpieza",
+    )
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEach { (color, label) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(color, RoundedCornerShape(50)),
+                )
+                Text(label, fontSize = 11.sp, color = Stone500)
+            }
+        }
+    }
+}
+
+@Composable
+fun TableQuickActionBar(
+    tableLabel: String,
+    onOcupar: () -> Unit,
+    onLimpiar: () -> Unit,
+    onLiberar: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Mesa $tableLabel",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = Stone900,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onOcupar,
+                    colors = ButtonDefaults.buttonColors(containerColor = Green800),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) { Text("Ocupar", fontSize = 13.sp) }
+                OutlinedButton(
+                    onClick = onLimpiar,
+                    border = BorderStroke(1.dp, Stone500),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) { Text("Limpiar", fontSize = 13.sp, color = Stone500) }
+                OutlinedButton(
+                    onClick = onLiberar,
+                    border = BorderStroke(1.dp, Green800),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) { Text("Liberar", fontSize = 13.sp, color = Green800) }
             }
         }
     }

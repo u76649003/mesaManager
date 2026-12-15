@@ -22,8 +22,10 @@ import androidx.navigation.compose.rememberNavController
 import com.mesamanager.native_app.data.SupabaseClient
 import com.mesamanager.native_app.ui.agenda.AgendaScreen
 import com.mesamanager.native_app.ui.auth.LoginScreen
+import com.mesamanager.native_app.ui.equipo.EquipoScreen
 import com.mesamanager.native_app.ui.hablar.HablarScreen
 import com.mesamanager.native_app.ui.service.ServiceScreen
+import com.mesamanager.native_app.ui.settings.ModelSettingsScreen
 import com.mesamanager.native_app.ui.theme.Green800
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -34,6 +36,7 @@ sealed class Screen(val route: String, val label: String, val icon: ImageVector)
     object Agenda : Screen("agenda", "Agenda", Icons.Default.CalendarMonth)
     object Equipo : Screen("equipo", "Equipo", Icons.Default.Group)
     object Hablar : Screen("hablar", "Hablar", Icons.Default.Mic)
+    object ModelSettings : Screen("model_settings", "Config IA", Icons.Default.SmartToy)
 }
 
 @Composable
@@ -113,7 +116,14 @@ fun AppNavigation() {
                     })
                 }
                 composable(Screen.Equipo.route) { EquipoScreen() }
-                composable(Screen.Hablar.route) { HablarScreen() }
+                composable(Screen.Hablar.route) {
+                    HablarScreen(onOpenSettings = {
+                        navController.navigate(Screen.ModelSettings.route)
+                    })
+                }
+                composable(Screen.ModelSettings.route) {
+                    ModelSettingsScreen(onBack = { navController.popBackStack() })
+                }
             }
         }
     } else {
@@ -161,30 +171,17 @@ fun AppNavigation() {
                     })
                 }
                 composable(Screen.Equipo.route) { EquipoScreen() }
-                composable(Screen.Hablar.route) { HablarScreen() }
+                composable(Screen.Hablar.route) {
+                    HablarScreen(onOpenSettings = {
+                        navController.navigate(Screen.ModelSettings.route)
+                    })
+                }
+                composable(Screen.ModelSettings.route) {
+                    ModelSettingsScreen(onBack = { navController.popBackStack() })
+                }
             }
         }
     }
 }
 
-@Composable
-fun EquipoScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                Icons.Default.Group,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = Green800,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("Equipo", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-            Spacer(Modifier.height(4.dp))
-            Text("Gestión de equipo próximamente", color = androidx.compose.ui.graphics.Color(0xFF78716C), fontSize = 14.sp)
-        }
-    }
-}
 

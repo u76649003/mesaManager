@@ -88,4 +88,30 @@ class ServiceViewModel : ViewModel() {
     fun closeNewReservation() {
         showNewReservation.value = false
     }
+
+    fun updateTableStatus(tableId: String, status: String) {
+        viewModelScope.launch {
+            try {
+                floorRepo.updateTableStatus(tableId, status)
+                tables.value = floorRepo.getAllTables()
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
+        }
+    }
+
+    fun markArrived(reservationId: String) {
+        viewModelScope.launch {
+            try {
+                reservationRepo.updateReservationStatus(reservationId, "seated")
+                // Reload upcoming reservations
+                upcomingReservations.value = reservationRepo
+                    .getReservationsByDate(selectedDate.value)
+                    .filter { it.status in listOf("confirmed", "pending") }
+                    .sortedBy { it.time }
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
+        }
+    }
 }

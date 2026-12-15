@@ -10,16 +10,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,107 +28,201 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.ui.theme.Green800
 import com.mesamanager.native_app.ui.theme.Stone50
 import com.mesamanager.native_app.ui.theme.Stone500
+import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class VoiceState { IDLE, LISTENING, PROCESSING, RESULT, ERROR }
+// AI provider status chip colours
+private val providerColor = mapOf(
+    "LOCAL_LLAMA"    to Color(0xFF16A34A),
+    "OLLAMA"         to Color(0xFF2563EB),
+    "FALLBACK_REGEX" to Color(0xFFD97706),
+    "UNAVAILABLE"    to Color(0xFF9CA3AF),
+    "UNKNOWN"        to Color(0xFF9CA3AF),
+)
+
+// ── Shared voice FAB used in ServiceScreen ────────────────────────────────────
 
 @Composable
-fun HablarScreen() {
+fun VoiceFab(
+    vm: HablarViewModel,
+    modifier: Modifier = Modifier,
+    size: Dp = 56.dp,
+) {
     val context = LocalContext.current
-    var voiceState by remember { mutableStateOf(VoiceState.IDLE) }
-    var transcript by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf("") }
+    val mode by vm.mode.collectAsState()
     var hasPermission by remember { mutableStateOf(false) }
 
-    val speechRecognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
+    val recognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasPermission = granted
-        if (!granted) errorMsg = "Permiso de micrófono denegado"
-    }
-
-    // Check permission on first composition
-    LaunchedEffect(Unit) {
-        val pm = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-        hasPermission = (pm == android.content.pm.PackageManager.PERMISSION_GRANTED)
-    }
-
-    // Pulse animation when listening
-    val pulse = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (voiceState == VoiceState.LISTENING) 1.18f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = EaseInOut),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "micScale",
-    )
-
-    DisposableEffect(Unit) {
-        speechRecognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { voiceState = VoiceState.LISTENING }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { voiceState = VoiceState.PROCESSING }
-            override fun onError(error: Int) {
-                val msg = when (error) {
-                    SpeechRecognizer.ERROR_AUDIO -> "Error de audio"
-                    SpeechRecognizer.ERROR_NO_MATCH -> "No entendí, intenta de nuevo"
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Sin voz detectada"
-                    SpeechRecognizer.ERROR_NETWORK -> "Sin conexión a red"
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permiso de micro requerido"
-                    else -> "Error ($error), intenta de nuevo"
-                }
-                errorMsg = msg
-                voiceState = VoiceState.ERROR
-            }
-            override fun onResults(results: Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                transcript = matches?.firstOrNull() ?: ""
-                voiceState = VoiceState.RESULT
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                if (!partial.isNullOrEmpty()) transcript = partial[0]
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        onDispose { speechRecognizer.destroy() }
+    fun buildIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES").toString())
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
     }
 
     fun startListening() {
-        transcript = ""
-        errorMsg = ""
-        voiceState = VoiceState.IDLE
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES").toString())
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        if (hasPermission && mode == VoiceMode.IDLE) {
+            vm.onStartListening()
+            recognizer.startListening(buildIntent())
         }
-        speechRecognizer.startListening(intent)
     }
 
-    fun stopListening() {
-        speechRecognizer.stopListening()
-        voiceState = VoiceState.PROCESSING
+    recognizer.setRecognitionListener(object : RecognitionListener {
+        override fun onReadyForSpeech(p: Bundle?) {}
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rms: Float) {}
+        override fun onBufferReceived(b: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+        override fun onError(e: Int) { vm.onRecognitionError() }
+        override fun onResults(r: Bundle?) {
+            val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+            vm.onCommandReceived(text)
+        }
+        override fun onPartialResults(r: Bundle?) {
+            vm.onPartialResult(r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
+        }
+        override fun onEvent(t: Int, p: Bundle?) {}
+    })
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasPermission = granted
+        if (granted) startListening()
     }
+
+    LaunchedEffect(Unit) {
+        hasPermission = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    // Auto-restart after speaking
+    LaunchedEffect(mode) {
+        if (mode == VoiceMode.IDLE && hasPermission) {
+            kotlinx.coroutines.delay(600)
+            startListening()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { recognizer.stopListening(); recognizer.destroy() }
+    }
+
+    // Pulse animation
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val pulseScale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = if (mode == VoiceMode.LISTENING) 1.2f else 1f,
+        animationSpec = infiniteRepeatable(tween(600, easing = EaseInOut), RepeatMode.Reverse),
+        label = "ps",
+    )
+
+    val fabColor = when (mode) {
+        VoiceMode.LISTENING  -> Color(0xFF16A34A)
+        VoiceMode.PROCESSING -> Color(0xFF4B5563)
+        VoiceMode.SPEAKING   -> Color(0xFF1D4ED8)
+        VoiceMode.IDLE       -> if (hasPermission) Green800 else Color(0xFF9CA3AF)
+    }
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        // Pulse ring
+        if (mode == VoiceMode.LISTENING) {
+            Box(
+                modifier = Modifier
+                    .scale(pulseScale * 1.5f)
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(Green800.copy(alpha = 0.18f)),
+            )
+        }
+        FloatingActionButton(
+            onClick = {
+                if (!hasPermission) permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                else if (mode == VoiceMode.IDLE) startListening()
+            },
+            containerColor = fabColor,
+            contentColor = Color.White,
+            modifier = Modifier
+                .scale(if (mode == VoiceMode.LISTENING) pulseScale else 1f)
+                .size(size),
+            shape = CircleShape,
+        ) {
+            if (mode == VoiceMode.PROCESSING) {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            } else {
+                Icon(
+                    if (hasPermission) Icons.Default.Mic else Icons.Default.MicOff,
+                    contentDescription = "Micrófono",
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+    }
+}
+
+// ── Full Hablar screen (chat history + mic) ───────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HablarScreen(
+    vm: HablarViewModel = viewModel(),
+    onOpenSettings: (() -> Unit)? = null,
+) {
+    val mode           by vm.mode.collectAsState()
+    val partialText    by vm.partialText.collectAsState()
+    val messages       by vm.messages.collectAsState()
+    val aiStatus       by vm.aiProviderStatus.collectAsState()
+    val listState      = rememberLazyListState()
+    val scope          = rememberCoroutineScope()
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) scope.launch { listState.animateScrollToItem(messages.size - 1) }
+    }
+
+    val providerLabel = when (aiStatus.name) {
+        "LOCAL_LLAMA"    -> "IA local"
+        "OLLAMA"         -> "Ollama"
+        "FALLBACK_REGEX" -> "Básico"
+        "UNAVAILABLE"    -> "Sin IA"
+        else             -> "..."
+    }
+    val chipColor = providerColor[aiStatus.name] ?: Color(0xFF9CA3AF)
 
     Scaffold(
         topBar = {
-            @OptIn(ExperimentalMaterial3Api::class)
             TopAppBar(
                 title = { Text("Asistente de voz", fontWeight = FontWeight.Bold, color = Color.White) },
+                actions = {
+                    // AI provider status chip
+                    Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        color = chipColor.copy(alpha = 0.18f),
+                        modifier = Modifier.padding(end = 4.dp),
+                    ) {
+                        Text(
+                            providerLabel,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (onOpenSettings != null) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Default.Settings, contentDescription = "Config IA", tint = Color.White)
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
             )
         },
@@ -138,149 +231,110 @@ fun HablarScreen() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(innerPadding),
         ) {
-            Spacer(Modifier.height(32.dp))
-
-            // Status label
-            Text(
-                text = when (voiceState) {
-                    VoiceState.IDLE -> if (hasPermission) "Pulsa para hablar" else "Permiso de micrófono requerido"
-                    VoiceState.LISTENING -> "Escuchando…"
-                    VoiceState.PROCESSING -> "Procesando…"
-                    VoiceState.RESULT -> "Escuchado:"
-                    VoiceState.ERROR -> errorMsg
-                },
-                fontSize = 16.sp,
-                color = when (voiceState) {
-                    VoiceState.ERROR -> Color(0xFFDC2626)
-                    VoiceState.LISTENING -> Green800
-                    else -> Stone500
-                },
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(Modifier.height(32.dp))
-
-            // Mic button
-            Box(
+            // Chat history
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
-                    .scale(if (voiceState == VoiceState.LISTENING) pulseScale else 1f)
-                    .size(96.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when (voiceState) {
-                            VoiceState.LISTENING -> Green800
-                            VoiceState.PROCESSING -> Color(0xFF4B5563)
-                            VoiceState.ERROR -> Color(0xFFDC2626)
-                            else -> if (hasPermission) Green800 else Color(0xFF9CA3AF)
-                        }
-                    ),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(
-                    onClick = {
-                        when {
-                            !hasPermission -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            voiceState == VoiceState.LISTENING -> stopListening()
-                            voiceState != VoiceState.PROCESSING -> startListening()
+                if (messages.isEmpty()) {
+                    item {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+                                Text("Habla directamente", color = Stone500, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                Spacer(Modifier.height(4.dp))
+                                Text("El micrófono está siempre activo", color = Stone500, fontSize = 13.sp)
+                                Spacer(Modifier.height(16.dp))
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4)), shape = RoundedCornerShape(12.dp)) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text("Puedes decir:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Green800)
+                                        Spacer(Modifier.height(6.dp))
+                                        Text("• «Mesas libres»", fontSize = 13.sp)
+                                        Text("• «Cuántas reservas hay hoy»", fontSize = 13.sp)
+                                        Text("• «Reserva para Pedro para 4 personas a las 21»", fontSize = 13.sp)
+                                        Text("• «Resumen del servicio»", fontSize = 13.sp)
+                                    }
+                                }
+                            }
                         }
+                    }
+                }
+
+                items(messages) { msg ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(
+                                topStart = 16.dp, topEnd = 16.dp,
+                                bottomStart = if (msg.isUser) 16.dp else 4.dp,
+                                bottomEnd = if (msg.isUser) 4.dp else 16.dp,
+                            ),
+                            color = if (msg.isUser) Green800 else Color.White,
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.widthIn(max = 280.dp),
+                        ) {
+                            Text(
+                                msg.text,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                color = if (msg.isUser) Color.White else Color(0xFF1C1917),
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+                }
+
+                if (partialText.isNotBlank()) {
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Surface(
+                                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp),
+                                color = Green800.copy(alpha = 0.4f),
+                                modifier = Modifier.widthIn(max = 280.dp),
+                            ) {
+                                Text(
+                                    partialText,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 14.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Status + mic
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White)
+                    .padding(vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = when (mode) {
+                        VoiceMode.IDLE       -> "Iniciando escucha…"
+                        VoiceMode.LISTENING  -> "Escuchando…"
+                        VoiceMode.PROCESSING -> "Procesando…"
+                        VoiceMode.SPEAKING   -> "Respondiendo…"
                     },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    Icon(
-                        imageVector = when {
-                            !hasPermission -> Icons.Default.MicOff
-                            voiceState == VoiceState.LISTENING -> Icons.Default.Stop
-                            else -> Icons.Default.Mic
-                        },
-                        contentDescription = "Micrófono",
-                        tint = Color.White,
-                        modifier = Modifier.size(44.dp),
-                    )
-                }
-            }
-
-            // Ring when listening
-            if (voiceState == VoiceState.LISTENING) {
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .scale(pulseScale * 1.3f)
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .border(2.dp, Green800.copy(alpha = 0.3f), CircleShape),
+                    color = when (mode) {
+                        VoiceMode.LISTENING  -> Green800
+                        VoiceMode.SPEAKING   -> Color(0xFF1D4ED8)
+                        VoiceMode.PROCESSING -> Color(0xFF4B5563)
+                        else -> Stone500
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                 )
-            }
-
-            Spacer(Modifier.height(40.dp))
-
-            // Loading indicator while processing
-            if (voiceState == VoiceState.PROCESSING) {
-                CircularProgressIndicator(color = Green800)
                 Spacer(Modifier.height(16.dp))
-            }
-
-            // Transcript card
-            if (transcript.isNotBlank()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(2.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            "Has dicho:",
-                            fontSize = 12.sp,
-                            color = Stone500,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            transcript,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF1C1917),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                // Action hint
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4)),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            "Próximas funciones de voz:",
-                            fontSize = 12.sp,
-                            color = Green800,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text("• \"Reserva para 4 personas a las 21:00\"", fontSize = 13.sp)
-                        Text("• \"¿Cuántas mesas libres hay?\"", fontSize = 13.sp)
-                        Text("• \"Cancela la reserva de García\"", fontSize = 13.sp)
-                    }
-                }
-            }
-
-            // Reset button after result/error
-            if (voiceState in listOf(VoiceState.RESULT, VoiceState.ERROR)) {
-                Spacer(Modifier.height(24.dp))
-                OutlinedButton(
-                    onClick = { voiceState = VoiceState.IDLE; transcript = "" },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Green800),
-                ) {
-                    Text("Volver a intentar")
-                }
+                VoiceFab(vm = vm, size = 72.dp)
             }
         }
     }

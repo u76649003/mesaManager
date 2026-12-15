@@ -1,0 +1,594 @@
+package com.mesamanager.native_app.ui.hablar
+
+import android.app.Application
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.mesamanager.native_app.ai.AIMessage
+import com.mesamanager.native_app.ai.AIProvider
+import com.mesamanager.native_app.ai.AIResponse
+import com.mesamanager.native_app.ai.AISettings
+import com.mesamanager.native_app.ai.ConversationManager
+import com.mesamanager.native_app.ai.LocalLlamaProvider
+import com.mesamanager.native_app.ai.NoAIProviderAvailableException
+import com.mesamanager.native_app.ai.OllamaProvider
+import com.mesamanager.native_app.ai.PendingAction
+import com.mesamanager.native_app.ai.ToolDefinition
+import com.mesamanager.native_app.ai.ToolExecutor
+import com.mesamanager.native_app.ai.ToolRegistry
+import com.mesamanager.native_app.ai.ToolResult
+import com.mesamanager.native_app.data.model.Table
+import com.mesamanager.native_app.data.repository.FloorRepository
+import com.mesamanager.native_app.data.repository.ReservationPayload
+import com.mesamanager.native_app.data.repository.ReservationRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.datetime.todayIn
+import java.util.Locale
+import java.util.UUID
+import kotlin.coroutines.resume
+
+private const val TAG = "HablarViewModel"
+
+enum class VoiceMode { IDLE, LISTENING, PROCESSING, SPEAKING }
+
+data class ChatMessage(val text: String, val isUser: Boolean)
+
+/** Legacy: kept for compatibility with VoiceFab  */
+data class PendingReservation(
+    val name: String,
+    val size: Int,
+    val date: String,
+    val time: String,
+)
+
+/** Indicates which AI provider is currently active */
+enum class AIProviderStatus {
+    UNKNOWN,
+    LOCAL_LLAMA,     // On-device llama.cpp
+    OLLAMA,          // Network Ollama
+    FALLBACK_REGEX,  // No AI — using legacy regex NLP
+    UNAVAILABLE,     // AI unavailable, regex working
+}
+
+class HablarViewModel(app: Application) : AndroidViewModel(app) {
+
+    // ── Repositories ─────────────────────────────────────────────────────────
+    private val floorRepo       = FloorRepository()
+    private val reservationRepo = ReservationRepository()
+
+    // ── AI layer ──────────────────────────────────────────────────────────────
+    private val aiSettings      = AISettings(app.applicationContext)
+    private val ollamaProvider  = OllamaProvider(aiSettings)
+    private val localProvider   = LocalLlamaProvider(app.applicationContext, aiSettings)
+    private val conversation    = ConversationManager()
+    private val toolExecutor    = ToolExecutor(floorRepo, reservationRepo)
+
+    // ── Exposed state ─────────────────────────────────────────────────────────
+    val mode             = MutableStateFlow(VoiceMode.IDLE)
+    val partialText      = MutableStateFlow("")
+    val messages         = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val aiProviderStatus = MutableStateFlow(AIProviderStatus.UNKNOWN)
+
+    private var tables: List<Table> = emptyList()
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var sessionJob: Job? = null
+
+    // Legacy pending reservation — used as fallback when AI is unavailable
+    private var pendingReservation: PendingReservation? = null
+
+    private val today    get() = Clock.System.todayIn(TimeZone.currentSystemDefault())
+    private val todayStr get() = today.toString()
+
+    // Spanish number words → digit (legacy NLP)
+    private val numberWords = mapOf(
+        "uno" to 1, "una" to 1, "dos" to 2, "tres" to 3, "cuatro" to 4,
+        "cinco" to 5, "seis" to 6, "siete" to 7, "ocho" to 8, "nueve" to 9,
+        "diez" to 10, "once" to 11, "doce" to 12, "trece" to 13,
+        "catorce" to 14, "quince" to 15, "veinte" to 20,
+    )
+
+    // Days of week in Spanish (legacy NLP)
+    private val dayNames = mapOf(
+        "lunes" to kotlinx.datetime.DayOfWeek.MONDAY,
+        "martes" to kotlinx.datetime.DayOfWeek.TUESDAY,
+        "miércoles" to kotlinx.datetime.DayOfWeek.WEDNESDAY,
+        "miercoles" to kotlinx.datetime.DayOfWeek.WEDNESDAY,
+        "jueves" to kotlinx.datetime.DayOfWeek.THURSDAY,
+        "viernes" to kotlinx.datetime.DayOfWeek.FRIDAY,
+        "sábado" to kotlinx.datetime.DayOfWeek.SATURDAY,
+        "sabado" to kotlinx.datetime.DayOfWeek.SATURDAY,
+        "domingo" to kotlinx.datetime.DayOfWeek.SUNDAY,
+    )
+
+    init {
+        tts = TextToSpeech(app.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("es", "ES")
+                tts?.setSpeechRate(0.9f)
+                tts?.setPitch(1.0f)
+                ttsReady = true
+            }
+        }
+        viewModelScope.launch {
+            try { tables = floorRepo.getAllTables() } catch (_: Exception) {}
+        }
+        // Probe AI availability at startup
+        viewModelScope.launch {
+            aiProviderStatus.value = detectProviderStatus()
+        }
+        // Session timeout watchdog
+        viewModelScope.launch {
+            while (true) {
+                delay(15_000)
+                if (conversation.isSessionTimedOut()) {
+                    Log.i(TAG, "Session timed out — ending")
+                    conversation.endSession()
+                }
+            }
+        }
+    }
+
+    // ── Public API ────────────────────────────────────────────────────────────
+
+    fun onStartListening() {
+        mode.value = VoiceMode.LISTENING
+    }
+
+    fun onPartialResult(text: String) { partialText.value = text }
+
+    fun onRecognitionError() { partialText.value = ""; mode.value = VoiceMode.IDLE }
+
+    /**
+     * Entry point for every recognition result.
+     * Routes to AI pipeline first; falls back to legacy regex NLP on failure.
+     */
+    fun onCommandReceived(raw: String) {
+        partialText.value = ""
+        val text = raw.trim().lowercase()
+        if (text.isBlank()) { mode.value = VoiceMode.IDLE; return }
+
+        val command = stripWakeWord(text)
+        messages.value = messages.value + ChatMessage(raw.trim(), isUser = true)
+        mode.value = VoiceMode.PROCESSING
+
+        viewModelScope.launch {
+            val response = routeCommand(command)
+            messages.value = messages.value + ChatMessage(response, isUser = false)
+            mode.value = VoiceMode.SPEAKING
+            speakAndWait(response)
+            mode.value = VoiceMode.IDLE
+        }
+    }
+
+    fun getAISettings(): AISettings = aiSettings
+
+    // ── Route command: AI first, regex fallback ───────────────────────────────
+
+    private suspend fun routeCommand(command: String): String {
+        // Session management
+        if (!conversation.context.sessionActive) {
+            conversation.startSession()
+        } else {
+            conversation.touchSession()
+        }
+
+        // End-of-session detection
+        if (conversation.isSessionEndCommand(command)) {
+            conversation.endSession()
+            return "Perfecto."
+        }
+
+        // If there's a pending confirmation, check yes/no BEFORE sending to AI
+        // (more reliable than trusting AI with yes/no)
+        conversation.context.pendingAction?.let { pending ->
+            return handleConfirmationVoice(command, pending)
+        }
+
+        // Try AI pipeline
+        return try {
+            val provider = selectProvider()
+            processWithAI(command, provider)
+        } catch (e: NoAIProviderAvailableException) {
+            Log.i(TAG, "No AI provider — using legacy regex NLP")
+            aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
+            processWithLegacyNLP(command)
+        } catch (e: Exception) {
+            Log.w(TAG, "AI pipeline error — falling back to regex: ${e.message}")
+            aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
+            processWithLegacyNLP(command)
+        }
+    }
+
+    // ── Provider selection ────────────────────────────────────────────────────
+
+    private suspend fun selectProvider(): AIProvider {
+        val pref = aiSettings.preferredProvider
+        if (pref == "local" || pref == "auto") {
+            if (localProvider.isAvailable()) {
+                aiProviderStatus.value = AIProviderStatus.LOCAL_LLAMA
+                return localProvider
+            }
+        }
+        if (pref == "ollama" || pref == "auto") {
+            if (ollamaProvider.isAvailable()) {
+                aiProviderStatus.value = AIProviderStatus.OLLAMA
+                return ollamaProvider
+            }
+        }
+        throw NoAIProviderAvailableException()
+    }
+
+    private suspend fun detectProviderStatus(): AIProviderStatus {
+        if (localProvider.isAvailable()) return AIProviderStatus.LOCAL_LLAMA
+        if (ollamaProvider.isAvailable()) return AIProviderStatus.OLLAMA
+        return AIProviderStatus.UNAVAILABLE
+    }
+
+    // ── AI pipeline ───────────────────────────────────────────────────────────
+
+    private suspend fun processWithAI(command: String, provider: AIProvider): String {
+        conversation.addUserMessage(command)
+        val request = conversation.buildRequest(tools = ToolRegistry.ALL)
+
+        return when (val response = provider.chat(request)) {
+            is AIResponse.Text -> {
+                conversation.addAssistantMessage(response.content)
+                response.content
+            }
+            is AIResponse.ToolCall -> {
+                val toolCall = response.call
+                Log.i(TAG, "AI tool call: ${toolCall.name}(${toolCall.arguments})")
+                conversation.addAssistantToolCall(toolCall.id, toolCall.name, toolCall.arguments.toString())
+
+                when (val result = toolExecutor.execute(toolCall, conversation.context)) {
+                    is ToolResult.Success -> {
+                        conversation.addToolResult(toolCall.name, toolCall.id, result.result)
+                        // Update context with results
+                        updateContextFromToolResult(toolCall.name, result.result)
+                        // Ask AI to formulate the natural language response
+                        val followUp = conversation.buildRequest(tools = ToolRegistry.ALL)
+                        when (val finalResponse = provider.chat(followUp)) {
+                            is AIResponse.Text -> {
+                                conversation.addAssistantMessage(finalResponse.content)
+                                finalResponse.content
+                            }
+                            else -> {
+                                val fallback = "Listo."
+                                conversation.addAssistantMessage(fallback)
+                                fallback
+                            }
+                        }
+                    }
+                    is ToolResult.NeedsConfirmation -> {
+                        conversation.updateContext { withPendingAction(result.action) }
+                        conversation.addAssistantMessage(result.confirmationQuestion)
+                        result.confirmationQuestion
+                    }
+                    is ToolResult.Failure -> {
+                        val msg = "No pude completar la operación: ${result.message}"
+                        conversation.addToolResult(toolCall.name, toolCall.id, "ERROR: ${result.message}")
+                        conversation.addAssistantMessage(msg)
+                        msg
+                    }
+                    is ToolResult.UnknownTool -> {
+                        val msg = "No reconozco esa operación."
+                        conversation.addAssistantMessage(msg)
+                        msg
+                    }
+                }
+            }
+            is AIResponse.Error -> {
+                Log.w(TAG, "AI error: ${response.message}")
+                throw Exception(response.message, response.cause)
+            }
+        }
+    }
+
+    // ── Confirmation handler ──────────────────────────────────────────────────
+
+    private suspend fun handleConfirmationVoice(command: String, pending: PendingAction): String {
+        val isYes = isConfirmation(command)
+        val isNo  = isDenial(command)
+        return when {
+            isYes -> {
+                conversation.updateContext { clearPending() }
+                when (val result = toolExecutor.executePendingAction(pending)) {
+                    is ToolResult.Success -> {
+                        val msg = "Hecho."
+                        conversation.addUserMessage(command)
+                        conversation.addAssistantMessage(msg)
+                        msg
+                    }
+                    is ToolResult.Failure -> {
+                        val msg = "No pude hacerlo: ${result.message}"
+                        conversation.addAssistantMessage(msg)
+                        msg
+                    }
+                    else -> { conversation.updateContext { clearPending() }; "De acuerdo." }
+                }
+            }
+            isNo -> {
+                conversation.updateContext { clearPending() }
+                val msg = "De acuerdo, cancelado."
+                conversation.addAssistantMessage(msg)
+                msg
+            }
+            else -> "Di «sí» para confirmar o «no» para cancelar. ${pending.description}"
+        }
+    }
+
+    private fun isConfirmation(text: String) =
+        listOf("sí", "si", "confirma", "correcto", "adelante", "ok", "vale", "venga", "perfecto", "afirmativo", "claro")
+            .any { text.contains(it) }
+
+    private fun isDenial(text: String) =
+        listOf("no", "cancela", "cancelo", "mejor no", "equivocado", "error")
+            .any { text.contains(it) }
+
+    // ── Context updates after tool execution ──────────────────────────────────
+
+    private fun updateContextFromToolResult(toolName: String, result: String) {
+        // Parse ID references from result strings like "[id=UUID]"
+        val idRe = Regex("""\[id=([a-f0-9\-]{36})\]""")
+        val foundId = idRe.find(result)?.groupValues?.get(1)
+        when (toolName) {
+            "buscar_mejor_mesa", "consultar_mesas_libres" -> {
+                if (foundId != null) conversation.updateContext { copy(activeTableId = foundId) }
+            }
+            "buscar_reserva", "consultar_reservas" -> {
+                if (foundId != null) conversation.updateContext { copy(activeReservationId = foundId) }
+            }
+        }
+    }
+
+    // ── TTS with proper callback ──────────────────────────────────────────────
+
+    private suspend fun speakAndWait(text: String) {
+        if (!ttsReady || tts == null) {
+            // Fallback: estimate timing if TTS not ready
+            delay(text.length * 55L + 1000L)
+            return
+        }
+        suspendCancellableCoroutine<Unit> { cont ->
+            val utteranceId = "utt_${System.currentTimeMillis()}"
+            tts!!.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { if (cont.isActive) cont.resume(Unit) }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { if (cont.isActive) cont.resume(Unit) }
+                override fun onError(utteranceId: String?, errorCode: Int) { if (cont.isActive) cont.resume(Unit) }
+            })
+            tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            cont.invokeOnCancellation { tts?.stop() }
+        }
+    }
+
+    // ── Wake word stripping ───────────────────────────────────────────────────
+
+    private fun stripWakeWord(text: String): String {
+        val wakeRe = Regex("^(ey|oye)\\s+\\S+\\s*")
+        return wakeRe.replace(text, "").trim().ifBlank { text }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // LEGACY REGEX NLP — used as fallback when no AI provider is available
+    // This is the original processNLP from the first implementation.
+    // DO NOT remove — it keeps the app functional without AI.
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    private suspend fun processWithLegacyNLP(cmd: String): String {
+        // Check legacy pending reservation confirmation first
+        pendingReservation?.let { pending ->
+            return handleLegacyConfirmation(cmd, pending)
+        }
+
+        return when {
+            isAbout(cmd, "mesas libres", "mesas disponibles", "cuántas libres", "hay libres") ||
+            (contains(cmd, "libre") && contains(cmd, "mesa")) -> {
+                val av = tables.count { it.status == "available" }
+                val oc = tables.count { it.status == "occupied" }
+                val re = tables.count { it.status == "reserved" }
+                "Hay $av mesas libres, $oc ocupadas y $re reservadas"
+            }
+            isAbout(cmd, "mesas ocupadas", "cuántas ocupadas") ||
+            (contains(cmd, "ocupad") && contains(cmd, "mesa")) ->
+                "Ahora mismo hay ${tables.count { it.status == "occupied" }} mesas ocupadas"
+            isAbout(cmd, "cuántas mesas", "mesas hay", "total mesas") ->
+                "Total ${tables.size} mesas. ${tables.count { it.status == "available" }} libres ahora"
+            (contains(cmd, "reserva") && (contains(cmd, "hoy") || contains(cmd, "cuántas") || contains(cmd, "hay"))) &&
+            !isCreationIntent(cmd) -> {
+                try {
+                    val list = reservationRepo.getReservationsByDate(todayStr)
+                    "Tienes ${list.size} reservas para hoy"
+                } catch (_: Exception) { "No pude consultar las reservas" }
+            }
+            contains(cmd, "reserva") && contains(cmd, "mañana") && !isCreationIntent(cmd) -> {
+                try {
+                    val list = reservationRepo.getReservationsByDate(today.plus(1, DateTimeUnit.DAY).toString())
+                    "Mañana hay ${list.size} reservas"
+                } catch (_: Exception) { "No pude consultar las reservas de mañana" }
+            }
+            isCreationIntent(cmd) -> handleLegacyReservationCreation(cmd)
+            isAbout(cmd, "estado", "resumen", "cómo está", "cómo va", "qué tal", "situación") -> {
+                val av = tables.count { it.status == "available" }
+                val oc = tables.count { it.status == "occupied" }
+                try {
+                    val re = reservationRepo.getReservationsByDate(todayStr).size
+                    "Ahora: $oc mesas ocupadas, $av libres, $re reservas hoy"
+                } catch (_: Exception) { "$oc mesas ocupadas, $av libres" }
+            }
+            isAbout(cmd, "ayuda", "qué puedes", "qué sabes", "comandos") ->
+                "Puedo decirte mesas libres, reservas de hoy, resumen del servicio, o crear una reserva"
+            else ->
+                "No entendí bien. Dime por ejemplo: mesas libres, reservas de hoy, o reserva para Pedro 4 personas a las 21"
+        }
+    }
+
+    private fun isCreationIntent(cmd: String) =
+        (contains(cmd, "reserva") || contains(cmd, "crea") || contains(cmd, "apunta") || contains(cmd, "anota")) &&
+        (contains(cmd, "persona") || contains(cmd, "para ") || extractNumber(cmd) != null)
+
+    private fun handleLegacyReservationCreation(cmd: String): String {
+        val name = extractName(cmd) ?: return "No entendí el nombre. Di: reserva para Juan, 4 personas a las 21"
+        val size = extractNumber(cmd) ?: return "No entendí cuántas personas. ¿Para cuántas?"
+        val time = extractTime(cmd) ?: return "No entendí la hora. ¿A qué hora?"
+        val date = extractDate(cmd) ?: todayStr
+        val displayDate = if (date == todayStr) "hoy" else formatDateSpanish(date)
+        pendingReservation = PendingReservation(name, size, date, time)
+        return "¿Confirmo reserva para $name, $size ${if (size == 1) "persona" else "personas"} $displayDate a las $time?"
+    }
+
+    private suspend fun handleLegacyConfirmation(cmd: String, pending: PendingReservation): String {
+        val isYes = isConfirmation(cmd)
+        val isNo  = isDenial(cmd)
+        return when {
+            isYes -> {
+                pendingReservation = null
+                try {
+                    reservationRepo.createReservation(ReservationPayload(
+                        guest_name = pending.name,
+                        party_size = pending.size,
+                        date = pending.date,
+                        time = pending.time,
+                    ))
+                    "Hecho. Reserva para ${pending.name}, ${pending.size} personas a las ${pending.time} guardada"
+                } catch (e: Exception) {
+                    "No pude guardar la reserva: ${e.message?.take(60)}"
+                }
+            }
+            isNo -> { pendingReservation = null; "De acuerdo, reserva cancelada" }
+            else -> "Di «sí» para confirmar o «no» para cancelar la reserva de ${pending.name}"
+        }
+    }
+
+    // ── Legacy extraction helpers ─────────────────────────────────────────────
+
+    private fun extractName(text: String): String? {
+        val nameRe = Regex("""para\s+([A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ][A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ\-']{1,}(?:\s+[A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ][A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ\-']{1,}){0,2})""")
+        val skipWords = setOf("hoy", "mañana", "pasado", "próximo", "proximo", "esta", "el", "la", "las", "los") +
+                        numberWords.keys + (1..30).map { it.toString() }.toSet()
+        for (m in nameRe.findAll(text)) {
+            val candidate = m.groupValues[1].trim()
+            val firstWord = candidate.split(" ").first().lowercase()
+            if (firstWord !in skipWords && !firstWord.all { it.isDigit() }) {
+                return candidate.split(" ").take(2).joinToString(" ").replaceFirstChar { it.uppercase() }
+            }
+        }
+        return null
+    }
+
+    private fun extractNumber(text: String): Int? {
+        val digitRe = Regex("""(\d+)\s*person""")
+        digitRe.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        val words = text.split(Regex("\\s+"))
+        for (i in words.indices) {
+            if (words[i].startsWith("person") && i > 0) {
+                val n = words[i - 1].toIntOrNull() ?: numberWords[words[i - 1].lowercase()]
+                if (n != null) return n
+            }
+        }
+        for ((word, num) in numberWords) if (text.contains(word)) return num
+        return null
+    }
+
+    private fun extractTime(text: String): String? {
+        val timeRe1 = Regex("""a\s+las?\s+(\d{1,2})(?:[:\s](\d{2}))?""")
+        timeRe1.find(text)?.let { m ->
+            val h = m.groupValues[1].toInt()
+            val min = m.groupValues[2].takeIf { it.isNotEmpty() } ?: "00"
+            return "${h.toString().padStart(2, '0')}:$min"
+        }
+        val nightRe = Regex("""(\d{1,2})\s+de\s+la\s+(noche|tarde|madrugada|mañana)""")
+        nightRe.find(text)?.let { m ->
+            var h = m.groupValues[1].toInt()
+            val period = m.groupValues[2]
+            if (period in listOf("noche", "tarde") && h < 12) h += 12
+            return "${h.toString().padStart(2, '0')}:00"
+        }
+        for ((word, num) in numberWords) {
+            if (text.contains(word)) {
+                val after = text.substringAfter(word)
+                if (after.contains("noche") || after.contains("tarde")) {
+                    val h = if (num < 12) num + 12 else num
+                    return "${h.toString().padStart(2, '0')}:00"
+                }
+                if (text.contains("las $word") || text.contains("la $word")) {
+                    return "${num.toString().padStart(2, '0')}:00"
+                }
+            }
+        }
+        val bareRe = Regex("""(?<!\d)(\d{1,2}):(\d{2})(?!\d)""")
+        bareRe.find(text)?.let { m ->
+            val h = m.groupValues[1].toInt()
+            return "${h.toString().padStart(2, '0')}:${m.groupValues[2]}"
+        }
+        return null
+    }
+
+    private fun extractDate(text: String): String? {
+        val base = today
+        if (contains(text, "hoy")) return todayStr
+        if (contains(text, "mañana") && !contains(text, "pasado")) return base.plus(1, DateTimeUnit.DAY).toString()
+        if (contains(text, "pasado mañana")) return base.plus(2, DateTimeUnit.DAY).toString()
+        for ((dayName, dow) in dayNames) {
+            if (text.contains(dayName)) {
+                val current = base.dayOfWeek
+                var diff = dow.ordinal - current.ordinal
+                if (diff <= 0) diff += 7
+                return base.plus(diff, DateTimeUnit.DAY).toString()
+            }
+        }
+        val monthNames = mapOf(
+            "enero" to 1, "febrero" to 2, "marzo" to 3, "abril" to 4,
+            "mayo" to 5, "junio" to 6, "julio" to 7, "agosto" to 8,
+            "septiembre" to 9, "octubre" to 10, "noviembre" to 11, "diciembre" to 12,
+        )
+        val dateTextRe = Regex("""(\d{1,2})\s+de\s+(${monthNames.keys.joinToString("|")})""")
+        dateTextRe.find(text)?.let { m ->
+            val day = m.groupValues[1].toInt()
+            val month = monthNames[m.groupValues[2]] ?: return@let
+            val year = if (month < base.monthNumber || (month == base.monthNumber && day < base.dayOfMonth)) base.year + 1 else base.year
+            return try { kotlinx.datetime.LocalDate(year, month, day).toString() } catch (_: Exception) { null }
+        }
+        val dateSlashRe = Regex("""(\d{1,2})/(\d{1,2})""")
+        dateSlashRe.find(text)?.let { m ->
+            val day = m.groupValues[1].toInt()
+            val month = m.groupValues[2].toInt()
+            val year = if (month < base.monthNumber) base.year + 1 else base.year
+            return try { kotlinx.datetime.LocalDate(year, month, day).toString() } catch (_: Exception) { null }
+        }
+        return null
+    }
+
+    private fun isAbout(text: String, vararg keywords: String) = keywords.any { text.contains(it) }
+    private fun contains(text: String, kw: String) = text.contains(kw)
+
+    private fun formatDateSpanish(date: String): String {
+        return try {
+            val d = kotlinx.datetime.LocalDate.parse(date)
+            val months = listOf("", "enero", "febrero", "marzo", "abril", "mayo", "junio",
+                "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+            "el ${d.dayOfMonth} de ${months[d.monthNumber]}"
+        } catch (_: Exception) { date }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        localProvider.unloadModel()
+        tts?.stop()
+        tts?.shutdown()
+    }
+}
