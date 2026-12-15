@@ -1196,8 +1196,8 @@ export function ReservationModal() {
                                 <span>El correo es obligatorio para pre-pago. La reserva queda pendiente hasta confirmar el pago.</span>
                               </div>
                               <select {...register('payment_method')} className={cn(inputCls(false), 'py-2.5')}>
-                                <option value="online">💳 Pasarela online (Stripe)</option>
-                                <option value="bizum">📲 Bizum</option>
+                                <option value="online">💳 Stripe · Tarjeta y Bizum si está disponible</option>
+                                <option value="bizum">📲 Bizum manual</option>
                               </select>
                               <div className="grid grid-cols-2 gap-2.5">
                                 <div>
