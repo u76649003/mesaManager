@@ -23,7 +23,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
+import com.mesamanager.native_app.ui.reservation.EditReservationSheet
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
+import com.mesamanager.native_app.ui.reservation.ReservationDetailSheet
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -49,6 +51,7 @@ fun AgendaScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showNewReservation by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var reservationToEdit by remember { mutableStateOf<Reservation?>(null) }
 
     // Group reservations by hour (HH from time string)
     val grouped: Map<String, List<Reservation>> = remember(reservations) {
@@ -288,13 +291,28 @@ fun AgendaScreen(
         ReservationDetailSheet(
             reservation = reservation,
             onDismiss = { viewModel.dismissDetail() },
-            onUpdateStatus = { id, status ->
-                viewModel.updateStatus(id, status)
+            onStatusChanged = {
+                viewModel.loadReservations()
+                viewModel.loadWeek(forceRefresh = true)
+            },
+            onEditRequest = { res ->
+                reservationToEdit = res
                 viewModel.dismissDetail()
             },
-            onCancel = { id ->
-                viewModel.cancelReservation(id)
-                viewModel.dismissDetail()
+            updateStatus = { id, status ->
+                viewModel.updateStatus(id, status)
+            },
+        )
+    }
+
+    reservationToEdit?.let { reservation ->
+        EditReservationSheet(
+            reservation = reservation,
+            onDismiss = { reservationToEdit = null },
+            onSaved = {
+                reservationToEdit = null
+                viewModel.loadReservations()
+                viewModel.loadWeek(forceRefresh = true)
             },
         )
     }
@@ -582,141 +600,6 @@ fun WeekView(
                     )
                 }
                 item { Spacer(Modifier.height(72.dp)) }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Detail bottom sheet
-// ---------------------------------------------------------------------------
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ReservationDetailSheet(
-    reservation: Reservation,
-    onDismiss: () -> Unit,
-    onUpdateStatus: (String, String) -> Unit,
-    onCancel: (String) -> Unit,
-) {
-    val statusColor = statusColor(reservation.status)
-    val statusLabel = statusLabel(reservation.status)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color.White,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Guest name
-            Text(
-                reservation.guest_name,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                color = Stone900,
-            )
-
-            // Time · party size · date
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(reservation.time.take(5), fontSize = 15.sp, color = Stone500)
-                Text("·", color = Stone200)
-                Text("${reservation.party_size} personas", fontSize = 15.sp, color = Stone500)
-                Text("·", color = Stone200)
-                Text(formatDateLong(reservation.date), fontSize = 15.sp, color = Stone500)
-            }
-
-            // Status badge
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = statusColor.copy(alpha = 0.12f),
-            ) {
-                Text(
-                    statusLabel,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    color = statusColor,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-
-            // Phone
-            reservation.guest_phone?.takeIf { it.isNotBlank() }?.let { phone ->
-                Text(phone, fontSize = 14.sp, color = Stone500)
-            }
-
-            // Notes
-            reservation.notes?.takeIf { it.isNotBlank() }?.let { notes ->
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Stone50,
-                ) {
-                    Text(
-                        notes,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        fontSize = 14.sp,
-                        color = Stone500,
-                    )
-                }
-            }
-
-            HorizontalDivider(color = Stone200, modifier = Modifier.padding(vertical = 4.dp))
-
-            // Action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                when (reservation.status) {
-                    "confirmed" -> {
-                        Button(
-                            onClick = { onUpdateStatus(reservation.id, "seated") },
-                            colors = ButtonDefaults.buttonColors(containerColor = Green800),
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Sentar") }
-                        OutlinedButton(
-                            onClick = { onCancel(reservation.id) },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Cancelar", color = Color(0xFFEF4444)) }
-                    }
-                    "seated" -> {
-                        Button(
-                            onClick = { onUpdateStatus(reservation.id, "completed") },
-                            colors = ButtonDefaults.buttonColors(containerColor = Green800),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Completar") }
-                    }
-                    "pending" -> {
-                        Button(
-                            onClick = { onUpdateStatus(reservation.id, "confirmed") },
-                            colors = ButtonDefaults.buttonColors(containerColor = Green800),
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Confirmar") }
-                        OutlinedButton(
-                            onClick = { onCancel(reservation.id) },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Cancelar", color = Color(0xFFEF4444)) }
-                    }
-                    else -> {
-                        // No actions for completed / cancelled / no_show
-                        TextButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Cerrar", color = Stone500) }
-                    }
-                }
             }
         }
     }

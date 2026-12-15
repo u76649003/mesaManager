@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mesamanager.native_app.data.model.Reservation
-import com.mesamanager.native_app.data.repository.ReservationRepository
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
 import java.time.LocalTime
@@ -27,16 +26,16 @@ import java.time.format.DateTimeFormatter
 import java.util.*
 
 // ---------------------------------------------------------------------------
-// Status helpers (kept private — AgendaScreen has its own copies)
+// Status helpers
 // ---------------------------------------------------------------------------
 
 private fun statusColor(status: String): Color = when (status) {
-    "confirmed" -> Color(0xFF166534)   // verde
-    "pending"   -> Color(0xFFD97706)   // amarillo
-    "seated"    -> Color(0xFF1D4ED8)   // azul
-    "completed" -> Stone500            // gris
-    "cancelled" -> Color(0xFFEF4444)   // rojo
-    "no_show"   -> Color(0xFFF97316)   // naranja
+    "confirmed" -> Color(0xFF166534)
+    "pending"   -> Color(0xFFD97706)
+    "seated"    -> Color(0xFF1D4ED8)
+    "completed" -> Stone500
+    "cancelled" -> Color(0xFFEF4444)
+    "no_show"   -> Color(0xFFF97316)
     else        -> Stone500
 }
 
@@ -50,7 +49,7 @@ private fun statusLabel(status: String): String = when (status) {
     else        -> status
 }
 
-private fun formatDateLong(date: String): String = try {
+private fun formatDetailDateLong(date: String): String = try {
     val d = LocalDate.parse(date)
     val formatter = DateTimeFormatter.ofPattern("EEE d 'de' MMM yyyy", Locale("es"))
     d.format(formatter).replaceFirstChar { it.uppercase() }
@@ -67,20 +66,13 @@ fun ReservationDetailSheet(
     onDismiss: () -> Unit,
     onStatusChanged: () -> Unit,
     onEditRequest: (Reservation) -> Unit,
-    updateStatus: suspend (String, String) -> Unit,
+    updateStatus: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val reservationRepo = remember { ReservationRepository() }
 
-    // local mutable copy so PrepaymentSection can react to changes within the sheet
-    var currentReservation by remember { mutableStateOf(reservation) }
-
-    // --- dialogs ---
     var showCancelDialog by remember { mutableStateOf(false) }
     var showNoShowDialog by remember { mutableStateOf(false) }
 
-    // --- late check: confirmed with time > 15 min ago ---
     val isPastWindow: Boolean = remember(reservation.date, reservation.time, reservation.status) {
         if (reservation.status != "confirmed") return@remember false
         try {
@@ -88,8 +80,7 @@ fun ReservationDetailSheet(
                 LocalDate.parse(reservation.date),
                 LocalTime.parse(reservation.time),
             )
-            val now = java.time.LocalDateTime.now()
-            java.time.Duration.between(resDateTime, now).toMinutes() > 15
+            java.time.Duration.between(resDateTime, java.time.LocalDateTime.now()).toMinutes() > 15
         } catch (_: Exception) { false }
     }
 
@@ -109,7 +100,7 @@ fun ReservationDetailSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // ----------------------------------------------------------------
-            // Header: nombre + badge de estado + botón cerrar
+            // Header: nombre + badge + botón cerrar
             // ----------------------------------------------------------------
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -147,21 +138,18 @@ fun ReservationDetailSheet(
             // ----------------------------------------------------------------
             // Fecha / hora / comensales
             // ----------------------------------------------------------------
-            DetailRow(
-                label = "Fecha",
-                value = formatDateLong(reservation.date),
-            )
+            DetailInfoRow(label = "Fecha", value = formatDetailDateLong(reservation.date))
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                DetailRow(label = "Hora", value = reservation.time.take(5))
-                DetailRow(label = "Comensales", value = "${reservation.party_size} personas")
+                DetailInfoRow(label = "Hora", value = reservation.time.take(5))
+                DetailInfoRow(label = "Comensales", value = "${reservation.party_size} personas")
             }
 
             // ----------------------------------------------------------------
             // Salón + mesa
             // ----------------------------------------------------------------
-            DetailRow(
+            DetailInfoRow(
                 label = "Mesa",
-                value = if (reservation.table_id != null) reservation.table_id else "Sin mesa asignada",
+                value = reservation.table_id ?: "Sin mesa asignada",
             )
 
             HorizontalDivider(color = Stone200)
@@ -181,8 +169,9 @@ fun ReservationDetailSheet(
                     }
                     OutlinedButton(
                         onClick = {
-                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
-                            context.startActivity(intent)
+                            context.startActivity(
+                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+                            )
                         },
                         border = androidx.compose.foundation.BorderStroke(1.dp, Green800),
                     ) {
@@ -199,7 +188,7 @@ fun ReservationDetailSheet(
             }
 
             reservation.guest_email?.takeIf { it.isNotBlank() }?.let { email ->
-                DetailRow(label = "Email", value = email)
+                DetailInfoRow(label = "Email", value = email)
             }
 
             // ----------------------------------------------------------------
@@ -226,48 +215,9 @@ fun ReservationDetailSheet(
             }
 
             // ----------------------------------------------------------------
-            // Anticipo
+            // Anticipo — Junior 2 implementa aquí
+            // EXTENSION_POINT: PrepaymentSection
             // ----------------------------------------------------------------
-            PrepaymentSection(
-                reservation = currentReservation,
-                onRequestPrepayment = { amount ->
-                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        reservationRepo.updateReservationFields(
-                            currentReservation.id,
-                            mapOf(
-                                "is_prepayment"    to "true",
-                                "prepayment_amount" to amount.toString(),
-                                "payment_status"   to "prepayment_pending",
-                            ),
-                        )
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            currentReservation = currentReservation.copy(
-                                is_prepayment     = true,
-                                prepayment_amount = amount,
-                                payment_status    = "prepayment_pending",
-                            )
-                        }
-                    }
-                },
-                onRegisterManualPayment = { amount, method ->
-                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        reservationRepo.updateReservationFields(
-                            currentReservation.id,
-                            mapOf(
-                                "prepayment_amount" to amount.toString(),
-                                "payment_status"   to "prepayment_paid",
-                            ),
-                        )
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            currentReservation = currentReservation.copy(
-                                prepayment_amount = amount,
-                                payment_status    = "prepayment_paid",
-                            )
-                            onStatusChanged()
-                        }
-                    }
-                },
-            )
 
             HorizontalDivider(color = Stone200)
 
@@ -283,13 +233,9 @@ fun ReservationDetailSheet(
                         ) {
                             Button(
                                 onClick = {
-                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                        updateStatus(reservation.id, "seated")
-                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                            onStatusChanged()
-                                            onDismiss()
-                                        }
-                                    }
+                                    updateStatus(reservation.id, "seated")
+                                    onStatusChanged()
+                                    onDismiss()
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Green800),
                                 modifier = Modifier.weight(1f),
@@ -302,7 +248,9 @@ fun ReservationDetailSheet(
 
                             OutlinedButton(
                                 onClick = { showCancelDialog = true },
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp, Color(0xFFEF4444)
+                                ),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Cancelar", color = Color(0xFFEF4444)) }
                         }
@@ -321,13 +269,9 @@ fun ReservationDetailSheet(
                     "seated" -> {
                         Button(
                             onClick = {
-                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    updateStatus(reservation.id, "completed")
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                        onStatusChanged()
-                                        onDismiss()
-                                    }
-                                }
+                                updateStatus(reservation.id, "completed")
+                                onStatusChanged()
+                                onDismiss()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Green800),
                             modifier = Modifier.fillMaxWidth(),
@@ -335,7 +279,6 @@ fun ReservationDetailSheet(
                     }
                 }
             } else {
-                // Solo lectura
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
@@ -345,7 +288,7 @@ fun ReservationDetailSheet(
     }
 
     // ----------------------------------------------------------------
-    // Diálogo de cancelación
+    // Diálogo: cancelar
     // ----------------------------------------------------------------
     if (showCancelDialog) {
         AlertDialog(
@@ -354,20 +297,17 @@ fun ReservationDetailSheet(
             text = {
                 Text(
                     "¿Cancelar la reserva de ${reservation.guest_name} " +
-                        "del ${formatDateLong(reservation.date)} a las ${reservation.time.take(5)}?"
+                        "del ${formatDetailDateLong(reservation.date)} " +
+                        "a las ${reservation.time.take(5)}?"
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showCancelDialog = false
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            updateStatus(reservation.id, "cancelled")
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                onStatusChanged()
-                                onDismiss()
-                            }
-                        }
+                        updateStatus(reservation.id, "cancelled")
+                        onStatusChanged()
+                        onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                 ) { Text("Sí, cancelar") }
@@ -379,7 +319,7 @@ fun ReservationDetailSheet(
     }
 
     // ----------------------------------------------------------------
-    // Diálogo de no presentado
+    // Diálogo: no presentado
     // ----------------------------------------------------------------
     if (showNoShowDialog) {
         AlertDialog(
@@ -388,20 +328,17 @@ fun ReservationDetailSheet(
             text = {
                 Text(
                     "¿Marcar como no presentado a ${reservation.guest_name} " +
-                        "del ${formatDateLong(reservation.date)} a las ${reservation.time.take(5)}?"
+                        "del ${formatDetailDateLong(reservation.date)} " +
+                        "a las ${reservation.time.take(5)}?"
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showNoShowDialog = false
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            updateStatus(reservation.id, "no_show")
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                onStatusChanged()
-                                onDismiss()
-                            }
-                        }
+                        updateStatus(reservation.id, "no_show")
+                        onStatusChanged()
+                        onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF97316)),
                 ) { Text("Confirmar") }
@@ -418,7 +355,7 @@ fun ReservationDetailSheet(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun DetailRow(label: String, value: String) {
+private fun DetailInfoRow(label: String, value: String) {
     Column {
         Text(label, fontSize = 12.sp, color = Stone500)
         Text(value, fontSize = 15.sp, color = Stone900)
