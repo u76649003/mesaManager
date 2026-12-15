@@ -60,8 +60,9 @@ enum class AIProviderStatus {
     LOCAL_LLAMA,     // On-device llama.cpp
     GEMINI,          // Google Gemini API
     OLLAMA,          // Network Ollama
-    FALLBACK_REGEX,  // No AI — using legacy regex NLP
-    UNAVAILABLE,     // AI unavailable, regex working
+    NLP_LOCAL,       // Built-in NLP — primary mode when no AI configured
+    FALLBACK_REGEX,  // Built-in NLP — AI pipeline failed, fell back
+    UNAVAILABLE,     // AI unavailable (transient init state)
 }
 
 class HablarViewModel(app: Application) : AndroidViewModel(app) {
@@ -75,6 +76,9 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private val geminiProvider  = GeminiProvider(aiSettings)
     private val ollamaProvider  = OllamaProvider(aiSettings)
     private val localProvider   = LocalLlamaProvider(app.applicationContext, aiSettings)
+
+    // Pending NLP operations waiting confirmation
+    private var pendingCancellation: com.mesamanager.native_app.data.model.Reservation? = null
     private val conversation    = ConversationManager()
     private val toolExecutor    = ToolExecutor(floorRepo, reservationRepo)
 
@@ -213,22 +217,34 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             return handleConfirmationVoice(command, pending)
         }
 
-        // Try AI pipeline
+        // Skip AI pipeline entirely when no provider is configured — NLP is primary
+        if (!hasAIProvider()) {
+            aiProviderStatus.value = AIProviderStatus.NLP_LOCAL
+            return processWithLocalNLP(command)
+        }
+
+        // Try AI pipeline; fall back to NLP on any failure
         return try {
             val provider = selectProvider()
             processWithAI(command, provider)
         } catch (e: NoAIProviderAvailableException) {
-            Log.i(TAG, "No AI provider — using legacy regex NLP")
-            aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
-            processWithLegacyNLP(command)
+            Log.i(TAG, "No AI provider available — using local NLP")
+            aiProviderStatus.value = AIProviderStatus.NLP_LOCAL
+            processWithLocalNLP(command)
         } catch (e: Exception) {
-            Log.w(TAG, "AI pipeline error — falling back to regex: ${e.message}")
+            Log.w(TAG, "AI pipeline error — falling back to local NLP: ${e.message}")
             aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
-            processWithLegacyNLP(command)
+            processWithLocalNLP(command)
         }
     }
 
     // ── Provider selection ────────────────────────────────────────────────────
+
+    /** True if any cloud/local AI provider might work — no network calls. */
+    private fun hasAIProvider(): Boolean =
+        aiSettings.localModelEnabled ||
+        aiSettings.geminiEnabled ||
+        aiSettings.ollamaEnabled
 
     private suspend fun selectProvider(): AIProvider {
         val pref = aiSettings.preferredProvider
@@ -238,7 +254,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 return localProvider
             }
         }
-        // Gemini: always tried before Ollama (works on any network, no external server needed)
+        // Gemini: works on any network, no external server needed
         if (geminiProvider.isAvailable()) {
             aiProviderStatus.value = AIProviderStatus.GEMINI
             return geminiProvider
@@ -256,7 +272,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         if (localProvider.isAvailable()) return AIProviderStatus.LOCAL_LLAMA
         if (geminiProvider.isAvailable()) return AIProviderStatus.GEMINI
         if (ollamaProvider.isAvailable()) return AIProviderStatus.OLLAMA
-        return AIProviderStatus.UNAVAILABLE
+        return AIProviderStatus.NLP_LOCAL
     }
 
     // ── AI pipeline ───────────────────────────────────────────────────────────
@@ -419,57 +435,271 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // LEGACY REGEX NLP — used as fallback when no AI provider is available
-    // This is the original processNLP from the first implementation.
-    // DO NOT remove — it keeps the app functional without AI.
+    // LOCAL NLP — primary mode when no AI provider is configured.
+    // Also used as fallback when the AI pipeline fails.
+    // Secretary-tone responses: short, direct, professional.
     // ═══════════════════════════════════════════════════════════════════════════
 
-    private suspend fun processWithLegacyNLP(cmd: String): String {
-        // Check legacy pending reservation confirmation first
+    private suspend fun processWithLocalNLP(cmd: String): String {
+        // 1. Pending NLP cancellation confirmation
+        pendingCancellation?.let { res ->
+            return handleNlpCancellationConfirmation(cmd, res)
+        }
+        // 2. Pending legacy reservation confirmation
         pendingReservation?.let { pending ->
             return handleLegacyConfirmation(cmd, pending)
         }
 
         return when {
+            // ── CANCEL by name ──────────────────────────────────────────────
+            (contains(cmd, "cancela") || contains(cmd, "cancele") || contains(cmd, "anula")) &&
+            contains(cmd, "reserva") ->
+                handleNlpCancelByName(cmd)
+
+            // ── SEARCH by name ──────────────────────────────────────────────
+            (contains(cmd, "busca") || contains(cmd, "busco") || contains(cmd, "buscar")) &&
+            contains(cmd, "reserva") ->
+                handleNlpSearchByName(cmd)
+
+            // ── NEXT ARRIVAL ────────────────────────────────────────────────
+            contains(cmd, "siguiente") ||
+            (contains(cmd, "próxima") || contains(cmd, "proxima")) ||
+            ((contains(cmd, "cuándo") || contains(cmd, "cuando") ||
+              contains(cmd, "qué hora") || contains(cmd, "que hora")) && contains(cmd, "llega")) ->
+                handleNlpNextArrival()
+
+            // ── COMENSALES / TOTAL PERSONS ──────────────────────────────────
+            (contains(cmd, "persona") || contains(cmd, "comensal") || contains(cmd, "cubierto")) &&
+            (contains(cmd, "cuánta") || contains(cmd, "cuanta") ||
+             contains(cmd, "cuántos") || contains(cmd, "cuantos") || contains(cmd, "total")) ->
+                handleNlpComensalesCount()
+
+            // ── TABLE CAPACITY search ───────────────────────────────────────
+            (contains(cmd, "sitio para") || contains(cmd, "mesa para") || contains(cmd, "hay para")) &&
+            extractNumber(cmd) != null ->
+                handleNlpTableByCapacity(cmd)
+
+            // ── PENDING CONFIRMATIONS ───────────────────────────────────────
+            contains(cmd, "pendiente") &&
+            (contains(cmd, "confirmar") || contains(cmd, "confirmación") || contains(cmd, "confirmacion")) ->
+                handleNlpPendingConfirmations()
+
+            // ── RESERVATION LIST with names ─────────────────────────────────
+            (contains(cmd, "qué reservas") || contains(cmd, "que reservas") ||
+             contains(cmd, "lista de reservas") ||
+             (contains(cmd, "reservas") &&
+              (contains(cmd, "tengo") || contains(cmd, "cuáles") || contains(cmd, "cuales")))) &&
+            !isCreationIntent(cmd) ->
+                handleNlpReservationList(cmd)
+
+            // ── TABLE STATUS ────────────────────────────────────────────────
             isAbout(cmd, "mesas libres", "mesas disponibles", "cuántas libres", "hay libres") ||
             (contains(cmd, "libre") && contains(cmd, "mesa")) -> {
                 val av = tables.count { it.status == "available" }
                 val oc = tables.count { it.status == "occupied" }
                 val re = tables.count { it.status == "reserved" }
-                "Hay $av mesas libres, $oc ocupadas y $re reservadas"
+                "$av libres, $oc ocupadas, $re reservadas."
             }
             isAbout(cmd, "mesas ocupadas", "cuántas ocupadas") ||
             (contains(cmd, "ocupad") && contains(cmd, "mesa")) ->
-                "Ahora mismo hay ${tables.count { it.status == "occupied" }} mesas ocupadas"
+                "${tables.count { it.status == "occupied" }} mesas ocupadas ahora."
             isAbout(cmd, "cuántas mesas", "mesas hay", "total mesas") ->
-                "Total ${tables.size} mesas. ${tables.count { it.status == "available" }} libres ahora"
-            (contains(cmd, "reserva") && (contains(cmd, "hoy") || contains(cmd, "cuántas") || contains(cmd, "hay"))) &&
-            !isCreationIntent(cmd) -> {
+                "${tables.size} mesas en total. ${tables.count { it.status == "available" }} libres."
+
+            // ── COUNT today's reservations (simple) ─────────────────────────
+            (contains(cmd, "reserva") && contains(cmd, "hoy") && !isCreationIntent(cmd)) -> {
                 try {
                     val list = reservationRepo.getReservationsByDate(todayStr)
-                    "Tienes ${list.size} reservas para hoy"
-                } catch (_: Exception) { "No pude consultar las reservas" }
+                    "${list.size} reservas para hoy."
+                } catch (_: Exception) { "No pude consultar las reservas." }
             }
             contains(cmd, "reserva") && contains(cmd, "mañana") && !isCreationIntent(cmd) -> {
                 try {
                     val list = reservationRepo.getReservationsByDate(today.plus(1, DateTimeUnit.DAY).toString())
-                    "Mañana hay ${list.size} reservas"
-                } catch (_: Exception) { "No pude consultar las reservas de mañana" }
+                    "Mañana hay ${list.size} reservas."
+                } catch (_: Exception) { "No pude consultar las reservas de mañana." }
             }
+
+            // ── RESERVATION CREATION ────────────────────────────────────────
             isCreationIntent(cmd) -> handleLegacyReservationCreation(cmd)
+
+            // ── STATUS SUMMARY ──────────────────────────────────────────────
             isAbout(cmd, "estado", "resumen", "cómo está", "cómo va", "qué tal", "situación") -> {
                 val av = tables.count { it.status == "available" }
                 val oc = tables.count { it.status == "occupied" }
                 try {
                     val re = reservationRepo.getReservationsByDate(todayStr).size
-                    "Ahora: $oc mesas ocupadas, $av libres, $re reservas hoy"
-                } catch (_: Exception) { "$oc mesas ocupadas, $av libres" }
+                    "$oc ocupadas, $av libres, $re reservas hoy."
+                } catch (_: Exception) { "$oc ocupadas, $av libres." }
             }
+
             isAbout(cmd, "ayuda", "qué puedes", "qué sabes", "comandos") ->
-                "Puedo decirte mesas libres, reservas de hoy, resumen del servicio, o crear una reserva"
+                "Puedo: mesas libres, reservas de hoy, lista de reservas, buscar o cancelar por nombre, reserva para Pedro…"
+
             else ->
-                "No entendí bien. Dime por ejemplo: mesas libres, reservas de hoy, o reserva para Pedro 4 personas a las 21"
+                "No entendí. Prueba: «mesas libres», «reservas de hoy» o «reserva para Pedro, 4 personas a las 21»."
         }
+    }
+
+    // ── NLP: list reservations with names ────────────────────────────────────
+
+    private suspend fun handleNlpReservationList(cmd: String): String {
+        val date = extractDate(cmd) ?: todayStr
+        val displayDate = if (date == todayStr) "hoy" else formatDateSpanish(date)
+        return try {
+            val full = reservationRepo.getReservationsByDate(date)
+            if (full.isEmpty()) return "No hay reservas para $displayDate."
+            val askedTime = extractTime(cmd)
+            val list = if (askedTime != null) {
+                val hh = askedTime.take(2)
+                full.filter { it.time.take(2) == hh }
+            } else full
+            if (askedTime != null && list.isEmpty()) return "No hay reservas a las $askedTime."
+            val sorted = list.sortedBy { it.time }
+            if (sorted.size <= 4) {
+                val names = sorted.joinToString(", ") { "${it.guest_name} a las ${it.time.take(5)}" }
+                "${sorted.size} ${if (sorted.size == 1) "reserva" else "reservas"} $displayDate: $names."
+            } else {
+                val names = sorted.take(3).joinToString(", ") { "${it.guest_name} a las ${it.time.take(5)}" }
+                "${sorted.size} reservas $displayDate. Primeras: $names…"
+            }
+        } catch (_: Exception) { "No pude consultar las reservas." }
+    }
+
+    // ── NLP: next arriving reservation today ─────────────────────────────────
+
+    private suspend fun handleNlpNextArrival(): String {
+        return try {
+            val list = reservationRepo.getReservationsByDate(todayStr)
+            val cal = java.util.Calendar.getInstance()
+            val nowMinutes = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
+                             cal.get(java.util.Calendar.MINUTE)
+            val next = list
+                .filter { r ->
+                    val parts = r.time.split(":")
+                    (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 60 +
+                    (parts.getOrNull(1)?.toIntOrNull() ?: 0) >= nowMinutes
+                }
+                .minByOrNull { r ->
+                    val parts = r.time.split(":")
+                    (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 60 +
+                    (parts.getOrNull(1)?.toIntOrNull() ?: 0)
+                }
+            if (next == null) "No hay más reservas para hoy."
+            else "${next.guest_name}, ${next.party_size} ${if (next.party_size == 1) "persona" else "personas"}, a las ${next.time.take(5)}."
+        } catch (_: Exception) { "No pude consultar las reservas." }
+    }
+
+    // ── NLP: total comensales tonight ─────────────────────────────────────────
+
+    private suspend fun handleNlpComensalesCount(): String {
+        return try {
+            val list = reservationRepo.getReservationsByDate(todayStr)
+            val total = list.sumOf { it.party_size }
+            "$total personas en ${list.size} reservas para hoy."
+        } catch (_: Exception) { "No pude calcular el total." }
+    }
+
+    // ── NLP: table by capacity ────────────────────────────────────────────────
+
+    private fun handleNlpTableByCapacity(cmd: String): String {
+        val n = extractNumber(cmd) ?: return "No entendí para cuántas personas."
+        val available = tables.filter { it.status == "available" && (it.capacity ?: 0) >= n }
+        return if (available.isEmpty()) {
+            val any = tables.filter { (it.capacity ?: 0) >= n }
+            if (any.isEmpty()) "No tenemos mesa para $n personas."
+            else "No hay mesas libres para $n personas ahora (${any.size} con esa capacidad)."
+        } else {
+            val best = available.minByOrNull { it.capacity ?: 99 }
+            "${available.size} ${if (available.size == 1) "mesa libre" else "mesas libres"} para $n personas." +
+                if (best != null) " Mesa ${best.label} disponible." else ""
+        }
+    }
+
+    // ── NLP: pending confirmations ────────────────────────────────────────────
+
+    private suspend fun handleNlpPendingConfirmations(): String {
+        return try {
+            val list = reservationRepo.getReservationsByDate(todayStr)
+            val pending = list.filter { it.status == "pending" }
+            if (pending.isEmpty()) return "No hay reservas pendientes de confirmar hoy."
+            val names = pending.take(3).joinToString(", ") { it.guest_name }
+            "${pending.size} ${if (pending.size == 1) "pendiente" else "pendientes"}: $names${if (pending.size > 3) "…" else ""}."
+        } catch (_: Exception) { "No pude consultar las reservas." }
+    }
+
+    // ── NLP: cancel by name ───────────────────────────────────────────────────
+
+    private suspend fun handleNlpCancelByName(cmd: String): String {
+        val name = extractName(cmd) ?: return "No entendí el nombre. ¿Qué reserva cancelo?"
+        return try {
+            val list = reservationRepo.getReservationsByDate(todayStr)
+            val matches = list.filter { it.guest_name.lowercase().contains(name.lowercase()) }
+            when {
+                matches.isEmpty() -> "No encontré reserva de $name para hoy."
+                matches.size == 1 -> {
+                    pendingCancellation = matches[0]
+                    "¿Cancelo la reserva de ${matches[0].guest_name}, ${matches[0].party_size} personas a las ${matches[0].time.take(5)}?"
+                }
+                else -> {
+                    val opts = matches.take(3).joinToString(", ") { "${it.guest_name} a las ${it.time.take(5)}" }
+                    "${matches.size} reservas para «$name»: $opts. Sé más específico."
+                }
+            }
+        } catch (_: Exception) { "No pude buscar la reserva." }
+    }
+
+    private suspend fun handleNlpCancellationConfirmation(
+        cmd: String,
+        res: com.mesamanager.native_app.data.model.Reservation,
+    ): String {
+        return when {
+            isConfirmation(cmd) -> {
+                pendingCancellation = null
+                try {
+                    reservationRepo.cancelReservation(res.id)
+                    "Reserva de ${res.guest_name} cancelada."
+                } catch (e: Exception) {
+                    "No pude cancelar: ${e.message?.take(60)}"
+                }
+            }
+            isDenial(cmd) -> {
+                pendingCancellation = null
+                "De acuerdo, no se cancela."
+            }
+            else -> "Di «sí» para confirmar o «no» para cancelar la reserva de ${res.guest_name}."
+        }
+    }
+
+    // ── NLP: search by name ───────────────────────────────────────────────────
+
+    private suspend fun handleNlpSearchByName(cmd: String): String {
+        val name = extractName(cmd) ?: return "No entendí el nombre. ¿A quién buscas?"
+        return try {
+            val list = reservationRepo.getReservationsByDate(todayStr)
+            val matches = list.filter { it.guest_name.lowercase().contains(name.lowercase()) }
+            when {
+                matches.isEmpty() -> "No encontré reserva de $name para hoy."
+                matches.size == 1 -> {
+                    val r = matches[0]
+                    "${r.guest_name}, ${r.party_size} personas, a las ${r.time.take(5)}, ${statusLabel(r.status)}."
+                }
+                else -> {
+                    val opts = matches.take(3).joinToString(", ") { "${it.guest_name} a las ${it.time.take(5)}" }
+                    "${matches.size} resultados para «$name»: $opts."
+                }
+            }
+        } catch (_: Exception) { "No pude buscar la reserva." }
+    }
+
+    private fun statusLabel(status: String) = when (status) {
+        "confirmed"  -> "confirmada"
+        "pending"    -> "pendiente"
+        "seated"     -> "en mesa"
+        "completed"  -> "completada"
+        "cancelled"  -> "cancelada"
+        "no_show"    -> "no presentado"
+        else         -> status
     }
 
     private fun isCreationIntent(cmd: String) =

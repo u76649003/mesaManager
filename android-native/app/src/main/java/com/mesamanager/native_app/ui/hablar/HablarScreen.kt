@@ -44,6 +44,7 @@ private val providerColor = mapOf(
     "LOCAL_LLAMA"    to Color(0xFF16A34A),
     "GEMINI"         to Color(0xFF7C3AED),
     "OLLAMA"         to Color(0xFF2563EB),
+    "NLP_LOCAL"      to Color(0xFF0D9488),
     "FALLBACK_REGEX" to Color(0xFFD97706),
     "UNAVAILABLE"    to Color(0xFF9CA3AF),
     "UNKNOWN"        to Color(0xFF9CA3AF),
@@ -201,6 +202,7 @@ fun HablarScreen(
         "LOCAL_LLAMA"    -> "IA local"
         "GEMINI"         -> "Gemini"
         "OLLAMA"         -> "Ollama"
+        "NLP_LOCAL"      -> "Asistente"
         "FALLBACK_REGEX" -> "Básico"
         "UNAVAILABLE"    -> "Sin IA"
         else             -> "..."

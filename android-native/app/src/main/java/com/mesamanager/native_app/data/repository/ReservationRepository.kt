@@ -1,6 +1,7 @@
 package com.mesamanager.native_app.data.repository
 
 import com.mesamanager.native_app.data.SupabaseClient
+import com.mesamanager.native_app.data.model.Reservation
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.serialization.Serializable
@@ -48,6 +49,25 @@ class ReservationRepository {
         db["reservations"].update(updates) {
             filter { eq("id", id) }
         }
+    }
+
+    suspend fun requestPrepayment(id: String, amount: Int) {
+        db["reservations"].update(
+            mapOf(
+                "is_prepayment" to true,
+                "prepayment_amount" to amount,
+                "payment_status" to "prepayment_pending",
+            )
+        ) { filter { eq("id", id) } }
+    }
+
+    suspend fun registerPayment(id: String, amount: Int) {
+        db["reservations"].update(
+            mapOf(
+                "prepayment_amount" to amount,
+                "payment_status" to "prepayment_paid",
+            )
+        ) { filter { eq("id", id) } }
     }
 
     /**

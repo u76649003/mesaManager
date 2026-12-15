@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
@@ -47,6 +48,7 @@ fun AgendaScreen(
     val shifts by viewModel.shifts.collectAsState()
     val selectedRoomId by viewModel.selectedRoomId.collectAsState()
     val selectedShiftId by viewModel.selectedShiftId.collectAsState()
+    val monthReservations by viewModel.monthReservations.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showNewReservation by remember { mutableStateOf(false) }
@@ -123,7 +125,7 @@ fun AgendaScreen(
                 onShiftSelected = { viewModel.selectShiftFilter(it) },
             )
 
-            // Día / Semana tab strip
+            // Día / Semana / Mes tab strip
             TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = Color.White,
@@ -142,6 +144,14 @@ fun AgendaScreen(
                         viewModel.loadWeek()
                     },
                     text = { Text("Semana") },
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = {
+                        selectedTab = 2
+                        viewModel.loadMonth()
+                    },
+                    text = { Text("Mes") },
                 )
             }
 
@@ -174,6 +184,20 @@ fun AgendaScreen(
                         weekReservations = weekReservations,
                         onDaySelected = { viewModel.setDate(it.toString()) },
                         onReservationClick = { viewModel.selectReservation(it) },
+                    )
+                }
+                selectedTab == 2 -> {
+                    MonthView(
+                        selectedDate = selectedDate,
+                        monthReservations = monthReservations,
+                        onDaySelected = { date ->
+                            viewModel.setDate(date)
+                            selectedTab = 0
+                        },
+                        onMonthChanged = { firstOfMonth ->
+                            viewModel.setDate(firstOfMonth)
+                            viewModel.loadMonth()
+                        },
                     )
                 }
                 reservations.isEmpty() -> {
@@ -301,6 +325,12 @@ fun AgendaScreen(
             },
             updateStatus = { id, status ->
                 viewModel.updateStatus(id, status)
+            },
+            onRequestPrepayment = { amount ->
+                viewModel.requestPrepayment(reservation.id, amount)
+            },
+            onRegisterManualPayment = { amount, method ->
+                viewModel.registerPayment(reservation.id, amount, method)
             },
         )
     }
@@ -718,5 +748,149 @@ private fun formatDateLong(date: String): String {
         d.format(formatter).replaceFirstChar { it.uppercase() }
     } catch (e: Exception) {
         date
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Month view
+// ---------------------------------------------------------------------------
+
+@Composable
+fun MonthView(
+    selectedDate: String,
+    monthReservations: List<Reservation>,
+    onDaySelected: (String) -> Unit,
+    onMonthChanged: (firstOfMonth: String) -> Unit,
+) {
+    val today = LocalDate.now()
+    var displayMonth by remember(selectedDate) {
+        mutableStateOf(try {
+            LocalDate.parse(selectedDate).withDayOfMonth(1)
+        } catch (_: Exception) { today.withDayOfMonth(1) })
+    }
+
+    val countByDate: Map<String, Int> = remember(monthReservations) {
+        monthReservations.groupBy { it.date }.mapValues { it.value.size }
+    }
+
+    // Build the grid: days of the displayed month padded to Mon-start
+    val firstDayOfMonth = displayMonth
+    // dayOfWeek: Mon=1 .. Sun=7
+    val startPad = (firstDayOfMonth.dayOfWeek.value - 1) // 0 = starts on Monday
+    val daysInMonth = firstDayOfMonth.lengthOfMonth()
+    val totalCells = startPad + daysInMonth
+    val totalRows = (totalCells + 6) / 7
+
+    val monthLabel = displayMonth.format(
+        DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es"))
+    ).replaceFirstChar { it.uppercase() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Stone50)
+            .padding(horizontal = 12.dp),
+    ) {
+        // Month header with prev/next
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = {
+                displayMonth = displayMonth.minusMonths(1)
+                onMonthChanged(displayMonth.toString())
+            }) {
+                Text("‹", fontSize = 24.sp, color = Green800, fontWeight = FontWeight.Bold)
+            }
+            Text(monthLabel, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Stone900)
+            IconButton(onClick = {
+                displayMonth = displayMonth.plusMonths(1)
+                onMonthChanged(displayMonth.toString())
+            }) {
+                Text("›", fontSize = 24.sp, color = Green800, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Day-of-week header (Mon…Dom)
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf("Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do").forEach { d ->
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(d, fontSize = 12.sp, color = Stone500, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // Calendar grid
+        for (row in 0 until totalRows) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for (col in 0 until 7) {
+                    val cellIndex = row * 7 + col
+                    val dayNumber = cellIndex - startPad + 1
+                    if (dayNumber < 1 || dayNumber > daysInMonth) {
+                        Box(modifier = Modifier.weight(1f).aspectRatio(1f))
+                    } else {
+                        val cellDate = firstDayOfMonth.withDayOfMonth(dayNumber)
+                        val cellDateStr = cellDate.toString()
+                        val count = countByDate[cellDateStr] ?: 0
+                        val isToday = cellDate == today
+                        val isSelected = cellDateStr == selectedDate
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .padding(2.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when {
+                                        isSelected -> Green800
+                                        isToday -> Green800.copy(alpha = 0.12f)
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .clickable { onDaySelected(cellDateStr) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    dayNumber.toString(),
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                    color = when {
+                                        isSelected -> Color.White
+                                        isToday -> Green800
+                                        else -> Stone900
+                                    },
+                                )
+                                if (count > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (isSelected) Color.White.copy(alpha = 0.4f) else Green800,
+                                        modifier = Modifier.size(16.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                count.toString(),
+                                                fontSize = 9.sp,
+                                                color = if (isSelected) Color.White else Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

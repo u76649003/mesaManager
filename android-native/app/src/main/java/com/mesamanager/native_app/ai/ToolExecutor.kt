@@ -60,8 +60,8 @@ class ToolExecutor(
         return when (action) {
             is PendingAction.CreateReservation -> {
                 try {
-                    val res = reservationRepo.createReservation(action.payload)
-                    ToolResult.Success("Reserva creada. Número: ${res.reservation_number}. ${action.description}")
+                    reservationRepo.createReservation(action.payload)
+                    ToolResult.Success("Reserva creada. ${action.description}")
                 } catch (e: Exception) {
                     Log.e(TAG, "createReservation failed", e)
                     ToolResult.Failure("No se pudo crear la reserva: ${e.message?.take(80)}")

@@ -67,6 +67,8 @@ fun ReservationDetailSheet(
     onStatusChanged: () -> Unit,
     onEditRequest: (Reservation) -> Unit,
     updateStatus: (String, String) -> Unit,
+    onRequestPrepayment: (amount: Int) -> Unit = {},
+    onRegisterManualPayment: (amount: Int, method: String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
 
@@ -215,9 +217,13 @@ fun ReservationDetailSheet(
             }
 
             // ----------------------------------------------------------------
-            // Anticipo — Junior 2 implementa aquí
-            // EXTENSION_POINT: PrepaymentSection
+            // Anticipo
             // ----------------------------------------------------------------
+            PrepaymentSection(
+                reservation = reservation,
+                onRequestPrepayment = onRequestPrepayment,
+                onRegisterManualPayment = onRegisterManualPayment,
+            )
 
             HorizontalDivider(color = Stone200)
 

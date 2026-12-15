@@ -49,7 +49,10 @@ fun NewReservationSheet(
     val tables by viewModel.tables.collectAsState()
     val guestName by viewModel.guestName.collectAsState()
     val guestPhone by viewModel.guestPhone.collectAsState()
+    val guestEmail by viewModel.guestEmail.collectAsState()
     val partySize by viewModel.partySize.collectAsState()
+    val durationMinutes by viewModel.durationMinutes.collectAsState()
+    val sendEmail by viewModel.sendEmail.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
     val selectedTime by viewModel.selectedTime.collectAsState()
     val selectedRoomId by viewModel.selectedRoomId.collectAsState()
@@ -59,7 +62,9 @@ fun NewReservationSheet(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showRoomDropdown by remember { mutableStateOf(false) }
+    var showDurationDropdown by remember { mutableStateOf(false) }
     var showPhoneField by remember { mutableStateOf(false) }
+    var showEmailField by remember { mutableStateOf(false) }
     var showNotesField by remember { mutableStateOf(false) }
     var notesText by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -139,7 +144,7 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(12.dp))
 
-                // 2. Row: party size + time + room
+                // 2. Row: party size + time + duration
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -193,15 +198,16 @@ fun NewReservationSheet(
                         ),
                     )
 
-                    // Room dropdown
+                    // Duration dropdown
                     Box(modifier = Modifier.weight(1f)) {
+                        val durationLabel = "${durationMinutes}min"
                         OutlinedTextField(
-                            value = selectedRoom?.name ?: "Zona",
+                            value = durationLabel,
                             onValueChange = {},
-                            label = { Text("Zona") },
+                            label = { Text("Duración") },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { showRoomDropdown = true },
+                                .clickable { showDurationDropdown = true },
                             readOnly = true,
                             enabled = false,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -211,18 +217,53 @@ fun NewReservationSheet(
                             ),
                         )
                         DropdownMenu(
-                            expanded = showRoomDropdown,
-                            onDismissRequest = { showRoomDropdown = false },
+                            expanded = showDurationDropdown,
+                            onDismissRequest = { showDurationDropdown = false },
                         ) {
-                            rooms.forEach { room ->
+                            listOf(60, 90, 120, 150, 180).forEach { mins ->
                                 DropdownMenuItem(
-                                    text = { Text(room.name) },
+                                    text = { Text("${mins}min") },
                                     onClick = {
-                                        viewModel.selectedRoomId.value = room.id
-                                        showRoomDropdown = false
+                                        viewModel.durationMinutes.value = mins
+                                        showDurationDropdown = false
                                     },
                                 )
                             }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // 2b. Row: room
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = selectedRoom?.name ?: "Zona",
+                        onValueChange = {},
+                        label = { Text("Zona") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showRoomDropdown = true },
+                        readOnly = true,
+                        enabled = false,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                            disabledBorderColor = MaterialTheme.colorScheme.outline,
+                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                    DropdownMenu(
+                        expanded = showRoomDropdown,
+                        onDismissRequest = { showRoomDropdown = false },
+                    ) {
+                        rooms.forEach { room ->
+                            DropdownMenuItem(
+                                text = { Text(room.name) },
+                                onClick = {
+                                    viewModel.selectedRoomId.value = room.id
+                                    showRoomDropdown = false
+                                },
+                            )
                         }
                     }
                 }
@@ -272,21 +313,16 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(8.dp))
 
-                // 5. Phone + Notes (collapsible extras)
+                // 5. Phone / Email / Notes (collapsible extras)
                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     TextButton(onClick = { showPhoneField = !showPhoneField }) {
-                        Text(
-                            if (showPhoneField) "− Tel." else "+ Tel.",
-                            color = Green800,
-                            fontSize = 13.sp,
-                        )
+                        Text(if (showPhoneField) "− Tel." else "+ Tel.", color = Green800, fontSize = 13.sp)
+                    }
+                    TextButton(onClick = { showEmailField = !showEmailField }) {
+                        Text(if (showEmailField) "− Email" else "+ Email", color = Green800, fontSize = 13.sp)
                     }
                     TextButton(onClick = { showNotesField = !showNotesField }) {
-                        Text(
-                            if (showNotesField) "− Notas" else "+ Notas",
-                            color = Green800,
-                            fontSize = 13.sp,
-                        )
+                        Text(if (showNotesField) "− Notas" else "+ Notas", color = Green800, fontSize = 13.sp)
                     }
                 }
                 if (showPhoneField) {
@@ -300,11 +336,38 @@ fun NewReservationSheet(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
+                if (showEmailField) {
+                    OutlinedTextField(
+                        value = guestEmail,
+                        onValueChange = { viewModel.guestEmail.value = it },
+                        label = { Text("Email (opcional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    )
+                    if (guestEmail.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Enviar confirmación por email", fontSize = 13.sp, color = Stone500)
+                            Switch(
+                                checked = sendEmail,
+                                onCheckedChange = { viewModel.sendEmail.value = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Green800),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 if (showNotesField) {
                     OutlinedTextField(
                         value = notesText,
                         onValueChange = { notesText = it; viewModel.notes.value = it },
-                        label = { Text("Notas (opcional)") },
+                        label = { Text("Notas (alergias, trona, mesa con vista…)") },
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
@@ -332,7 +395,7 @@ fun NewReservationSheet(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("Resumen", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Spacer(Modifier.height(4.dp))
-                            Text("${formatDateDisplay(selectedDate)} · ${selectedTime.take(5)}", fontSize = 13.sp)
+                            Text("${formatDateDisplay(selectedDate)} · ${selectedTime.take(5)} · ${durationMinutes}min", fontSize = 13.sp)
                             Text("$partySize personas", fontSize = 13.sp)
                             Text(tableLabel, fontSize = 13.sp)
                             if (guestName.isNotBlank()) Text(guestName, fontSize = 13.sp, fontWeight = FontWeight.Medium)

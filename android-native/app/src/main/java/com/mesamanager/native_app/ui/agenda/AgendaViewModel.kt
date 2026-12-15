@@ -27,6 +27,7 @@ class AgendaViewModel : ViewModel() {
     )
     val reservations = MutableStateFlow<List<Reservation>>(emptyList())
     val weekReservations = MutableStateFlow<List<Reservation>>(emptyList())
+    val monthReservations = MutableStateFlow<List<Reservation>>(emptyList())
     val selectedReservation = MutableStateFlow<Reservation?>(null)
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
@@ -171,6 +172,47 @@ class AgendaViewModel : ViewModel() {
     fun refreshAfterCreate() {
         loadReservations()
         loadWeek(forceRefresh = true)
+    }
+
+    fun loadMonth(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val base = kotlinx.datetime.LocalDate.parse(selectedDate.value)
+                val firstDay = kotlinx.datetime.LocalDate(base.year, base.monthNumber, 1)
+                // Last day: first day of next month minus 1
+                val nextMonth = firstDay.plus(32, DateTimeUnit.DAY)
+                val lastDay = kotlinx.datetime.LocalDate(nextMonth.year, nextMonth.monthNumber, 1)
+                    .plus(-1, DateTimeUnit.DAY)
+                monthReservations.value = reservationRepo.getAllReservations(
+                    startDate = firstDay.toString(),
+                    endDate = lastDay.toString(),
+                )
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
+        }
+    }
+
+    fun requestPrepayment(id: String, amount: Int) {
+        viewModelScope.launch {
+            try {
+                reservationRepo.requestPrepayment(id, amount)
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
+            loadReservations()
+        }
+    }
+
+    fun registerPayment(id: String, amount: Int, @Suppress("UNUSED_PARAMETER") method: String) {
+        viewModelScope.launch {
+            try {
+                reservationRepo.registerPayment(id, amount)
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
+            loadReservations()
+        }
     }
 }
 
