@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ui.service
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,6 +63,8 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
     val errorMessage by viewModel.errorMessage.collectAsState()
     val selectedShift by viewModel.selectedShift.collectAsState()
     val upcomingReservations by viewModel.upcomingReservations.collectAsState()
+    val overdueReservations by viewModel.overdueReservations.collectAsState()
+    val currentTime by viewModel.currentTime.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -266,6 +272,17 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                         reservations = upcomingReservations,
                         onMarkArrived = { viewModel.markArrived(it) },
                     )
+
+                    // Llegadas con retraso — solo se muestra cuando hay reservas tardías
+                    if (overdueReservations.isNotEmpty()) {
+                        OverdueArrivalsSection(
+                            reservations = overdueReservations,
+                            currentTime = currentTime,
+                            onPostpone = { id, minutes -> viewModel.postpone(id, minutes) },
+                            onMarkNoShow = { viewModel.markNoShow(it) },
+                            onCancel = { viewModel.cancelReservation(it) },
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(80.dp))
                 }
@@ -642,6 +659,233 @@ fun TableQuickActionBar(
                 ) { Text("Liberar", fontSize = 13.sp, color = Green800) }
             }
         }
+    }
+}
+
+/** Calcula cuántos minutos han pasado desde la hora prevista (formato "HH:mm"). */
+private fun minutesOverdue(reservationTime: String, currentTime: String): Int {
+    fun toMinutes(t: String): Int? {
+        val parts = t.trim().take(5).split(":")
+        if (parts.size < 2) return null
+        return (parts[0].toIntOrNull() ?: return null) * 60 + (parts[1].toIntOrNull() ?: return null)
+    }
+    val res = toMinutes(reservationTime) ?: return 0
+    val now = toMinutes(currentTime) ?: return 0
+    return maxOf(0, now - res)
+}
+
+@Composable
+fun OverdueArrivalsSection(
+    reservations: List<Reservation>,
+    currentTime: String,
+    onPostpone: (String, Int) -> Unit,
+    onMarkNoShow: (String) -> Unit,
+    onCancel: (String) -> Unit,
+) {
+    val orange = Color(0xFFF97316)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Timer,
+                contentDescription = null,
+                tint = orange,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                "Llegadas con retraso",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                color = orange,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${reservations.size}",
+                fontSize = 13.sp,
+                color = orange.copy(alpha = 0.7f),
+            )
+        }
+        reservations.forEach { reservation ->
+            OverdueReservationCard(
+                reservation = reservation,
+                minutesLate = minutesOverdue(reservation.time, currentTime),
+                onPostpone = onPostpone,
+                onMarkNoShow = onMarkNoShow,
+                onCancel = onCancel,
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+fun OverdueReservationCard(
+    reservation: Reservation,
+    minutesLate: Int,
+    onPostpone: (String, Int) -> Unit,
+    onMarkNoShow: (String) -> Unit,
+    onCancel: (String) -> Unit,
+) {
+    val orange = Color(0xFFF97316)
+    val context = LocalContext.current
+
+    var showNoShowDialog by remember { mutableStateOf(false) }
+    var showCancelDialog by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Stone50),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, orange.copy(alpha = 0.4f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Nombre + retraso
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    reservation.guest_name,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = Stone900,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = orange.copy(alpha = 0.12f),
+                ) {
+                    Text(
+                        "${reservation.time.take(5)} · ${minutesLate}min de retraso",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = orange,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            // Comensales + sala/mesa
+            val detail = buildString {
+                append("${reservation.party_size} comensales")
+                reservation.room_id?.let { append(" · Salón $it") }
+                reservation.table_id?.let { append(" · Mesa $it") }
+            }
+            Text(
+                detail,
+                fontSize = 12.sp,
+                color = Stone500,
+            )
+
+            // Acciones
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // Posponer 10 min
+                OutlinedButton(
+                    onClick = { onPostpone(reservation.id, 10) },
+                    border = BorderStroke(1.dp, orange),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp),
+                ) {
+                    Text("Posponer 10 min", fontSize = 11.sp, color = orange)
+                }
+
+                // Llamar (solo si hay teléfono)
+                if (!reservation.guest_phone.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${reservation.guest_phone}"))
+                            context.startActivity(intent)
+                        },
+                        border = BorderStroke(1.dp, Stone500),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp),
+                    ) {
+                        Text("Llamar", fontSize = 11.sp, color = Stone500)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // No presentado
+                OutlinedButton(
+                    onClick = { showNoShowDialog = true },
+                    border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp),
+                ) {
+                    Text("No presentado", fontSize = 11.sp, color = Color(0xFFEF4444))
+                }
+
+                // Cancelar
+                OutlinedButton(
+                    onClick = { showCancelDialog = true },
+                    border = BorderStroke(1.dp, Stone500),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp),
+                ) {
+                    Text("Cancelar", fontSize = 11.sp, color = Stone500)
+                }
+            }
+        }
+    }
+
+    // Diálogo confirmación No presentado
+    if (showNoShowDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoShowDialog = false },
+            title = { Text("No presentado") },
+            text = { Text("¿Marcar a ${reservation.guest_name} como no presentado?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onMarkNoShow(reservation.id)
+                    showNoShowDialog = false
+                }) { Text("Confirmar", color = Color(0xFFEF4444)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNoShowDialog = false }) { Text("Cancelar") }
+            },
+        )
+    }
+
+    // Diálogo confirmación Cancelar
+    if (showCancelDialog) {
+        AlertDialog(
+            onDismissRequest = { showCancelDialog = false },
+            title = { Text("Cancelar reserva") },
+            text = { Text("¿Cancelar la reserva de ${reservation.guest_name}?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onCancel(reservation.id)
+                    showCancelDialog = false
+                }) { Text("Cancelar reserva", color = Color(0xFFEF4444)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelDialog = false }) { Text("Volver") }
+            },
+        )
     }
 }
 
