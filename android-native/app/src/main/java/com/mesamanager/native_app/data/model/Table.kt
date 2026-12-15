@@ -12,6 +12,7 @@ data class Table(
     val rotation: Float = 0f,
     val capacity: Int? = null,
     val status: String = "available", // available | reserved | occupied | cleaning | blocked
+    val shape: String = "circle",     // circle | square | rectangle
     val is_active: Boolean = true,
     val current_reservation_id: String? = null,
 )

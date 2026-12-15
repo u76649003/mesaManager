@@ -1,0 +1,99 @@
+package com.mesamanager.native_app.ui.equipo
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mesamanager.native_app.data.model.Waiter
+import com.mesamanager.native_app.data.repository.WaiterRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+class EquipoViewModel : ViewModel() {
+    private val repo = WaiterRepository()
+
+    val waiters = MutableStateFlow<List<Waiter>>(emptyList())
+    val isLoading = MutableStateFlow(false)
+    val errorMessage = MutableStateFlow<String?>(null)
+    val showForm = MutableStateFlow(false)
+    val editingWaiter = MutableStateFlow<Waiter?>(null)
+
+    init {
+        load()
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            isLoading.value = true
+            errorMessage.value = null
+            try {
+                waiters.value = repo.getWaiters()
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            } finally {
+                isLoading.value = false
+            }
+        }
+    }
+
+    fun showCreate() {
+        editingWaiter.value = null
+        showForm.value = true
+    }
+
+    fun showEdit(waiter: Waiter) {
+        editingWaiter.value = waiter
+        showForm.value = true
+    }
+
+    fun dismissForm() {
+        showForm.value = false
+        editingWaiter.value = null
+    }
+
+    fun save(name: String, phone: String?, email: String?, color: String) {
+        viewModelScope.launch {
+            isLoading.value = true
+            errorMessage.value = null
+            try {
+                val existing = editingWaiter.value
+                if (existing == null) {
+                    repo.createWaiter(
+                        Waiter(
+                            name = name,
+                            phone = phone?.takeIf { it.isNotBlank() },
+                            email = email?.takeIf { it.isNotBlank() },
+                            color = color,
+                        )
+                    )
+                } else {
+                    repo.updateWaiter(
+                        id = existing.id,
+                        name = name,
+                        phone = phone?.takeIf { it.isNotBlank() },
+                        email = email?.takeIf { it.isNotBlank() },
+                        color = color,
+                    )
+                }
+                dismissForm()
+                load()
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+                isLoading.value = false
+            }
+        }
+    }
+
+    fun delete(id: String) {
+        viewModelScope.launch {
+            isLoading.value = true
+            errorMessage.value = null
+            try {
+                repo.deleteWaiter(id)
+                dismissForm()
+                load()
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+                isLoading.value = false
+            }
+        }
+    }
+}

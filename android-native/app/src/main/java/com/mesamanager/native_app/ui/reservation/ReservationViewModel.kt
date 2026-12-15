@@ -24,6 +24,7 @@ class ReservationViewModel : ViewModel() {
 
     val guestName = MutableStateFlow("")
     val guestPhone = MutableStateFlow("")
+    val notes = MutableStateFlow("")
     val partySize = MutableStateFlow(2)
     val selectedDate = MutableStateFlow(
         Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
@@ -78,7 +79,9 @@ class ReservationViewModel : ViewModel() {
                     date = selectedDate.value,
                     time = selectedTime.value,
                     table_id = selectedTableIds.value.firstOrNull(),
+                    table_ids = selectedTableIds.value.ifEmpty { null },
                     room_id = selectedRoomId.value.ifBlank { null },
+                    notes = notes.value.ifBlank { null },
                 )
                 repo.createReservation(payload)
                 uiState.value = ReservationUiState.Success
