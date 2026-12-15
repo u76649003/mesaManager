@@ -8,6 +8,7 @@ import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
@@ -56,13 +57,23 @@ class ServiceViewModel : ViewModel() {
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
     val upcomingReservations = MutableStateFlow<List<Reservation>>(emptyList())
-    val overdueReservations = MutableStateFlow<List<Reservation>>(emptyList())
+    val lateReservations = MutableStateFlow<List<Reservation>>(emptyList())
+    /** Alias mantenido para la pantalla de alertas de retraso. */
+    val overdueReservations get() = lateReservations
     val currentTime = MutableStateFlow(getCurrentTimeString())
 
     private var allUpcomingReservations: List<Reservation> = emptyList()
 
     init {
         load()
+        // Mantiene la hora actual y las alertas de retraso al día mientras la pantalla está abierta.
+        viewModelScope.launch {
+            while (true) {
+                delay(30_000)
+                currentTime.value = getCurrentTimeString()
+                applyLateFilter()
+            }
+        }
     }
 
     fun load() {
@@ -83,7 +94,7 @@ class ServiceViewModel : ViewModel() {
                     .sortedBy { it.time }
                 currentTime.value = getCurrentTimeString()
                 applyShiftFilter()
-                applyOverdueFilter()
+                applyLateFilter()
             } catch (e: Exception) {
                 errorMessage.value = e.message
             } finally {
@@ -100,7 +111,7 @@ class ServiceViewModel : ViewModel() {
     fun selectShift(shift: ServiceShift) {
         selectedShift.value = shift
         applyShiftFilter()
-        applyOverdueFilter()
+        applyLateFilter()
     }
 
     fun toggleTableSelection(id: String) {
@@ -118,7 +129,7 @@ class ServiceViewModel : ViewModel() {
                     .sortedBy { it.time }
                 currentTime.value = getCurrentTimeString()
                 applyShiftFilter()
-                applyOverdueFilter()
+                applyLateFilter()
             } catch (e: Exception) {
                 errorMessage.value = e.message
             }
@@ -148,7 +159,7 @@ class ServiceViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 reservationRepo.updateReservationStatus(reservationId, "seated")
-                reloadReservations()
+                removeFromUpcoming(reservationId)
             } catch (e: Exception) {
                 errorMessage.value = e.message
             }
@@ -159,7 +170,7 @@ class ServiceViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 reservationRepo.updateReservationStatus(reservationId, "no_show")
-                reloadReservations()
+                removeFromUpcoming(reservationId)
             } catch (e: Exception) {
                 errorMessage.value = e.message
             }
@@ -170,34 +181,34 @@ class ServiceViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 reservationRepo.cancelReservation(reservationId)
-                reloadReservations()
+                removeFromUpcoming(reservationId)
             } catch (e: Exception) {
                 errorMessage.value = e.message
             }
         }
     }
 
+    /**
+     * Pospone 10 min la llegada esperada. El cambio es local: actualiza la hora
+     * en la lista en memoria y recalcula turno/retraso sin tocar la base de datos.
+     */
     fun postpone(reservationId: String, minutes: Int) {
-        viewModelScope.launch {
-            try {
-                val reservation = allUpcomingReservations.find { it.id == reservationId } ?: return@launch
-                val newTime = addMinutesToTime(reservation.time, minutes)
-                reservationRepo.updateReservationFields(reservationId, mapOf("time" to newTime))
-                reloadReservations()
-            } catch (e: Exception) {
-                errorMessage.value = e.message
-            }
-        }
+        val index = allUpcomingReservations.indexOfFirst { it.id == reservationId }
+        if (index < 0) return
+        val reservation = allUpcomingReservations[index]
+        val newTime = addMinutesToTime(reservation.time, minutes)
+        allUpcomingReservations = allUpcomingReservations
+            .toMutableList()
+            .also { it[index] = reservation.copy(time = newTime) }
+            .sortedBy { it.time }
+        applyShiftFilter()
+        applyLateFilter()
     }
 
-    private suspend fun reloadReservations() {
-        allUpcomingReservations = reservationRepo
-            .getReservationsByDate(selectedDate.value)
-            .filter { it.status in listOf("confirmed", "pending") }
-            .sortedBy { it.time }
-        currentTime.value = getCurrentTimeString()
+    private fun removeFromUpcoming(reservationId: String) {
+        allUpcomingReservations = allUpcomingReservations.filterNot { it.id == reservationId }
         applyShiftFilter()
-        applyOverdueFilter()
+        applyLateFilter()
     }
 
     private fun applyShiftFilter() {
@@ -207,11 +218,18 @@ class ServiceViewModel : ViewModel() {
         }
     }
 
-    private fun applyOverdueFilter() {
+    private fun applyLateFilter() {
+        // Solo tiene sentido calcular retrasos para las reservas de hoy.
+        val today = Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
+        if (selectedDate.value != today) {
+            lateReservations.value = emptyList()
+            return
+        }
         val nowMinutes = parseTimeMinutes(getCurrentTimeString()) ?: return
         val thresholdMinutes = nowMinutes - DELAY_THRESHOLD_MINUTES
-        overdueReservations.value = allUpcomingReservations.filter { reservation ->
+        lateReservations.value = allUpcomingReservations.filter { reservation ->
             val resMinutes = parseTimeMinutes(reservation.time) ?: return@filter false
+            // Estrictamente más de DELAY_THRESHOLD_MINUTES de retraso.
             resMinutes < thresholdMinutes
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,7 +52,11 @@ import kotlin.math.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarViewModel = viewModel()) {
+fun ServiceScreen(
+    onNavigateToAlerts: () -> Unit = {},
+    viewModel: ServiceViewModel = viewModel(),
+    voiceVm: HablarViewModel = viewModel(),
+) {
     val rooms by viewModel.rooms.collectAsState()
     val tables by viewModel.tables.collectAsState()
     val shifts by viewModel.shifts.collectAsState()
@@ -104,6 +109,13 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
                 actions = {
+                    if (overdueReservations.isNotEmpty()) {
+                        BadgedBox(badge = { Badge { Text("${overdueReservations.size}") } }) {
+                            IconButton(onClick = { onNavigateToAlerts() }) {
+                                Icon(Icons.Default.NotificationsActive, contentDescription = "Alertas", tint = Color.White)
+                            }
+                        }
+                    }
                     TextButton(
                         onClick = { showDatePicker = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
@@ -278,6 +290,8 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                         OverdueArrivalsSection(
                             reservations = overdueReservations,
                             currentTime = currentTime,
+                            tables = tables,
+                            rooms = rooms,
                             onPostpone = { id, minutes -> viewModel.postpone(id, minutes) },
                             onMarkNoShow = { viewModel.markNoShow(it) },
                             onCancel = { viewModel.cancelReservation(it) },
@@ -678,6 +692,8 @@ private fun minutesOverdue(reservationTime: String, currentTime: String): Int {
 fun OverdueArrivalsSection(
     reservations: List<Reservation>,
     currentTime: String,
+    tables: List<Table> = emptyList(),
+    rooms: List<Room> = emptyList(),
     onPostpone: (String, Int) -> Unit,
     onMarkNoShow: (String) -> Unit,
     onCancel: (String) -> Unit,
@@ -718,6 +734,8 @@ fun OverdueArrivalsSection(
             OverdueReservationCard(
                 reservation = reservation,
                 minutesLate = minutesOverdue(reservation.time, currentTime),
+                tables = tables,
+                rooms = rooms,
                 onPostpone = onPostpone,
                 onMarkNoShow = onMarkNoShow,
                 onCancel = onCancel,
@@ -731,6 +749,8 @@ fun OverdueArrivalsSection(
 fun OverdueReservationCard(
     reservation: Reservation,
     minutesLate: Int,
+    tables: List<Table> = emptyList(),
+    rooms: List<Room> = emptyList(),
     onPostpone: (String, Int) -> Unit,
     onMarkNoShow: (String) -> Unit,
     onCancel: (String) -> Unit,
@@ -782,11 +802,17 @@ fun OverdueReservationCard(
                 }
             }
 
-            // Comensales + sala/mesa
+            // Comensales + sala/mesa (nombre legible cuando está en los datos cargados)
             val detail = buildString {
                 append("${reservation.party_size} comensales")
-                reservation.room_id?.let { append(" · Salón $it") }
-                reservation.table_id?.let { append(" · Mesa $it") }
+                reservation.room_id?.let { roomId ->
+                    val roomName = rooms.firstOrNull { it.id == roomId }?.name ?: roomId
+                    append(" · $roomName")
+                }
+                reservation.table_id?.let { tableId ->
+                    val tableLabel = tables.firstOrNull { it.id == tableId }?.label ?: tableId
+                    append(" · Mesa $tableLabel")
+                }
             }
             Text(
                 detail,
@@ -836,7 +862,7 @@ fun OverdueReservationCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.height(32.dp),
                 ) {
-                    Text("No presentado", fontSize = 11.sp, color = Color(0xFFEF4444))
+                    Text("Marcar no-presentado", fontSize = 11.sp, color = Color(0xFFEF4444))
                 }
 
                 // Cancelar
