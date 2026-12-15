@@ -1,16 +1,21 @@
 package com.mesamanager.native_app.ui.reservation
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -35,7 +40,9 @@ fun PrepaymentSection(
     reservation: Reservation,
     onRequestPrepayment: (amount: Int) -> Unit,
     onRegisterManualPayment: (amount: Int, method: String) -> Unit,
+    webBaseUrl: String = "",
 ) {
+    val context = LocalContext.current
     var showRequestSheet by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
 
@@ -102,41 +109,64 @@ fun PrepaymentSection(
                     shape = RoundedCornerShape(10.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(24.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Pendiente de pago",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                color = Color(0xFF92400E),
-                            )
-                            Text(
-                                "${reservation.prepayment_amount} €",
-                                fontSize = 13.sp,
-                                color = Color(0xFF92400E),
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { showManualDialog = true },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = Color(0xFF92400E),
-                            ),
-                            border = ButtonDefaults.outlinedButtonBorder,
-                            shape = RoundedCornerShape(8.dp),
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text("Registrar cobro", fontSize = 12.sp)
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Pendiente de pago",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = Color(0xFF92400E),
+                                )
+                                Text(
+                                    "${reservation.prepayment_amount} €",
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF92400E),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (webBaseUrl.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val url = "$webBaseUrl/payment/${reservation.id}"
+                                        val cm = context.getSystemService(ClipboardManager::class.java)
+                                        cm?.setPrimaryClip(ClipData.newPlainText("payment_link", url))
+                                        Toast.makeText(context, "Enlace copiado — compártelo con el cliente", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF92400E)),
+                                    border = ButtonDefaults.outlinedButtonBorder,
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Enviar enlace", fontSize = 12.sp)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { showManualDialog = true },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF92400E)),
+                                border = ButtonDefaults.outlinedButtonBorder,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text("Registrar cobro", fontSize = 12.sp)
+                            }
                         }
                     }
                 }

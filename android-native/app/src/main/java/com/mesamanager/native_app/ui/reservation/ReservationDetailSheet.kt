@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mesamanager.native_app.ai.AISettings
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
@@ -71,6 +72,7 @@ fun ReservationDetailSheet(
     onRegisterManualPayment: (amount: Int, method: String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
+    val webBaseUrl = remember { AISettings(context).webBaseUrl }
 
     var showCancelDialog by remember { mutableStateOf(false) }
     var showNoShowDialog by remember { mutableStateOf(false) }
@@ -223,6 +225,7 @@ fun ReservationDetailSheet(
                 reservation = reservation,
                 onRequestPrepayment = onRequestPrepayment,
                 onRegisterManualPayment = onRegisterManualPayment,
+                webBaseUrl = webBaseUrl,
             )
 
             HorizontalDivider(color = Stone200)
