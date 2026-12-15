@@ -36,6 +36,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.ui.theme.Green800
 import com.mesamanager.native_app.ui.theme.Stone50
 import com.mesamanager.native_app.ui.theme.Stone500
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -64,7 +65,34 @@ fun VoiceFab(
 
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            SpeechRecognizer.createSpeechRecognizer(context)
+            val sr = SpeechRecognizer.createSpeechRecognizer(context)
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(p: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rms: Float) {}
+                override fun onBufferReceived(b: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(e: Int) {
+                    when (e) {
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> vm.onRecognitionError()
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                            sr.cancel()
+                            vm.onRecognitionError()
+                        }
+                        else -> vm.onRecognitionError()
+                    }
+                }
+                override fun onResults(r: Bundle?) {
+                    val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                    vm.onCommandReceived(text)
+                }
+                override fun onPartialResults(r: Bundle?) {
+                    vm.onPartialResult(r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
+                }
+                override fun onEvent(t: Int, p: Bundle?) {}
+            })
+            sr
         } else null
     }
 
@@ -84,33 +112,6 @@ fun VoiceFab(
         }
     }
 
-    recognizer?.setRecognitionListener(object : RecognitionListener {
-        override fun onReadyForSpeech(p: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rms: Float) {}
-        override fun onBufferReceived(b: ByteArray?) {}
-        override fun onEndOfSpeech() {}
-        override fun onError(e: Int) {
-            when (e) {
-                SpeechRecognizer.ERROR_NO_MATCH,
-                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> vm.onRecognitionError()
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
-                    recognizer?.cancel()
-                    vm.onRecognitionError()
-                }
-                else -> vm.onRecognitionError()
-            }
-        }
-        override fun onResults(r: Bundle?) {
-            val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-            vm.onCommandReceived(text)
-        }
-        override fun onPartialResults(r: Bundle?) {
-            vm.onPartialResult(r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
-        }
-        override fun onEvent(t: Int, p: Bundle?) {}
-    })
-
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
         if (granted) startListening()
@@ -121,13 +122,21 @@ fun VoiceFab(
                 android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
+    // Auto-start listening when screen opens (once permission confirmed)
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) {
+            delay(500) // dar tiempo al TTS a iniciarse
+            startListening()
+        }
+    }
+
     // Stop recognizer while processing/speaking to prevent self-listening
     LaunchedEffect(mode) {
         when (mode) {
             VoiceMode.PROCESSING, VoiceMode.SPEAKING -> recognizer?.stopListening()
             VoiceMode.IDLE -> {
                 // Brief pause before restarting so TTS audio tail doesn't get captured
-                kotlinx.coroutines.delay(600)
+                kotlinx.coroutines.delay(800)
                 startListening()
             }
             VoiceMode.LISTENING -> { /* already listening */ }

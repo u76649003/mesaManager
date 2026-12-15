@@ -419,18 +419,22 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             delay(text.length * 55L + 1000L)
             return
         }
-        suspendCancellableCoroutine<Unit> { cont ->
-            val utteranceId = "utt_${System.currentTimeMillis()}"
-            tts!!.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { if (cont.isActive) cont.resume(Unit) }
-                @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { if (cont.isActive) cont.resume(Unit) }
-                override fun onError(utteranceId: String?, errorCode: Int) { if (cont.isActive) cont.resume(Unit) }
-            })
-            tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-            cont.invokeOnCancellation { tts?.stop() }
+        val timeout = (text.length * 100L + 3000L).coerceAtMost(30_000L)
+        kotlinx.coroutines.withTimeoutOrNull(timeout) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                val utteranceId = "utt_${System.currentTimeMillis()}"
+                tts!!.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) { if (cont.isActive) cont.resume(Unit) }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) { if (cont.isActive) cont.resume(Unit) }
+                    override fun onError(utteranceId: String?, errorCode: Int) { if (cont.isActive) cont.resume(Unit) }
+                })
+                tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                cont.invokeOnCancellation { tts?.stop() }
+            }
         }
+        // Si timeout, seguimos — el TTS puede estar reproduciendo pero no bloqueamos
     }
 
     // ── Wake word stripping ───────────────────────────────────────────────────
