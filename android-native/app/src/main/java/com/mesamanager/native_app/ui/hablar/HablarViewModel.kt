@@ -164,6 +164,19 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         messages.value = messages.value + ChatMessage(raw.trim(), isUser = true)
         mode.value = VoiceMode.PROCESSING
 
+        // If only the wake word was spoken (command is empty after strip), start session and greet
+        if (command.isBlank()) {
+            viewModelScope.launch {
+                if (!conversation.context.sessionActive) conversation.startSession()
+                val greeting = "Dime."
+                messages.value = messages.value + ChatMessage(greeting, isUser = false)
+                mode.value = VoiceMode.SPEAKING
+                speakAndWait(greeting)
+                mode.value = VoiceMode.IDLE
+            }
+            return
+        }
+
         viewModelScope.launch {
             val response = routeCommand(command)
             messages.value = messages.value + ChatMessage(response, isUser = false)
@@ -378,9 +391,22 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Wake word stripping ───────────────────────────────────────────────────
 
+    /**
+     * Strips wake word prefixes: "ey mesa", "oye mesa", "hey mesa", or bare "mesa" at start.
+     * Returns blank string if only the wake word was spoken.
+     */
     private fun stripWakeWord(text: String): String {
-        val wakeRe = Regex("^(ey|oye)\\s+\\S+\\s*")
-        return wakeRe.replace(text, "").trim().ifBlank { text }
+        // "ey/oye/hey <word> [rest]" — strip the activation phrase
+        val wakeRe = Regex("^(ey|oye|hey)\\s+\\S+\\s*")
+        val afterWake = wakeRe.replace(text, "").trim()
+        if (afterWake != text) return afterWake   // wake word was present and stripped
+
+        // Also handle bare "mesa [,] [rest]" at the very start
+        val mesaRe = Regex("^mesa[,\\s]+")
+        val afterMesa = mesaRe.replace(text, "").trim()
+        if (afterMesa != text) return afterMesa
+
+        return text  // no wake word found — pass through as-is (session already active)
     }
 
     // ═══════════════════════════════════════════════════════════════════════════

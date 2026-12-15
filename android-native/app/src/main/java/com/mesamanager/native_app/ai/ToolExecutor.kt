@@ -140,11 +140,11 @@ class ToolExecutor(
             val partySize = (args["party_size"] as? Number)?.toInt()
             val roomId = args["room_id"] as? String
             var tables = floorRepo.getAllTables().filter { it.status == "available" }
-            if (partySize != null) tables = tables.filter { it.capacity >= partySize }
+            if (partySize != null) tables = tables.filter { (it.capacity ?: 0) >= partySize }
             if (roomId != null) tables = tables.filter { it.room_id == roomId }
             if (tables.isEmpty()) return ToolResult.Success("No hay mesas libres${if (partySize != null) " para $partySize personas" else ""}.")
             val lines = tables.map { t ->
-                "${t.label ?: "Mesa ${t.id.take(6)}"} (${t.capacity} personas)"
+                "${t.label ?: "Mesa ${t.id.take(6)}"} (${t.capacity ?: "?"} personas)"
             }
             ToolResult.Success("Mesas libres: ${lines.joinToString(", ")}")
         } catch (e: Exception) {
@@ -157,11 +157,11 @@ class ToolExecutor(
             val partySize = (args["party_size"] as? Number)?.toInt()
                 ?: return ToolResult.Failure("Falta el número de personas")
             val tables = floorRepo.getAllTables()
-                .filter { it.status == "available" && it.capacity >= partySize }
-                .sortedBy { it.capacity }  // smallest fitting table first
+                .filter { it.status == "available" && (it.capacity ?: 0) >= partySize }
+                .sortedBy { it.capacity ?: 0 }  // smallest fitting table first
             val best = tables.firstOrNull()
                 ?: return ToolResult.Success("No hay mesas libres para $partySize personas.")
-            ToolResult.Success("Mejor mesa: ${best.label ?: "Mesa ${best.id.take(6)}"} (${best.capacity} personas) [id=${best.id}]")
+            ToolResult.Success("Mejor mesa: ${best.label ?: "Mesa ${best.id.take(6)}"} (${best.capacity ?: "?"} personas) [id=${best.id}]")
         } catch (e: Exception) {
             ToolResult.Failure("Error buscando mesa: ${e.message}")
         }

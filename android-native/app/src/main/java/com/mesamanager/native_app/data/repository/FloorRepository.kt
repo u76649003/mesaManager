@@ -39,4 +39,10 @@ class FloorRepository {
                 eq("is_active", true)
             }
         }.decodeList()
+
+    suspend fun updateTableStatus(tableId: String, status: String) {
+        db["tables"].update(mapOf("status" to status)) {
+            filter { eq("id", tableId) }
+        }
+    }
 }

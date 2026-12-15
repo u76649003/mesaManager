@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,6 +72,7 @@ fun VoiceFab(
 
     fun startListening() {
         if (hasPermission && mode == VoiceMode.IDLE) {
+            recognizer.stopListening()   // safety: cancel any lingering session first
             vm.onStartListening()
             recognizer.startListening(buildIntent())
         }
@@ -103,11 +105,16 @@ fun VoiceFab(
                 android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
-    // Auto-restart after speaking
+    // Stop recognizer while processing/speaking to prevent self-listening
     LaunchedEffect(mode) {
-        if (mode == VoiceMode.IDLE && hasPermission) {
-            kotlinx.coroutines.delay(600)
-            startListening()
+        when (mode) {
+            VoiceMode.PROCESSING, VoiceMode.SPEAKING -> recognizer.stopListening()
+            VoiceMode.IDLE -> {
+                // Brief pause before restarting so TTS audio tail doesn't get captured
+                kotlinx.coroutines.delay(600)
+                startListening()
+            }
+            VoiceMode.LISTENING -> { /* already listening */ }
         }
     }
 
