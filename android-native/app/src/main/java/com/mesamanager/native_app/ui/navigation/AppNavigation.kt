@@ -24,6 +24,7 @@ import com.mesamanager.native_app.ui.agenda.AgendaScreen
 import com.mesamanager.native_app.ui.auth.LoginScreen
 import com.mesamanager.native_app.ui.equipo.EquipoScreen
 import com.mesamanager.native_app.ui.hablar.HablarScreen
+import com.mesamanager.native_app.ui.service.DelayAlertsScreen
 import com.mesamanager.native_app.ui.service.ServiceScreen
 import com.mesamanager.native_app.ui.settings.ModelSettingsScreen
 import com.mesamanager.native_app.ui.theme.Green800
@@ -37,6 +38,7 @@ sealed class Screen(val route: String, val label: String, val icon: ImageVector)
     object Equipo : Screen("equipo", "Equipo", Icons.Default.Group)
     object Hablar : Screen("hablar", "Hablar", Icons.Default.Mic)
     object ModelSettings : Screen("model_settings", "Config IA", Icons.Default.SmartToy)
+    object DelayAlerts : Screen("delay_alerts", "Alertas", Icons.Default.NotificationsActive)
 }
 
 @Composable
@@ -109,7 +111,11 @@ fun AppNavigation() {
                         }
                     })
                 }
-                composable(Screen.Service.route) { ServiceScreen() }
+                composable(Screen.Service.route) {
+                    ServiceScreen(onNavigateToAlerts = {
+                        navController.navigate(Screen.DelayAlerts.route)
+                    })
+                }
                 composable(Screen.Agenda.route) {
                     AgendaScreen(onNavigateToService = {
                         navController.navigate(Screen.Service.route) { launchSingleTop = true }
@@ -123,6 +129,9 @@ fun AppNavigation() {
                 }
                 composable(Screen.ModelSettings.route) {
                     ModelSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(Screen.DelayAlerts.route) {
+                    DelayAlertsScreen(onBack = { navController.popBackStack() })
                 }
             }
         }
@@ -164,7 +173,11 @@ fun AppNavigation() {
                         }
                     })
                 }
-                composable(Screen.Service.route) { ServiceScreen() }
+                composable(Screen.Service.route) {
+                    ServiceScreen(onNavigateToAlerts = {
+                        navController.navigate(Screen.DelayAlerts.route)
+                    })
+                }
                 composable(Screen.Agenda.route) {
                     AgendaScreen(onNavigateToService = {
                         navController.navigate(Screen.Service.route) { launchSingleTop = true }
@@ -178,6 +191,9 @@ fun AppNavigation() {
                 }
                 composable(Screen.ModelSettings.route) {
                     ModelSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(Screen.DelayAlerts.route) {
+                    DelayAlertsScreen(onBack = { navController.popBackStack() })
                 }
             }
         }
