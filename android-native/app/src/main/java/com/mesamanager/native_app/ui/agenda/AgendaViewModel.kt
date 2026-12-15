@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
@@ -25,8 +26,7 @@ class AgendaViewModel : ViewModel() {
     val selectedDate = MutableStateFlow(
         Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
     )
-    val reservations = MutableStateFlow<List<Reservation>>(emptyList())
-    val weekReservations = MutableStateFlow<List<Reservation>>(emptyList())
+    private val weekReservations = MutableStateFlow<List<Reservation>>(emptyList())
     val selectedReservation = MutableStateFlow<Reservation?>(null)
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
@@ -37,15 +37,7 @@ class AgendaViewModel : ViewModel() {
     val selectedRoomId = MutableStateFlow<String?>(null)
     val selectedShiftId = MutableStateFlow<String?>(null)
 
-    // Track the last week start date that was successfully requested to avoid redundant fetches
-    private var lastLoadedWeekStart: String? = null
-
-    /** Reservations for the selected day after applying room + shift filters. */
-    val filteredReservations = combine(
-        reservations, selectedRoomId, selectedShiftId, shifts,
-    ) { res, roomId, shiftId, shiftList ->
-        applyFilters(res, roomId, shiftId, shiftList)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private var request: kotlinx.coroutines.Job? = null
 
     /** Reservations for the selected week after applying room + shift filters. */
     val filteredWeekReservations = combine(
@@ -53,12 +45,6 @@ class AgendaViewModel : ViewModel() {
     ) { res, roomId, shiftId, shiftList ->
         applyFilters(res, roomId, shiftId, shiftList)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    init {
-        loadFilterOptions()
-        loadReservations()
-        loadWeek()
-    }
 
     fun selectRoomFilter(roomId: String?) {
         selectedRoomId.value = roomId
@@ -68,70 +54,33 @@ class AgendaViewModel : ViewModel() {
         selectedShiftId.value = shiftId
     }
 
-    fun loadFilterOptions() {
-        viewModelScope.launch {
-            try {
-                rooms.value = floorRepo.getRooms()
-                shifts.value = floorRepo.getShifts()
-            } catch (e: Exception) {
-                if (errorMessage.value == null) errorMessage.value = e.message
-            }
-        }
-    }
-
-    fun retry() {
-        errorMessage.value = null
-        loadFilterOptions()
-        loadReservations()
-        loadWeek(forceRefresh = true)
-    }
-
     fun setDate(date: String) {
         selectedDate.value = date
-        loadReservations()
-        // Only reload the week when the date moves to a different week
-        val newWeekStart = weekStartFor(date)
-        if (newWeekStart != lastLoadedWeekStart) loadWeek()
+        retry()
     }
 
-    fun loadReservations() {
-        viewModelScope.launch {
+    // One snapshot for both tabs. Cancel superseded requests on rapid date changes.
+    fun retry() {
+        request?.cancel()
+        request = viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
             try {
-                reservations.value = reservationRepo.getReservationsByDate(selectedDate.value)
-            } catch (e: Exception) {
-                errorMessage.value = e.message
-            } finally {
-                isLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Loads week reservations for the week containing [selectedDate].
-     * Pass [forceRefresh] = true after mutations so stale data doesn't linger.
-     * Without forceRefresh, skips the network call if the same week was already loaded.
-     */
-    fun loadWeek(forceRefresh: Boolean = false) {
-        viewModelScope.launch {
-            try {
-                val base = kotlinx.datetime.LocalDate.parse(selectedDate.value)
-                // Find Monday of the week containing selectedDate (Mon=0 … Sun=6)
-                val dayOfWeek = base.dayOfWeek.ordinal
-                val monday = base.plus(-dayOfWeek, DateTimeUnit.DAY)
-                val mondayStr = monday.toString()
-
-                if (!forceRefresh && mondayStr == lastLoadedWeekStart) return@launch
-                lastLoadedWeekStart = mondayStr
-
-                val sunday = monday.plus(6, DateTimeUnit.DAY)
+                val date = kotlinx.datetime.LocalDate.parse(selectedDate.value)
+                val monday = date.plus(-date.dayOfWeek.ordinal, DateTimeUnit.DAY)
+                rooms.value = floorRepo.getRooms()
+                shifts.value = floorRepo.getShifts()
                 weekReservations.value = reservationRepo.getAllReservations(
-                    startDate = mondayStr,
-                    endDate = sunday.toString(),
+                    monday.toString(), monday.plus(6, DateTimeUnit.DAY).toString()
                 )
-            } catch (e: Exception) {
-                errorMessage.value = e.message
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                errorMessage.value = "No se pudo cargar la agenda. Vuelve a intentarlo."
+            } finally {
+                if (isActive) {
+                    isLoading.value = false
+                }
             }
         }
     }
@@ -144,44 +93,19 @@ class AgendaViewModel : ViewModel() {
         selectedReservation.value = null
     }
 
-    fun cancelReservation(id: String) {
-        viewModelScope.launch {
-            try {
-                reservationRepo.cancelReservation(id)
-            } catch (e: Exception) {
-                errorMessage.value = e.message
-            }
-            loadReservations()
-            loadWeek(forceRefresh = true)
-        }
-    }
+    fun cancelReservation(id: String) = updateStatus(id, "cancelled")
 
     fun updateStatus(id: String, status: String) {
         viewModelScope.launch {
             try {
                 reservationRepo.updateReservationStatus(id, status)
-            } catch (e: Exception) {
-                errorMessage.value = e.message
+                retry()
+            } catch (_: Exception) {
+                errorMessage.value = "No se pudo actualizar la reserva."
             }
-            loadReservations()
-            loadWeek(forceRefresh = true)
         }
     }
-
-    fun refreshAfterCreate() {
-        loadReservations()
-        loadWeek(forceRefresh = true)
-    }
 }
-
-// ---------------------------------------------------------------------------
-// Week-start helper (used by setDate to decide if a week reload is needed)
-// ---------------------------------------------------------------------------
-
-private fun weekStartFor(dateStr: String): String? = try {
-    val base = kotlinx.datetime.LocalDate.parse(dateStr)
-    base.plus(-base.dayOfWeek.ordinal, DateTimeUnit.DAY).toString()
-} catch (_: Exception) { null }
 
 // ---------------------------------------------------------------------------
 // Filtering helpers

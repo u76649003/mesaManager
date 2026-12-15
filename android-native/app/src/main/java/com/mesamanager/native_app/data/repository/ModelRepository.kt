@@ -1,7 +1,6 @@
 package com.mesamanager.native_app.data.repository
 
 import android.content.Context
-import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.request.get
@@ -89,7 +88,6 @@ class ModelRepository(private val context: Context) {
         val partFile = File(modelsDir, "$fileName.part")
         val finalFile = getModelFile(fileName)
 
-        Log.i(TAG, "Starting download: $fileName")
 
         try {
             var totalDownloaded = 0L
@@ -122,15 +120,13 @@ class ModelRepository(private val context: Context) {
             // Atomic rename
             if (finalFile.exists()) finalFile.delete()
             if (partFile.renameTo(finalFile)) {
-                Log.i(TAG, "Download complete: ${finalFile.absolutePath} (${finalFile.length()} bytes)")
                 emit(DownloadProgress.Complete)
             } else {
                 emit(DownloadProgress.Failed("No se pudo mover el archivo descargado"))
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Download failed: ${e.message}", e)
             partFile.delete()   // remove incomplete .part so a retry starts clean
-            emit(DownloadProgress.Failed("Error de descarga: ${e.message}"))
+            emit(DownloadProgress.Failed("Error de descarga"))
         }
     }
 

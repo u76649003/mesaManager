@@ -58,22 +58,15 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val selectedShift by viewModel.selectedShift.collectAsState()
-    val upcomingReservations by viewModel.upcomingReservations.collectAsState()
+    val reservations by viewModel.reservations.collectAsState()
+    LaunchedEffect(viewModel) { viewModel.load() }
 
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val activeShift = shifts.firstOrNull { shift ->
-        val now = java.time.LocalTime.now()
-        try {
-            val start = java.time.LocalTime.parse(shift.start_time)
-            val end = java.time.LocalTime.parse(shift.end_time)
-            now.isAfter(start) && now.isBefore(end)
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    val roomTables = tables.filter { it.room_id == selectedRoomId }
+    val upcomingReservations = selectedShift?.let {
+        reservations.arrivals(it, selectedRoomId, tables)
+    }.orEmpty()
+    val roomTables = tables.filter { it.room_id == selectedRoomId }.forShift(upcomingReservations)
     val currentRoom = rooms.find { it.id == selectedRoomId }
 
     Scaffold(
@@ -89,7 +82,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                         Text(
                             buildString {
                                 append(formatDateShort(selectedDate))
-                                activeShift?.let { append(" · ${it.name}") }
+                                selectedShift?.let { append(" · ${it.name}") }
                             },
                             fontSize = 12.sp,
                             color = Color.White.copy(alpha = 0.8f),
@@ -129,9 +122,10 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(Stone50),
+                .background(Stone50)
+                .verticalScroll(rememberScrollState()),
         ) {
-            // Turno selector (Desayuno / Comida / Cena / Noche)
+            // Turnos activos del local
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -140,13 +134,13 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(ServiceShift.entries) { shift ->
+                items(shifts) { shift ->
                     FilterChip(
                         selected = shift == selectedShift,
                         onClick = { viewModel.selectShift(shift) },
                         label = {
                             Text(
-                                shift.label,
+                                shift.name,
                                 fontSize = 13.sp,
                                 color = if (shift == selectedShift) Color.White else Stone900,
                             )
@@ -195,11 +189,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                     CircularProgressIndicator(color = Green800)
                 }
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     // Floor plan — main content area
                     if (roomTables.isNotEmpty()) {
                         FloorCanvas(
@@ -483,7 +473,7 @@ fun ProximasLlegadasSection(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         } else {
-            reservations.take(5).forEach { reservation ->
+            reservations.forEach { reservation ->
                 ProximasLlegadasRow(reservation = reservation, onMarkArrived = onMarkArrived)
                 Spacer(Modifier.height(4.dp))
             }

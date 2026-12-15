@@ -71,7 +71,6 @@ class LocalLlamaProvider(
         )
         return@withContext if (handle > 0) {
             modelHandle = handle
-            Log.i(TAG, "Model loaded: ${modelFile.name}, handle=$handle")
             true
         } else {
             Log.e(TAG, "LlamaJni.init returned 0 — model load failed")
@@ -99,17 +98,14 @@ class LocalLlamaProvider(
         }
 
         val promptJson = buildPromptJson(request)
-        Log.d(TAG, "→ LocalLlama inference, ${request.messages.size} messages")
 
         val rawResult = try {
             LlamaJni.chat(modelHandle, promptJson, MAX_NEW_TOKENS)
         } catch (e: Exception) {
-            Log.e(TAG, "JNI chat error: ${e.message}", e)
-            return@withContext AIResponse.Error("Native inference error: ${e.message}", e)
+            return@withContext AIResponse.Error("Native inference error", e)
         }
 
         if (cancelRequested) return@withContext AIResponse.Error("Cancelled")
-        Log.d(TAG, "← LocalLlama: ${rawResult.take(300)}")
         parseJniResponse(rawResult)
     }
 

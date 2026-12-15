@@ -10,28 +10,33 @@ import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
 
-/**
- * Turnos de servicio mostrados como chips en la cabecera de Servicio.
- * Cada turno acota las reservas de "Próximas llegadas" por su hora de inicio.
- */
-enum class ServiceShift(val label: String, val startTime: String, val endTime: String) {
-    DESAYUNO("Desayuno", "07:00", "12:00"),
-    COMIDA("Comida", "12:00", "16:30"),
-    CENA("Cena", "16:30", "21:30"),
-    NOCHE("Noche", "21:30", "07:00");
+private val fallbackShifts = listOf(
+    Shift("breakfast", "Desayuno", "07:00", "12:00"),
+    Shift("lunch", "Comida", "12:00", "16:30"),
+    Shift("dinner", "Cena", "16:30", "21:30"),
+    Shift("night", "Noche", "21:30", "07:00"),
+)
 
-    companion object {
-        fun current(): ServiceShift {
-            val now = java.time.LocalTime.now()
-            return entries.firstOrNull { shift ->
-                val s = java.time.LocalTime.parse(shift.startTime)
-                val e = java.time.LocalTime.parse(shift.endTime)
-                if (e > s) now >= s && now < e else now >= s || now < e
-            } ?: DESAYUNO
+internal fun List<Reservation>.arrivals(shift: Shift, roomId: String, tables: List<Table>): List<Reservation> =
+    filter { reservation ->
+        val room = reservation.room_id ?: tables.find { it.id == reservation.table_id }?.room_id
+        (room == null || room == roomId) &&
+            reservation.status in listOf("confirmed", "pending") &&
+            isTimeInShift(reservation.time, shift.start_time, shift.end_time)
+    }.sortedBy { it.time }
+
+internal fun List<Table>.forShift(arrivals: List<Reservation>): List<Table> {
+    val reserved = arrivals.mapNotNull { it.table_id }.toSet()
+    return map { table ->
+        when {
+            table.status !in listOf("available", "reserved") -> table
+            table.id in reserved -> table.copy(status = "reserved")
+            else -> table.copy(status = "available")
         }
     }
 }
@@ -42,9 +47,9 @@ class ServiceViewModel : ViewModel() {
 
     val rooms = MutableStateFlow<List<Room>>(emptyList())
     val tables = MutableStateFlow<List<Table>>(emptyList())
-    val shifts = MutableStateFlow<List<Shift>>(emptyList())
+    val shifts = MutableStateFlow(fallbackShifts)
     val selectedRoomId = MutableStateFlow("")
-    val selectedShift = MutableStateFlow(ServiceShift.current())
+    val selectedShift = MutableStateFlow<Shift?>(null)
     val selectedDate = MutableStateFlow(
         Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
     )
@@ -52,35 +57,32 @@ class ServiceViewModel : ViewModel() {
     val showNewReservation = MutableStateFlow(false)
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
-    val upcomingReservations = MutableStateFlow<List<Reservation>>(emptyList())
-
-    private var allUpcomingReservations: List<Reservation> = emptyList()
-
-    init {
-        load()
-    }
+    val reservations = MutableStateFlow<List<Reservation>>(emptyList())
+    private var request: kotlinx.coroutines.Job? = null
 
     fun load() {
-        viewModelScope.launch {
+        request?.cancel()
+        request = viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
             try {
-                val r = floorRepo.getRooms()
-                rooms.value = r
-                if (selectedRoomId.value.isEmpty() && r.isNotEmpty()) {
-                    selectedRoomId.value = r[0].id
+                rooms.value = floorRepo.getRooms()
+                if (rooms.value.none { it.id == selectedRoomId.value }) {
+                    selectRoom(rooms.value.firstOrNull()?.id.orEmpty())
                 }
                 tables.value = floorRepo.getAllTables()
-                shifts.value = floorRepo.getShifts()
-                allUpcomingReservations = reservationRepo
-                    .getReservationsByDate(selectedDate.value)
-                    .filter { it.status in listOf("confirmed", "pending") }
-                    .sortedBy { it.time }
-                applyShiftFilter()
-            } catch (e: Exception) {
-                errorMessage.value = e.message
+                shifts.value = floorRepo.getShifts().ifEmpty { fallbackShifts }
+                val now = java.time.LocalTime.now().toString()
+                selectedShift.value = shifts.value.find { it.id == selectedShift.value?.id }
+                    ?: shifts.value.find { isTimeInShift(now, it.start_time, it.end_time) }
+                    ?: shifts.value.first()
+                reservations.value = reservationRepo.getReservationsByDate(selectedDate.value)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                errorMessage.value = "No se pudo cargar el servicio. Vuelve a intentarlo."
             } finally {
-                isLoading.value = false
+                if (isActive) isLoading.value = false
             }
         }
     }
@@ -90,9 +92,8 @@ class ServiceViewModel : ViewModel() {
         selectedTableIds.value = emptyList()
     }
 
-    fun selectShift(shift: ServiceShift) {
+    fun selectShift(shift: Shift) {
         selectedShift.value = shift
-        applyShiftFilter()
     }
 
     fun toggleTableSelection(id: String) {
@@ -102,17 +103,8 @@ class ServiceViewModel : ViewModel() {
 
     fun setDate(date: String) {
         selectedDate.value = date
-        viewModelScope.launch {
-            try {
-                allUpcomingReservations = reservationRepo
-                    .getReservationsByDate(date)
-                    .filter { it.status in listOf("confirmed", "pending") }
-                    .sortedBy { it.time }
-                applyShiftFilter()
-            } catch (e: Exception) {
-                errorMessage.value = e.message
-            }
-        }
+        reservations.value = emptyList()
+        load()
     }
 
     fun openNewReservation() {
@@ -129,7 +121,7 @@ class ServiceViewModel : ViewModel() {
                 floorRepo.updateTableStatus(tableId, status)
                 tables.value = floorRepo.getAllTables()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = "No se pudo completar la operación. Vuelve a intentarlo."
             }
         }
     }
@@ -138,22 +130,10 @@ class ServiceViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 reservationRepo.updateReservationStatus(reservationId, "seated")
-                // Reload upcoming reservations
-                allUpcomingReservations = reservationRepo
-                    .getReservationsByDate(selectedDate.value)
-                    .filter { it.status in listOf("confirmed", "pending") }
-                    .sortedBy { it.time }
-                applyShiftFilter()
-            } catch (e: Exception) {
-                errorMessage.value = e.message
+                load()
+            } catch (_: Exception) {
+                errorMessage.value = "No se pudo registrar la llegada."
             }
-        }
-    }
-
-    private fun applyShiftFilter() {
-        val shift = selectedShift.value
-        upcomingReservations.value = allUpcomingReservations.filter { reservation ->
-            isTimeInShift(reservation.time, shift.startTime, shift.endTime)
         }
     }
 }

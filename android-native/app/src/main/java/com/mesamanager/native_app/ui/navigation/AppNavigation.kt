@@ -112,7 +112,11 @@ fun AppNavigation() {
                 composable(Screen.Service.route) { ServiceScreen() }
                 composable(Screen.Agenda.route) {
                     AgendaScreen(onNavigateToService = {
-                        navController.navigate(Screen.Service.route) { launchSingleTop = true }
+                        navController.navigate(Screen.Service.route) {
+                            popUpTo(Screen.Service.route)
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     })
                 }
                 composable(Screen.Equipo.route) { EquipoScreen() }
@@ -167,7 +171,11 @@ fun AppNavigation() {
                 composable(Screen.Service.route) { ServiceScreen() }
                 composable(Screen.Agenda.route) {
                     AgendaScreen(onNavigateToService = {
-                        navController.navigate(Screen.Service.route) { launchSingleTop = true }
+                        navController.navigate(Screen.Service.route) {
+                            popUpTo(Screen.Service.route)
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     })
                 }
                 composable(Screen.Equipo.route) { EquipoScreen() }

@@ -1,6 +1,5 @@
 package com.mesamanager.native_app.ai
 
-import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.request.get
@@ -69,23 +68,21 @@ class OllamaProvider(
         cancelled = false
         return try {
             val body = buildRequestJson(request, settings.ollamaModel)
-            Log.d(TAG, "→ Ollama request (${settings.ollamaModel}), ${request.messages.size} messages, ${request.tools.size} tools")
 
             val responseText = withTimeoutOrNull(CHAT_TIMEOUT_MS) {
                 val resp = http.post("${settings.ollamaUrl}/api/chat") {
                     contentType(ContentType.Application.Json)
                     setBody(body)
                 }
+                check(resp.status.value in 200..299)
                 resp.bodyAsText()
             } ?: return AIResponse.Error("Ollama timeout after ${CHAT_TIMEOUT_MS}ms")
 
             if (cancelled) return AIResponse.Error("Cancelled")
 
-            Log.d(TAG, "← Ollama response: ${responseText.take(300)}")
             parseResponse(responseText)
         } catch (e: Exception) {
-            Log.e(TAG, "Ollama error: ${e.message}", e)
-            AIResponse.Error("Ollama error: ${e.message}", e)
+            AIResponse.Error("Ollama error", e)
         }
     }
 
@@ -126,7 +123,7 @@ class OllamaProvider(
         val root = try {
             json.parseToJsonElement(responseText).jsonObject
         } catch (e: Exception) {
-            return AIResponse.Error("Invalid JSON from Ollama: ${e.message}")
+            return AIResponse.Error("Invalid JSON from Ollama")
         }
 
         val message = root["message"]?.jsonObject
@@ -143,7 +140,6 @@ class OllamaProvider(
 
             // Validate tool name against registry
             if (!ToolRegistry.byName.containsKey(name)) {
-                Log.w(TAG, "AI requested unknown tool: $name — treating as text")
                 return AIResponse.Text(message["content"]?.jsonPrimitive?.contentOrNull ?: "")
             }
 
@@ -151,7 +147,6 @@ class OllamaProvider(
             val args = parseArguments(argsElement)
             val id = first["id"]?.jsonPrimitive?.contentOrNull ?: UUID.randomUUID().toString()
 
-            Log.d(TAG, "Tool call: $name with args: $args")
             return AIResponse.ToolCall(AIToolCall(id = id, name = name, arguments = args))
         }
 
