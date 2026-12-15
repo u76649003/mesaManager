@@ -37,6 +37,9 @@ class AgendaViewModel : ViewModel() {
     val selectedRoomId = MutableStateFlow<String?>(null)
     val selectedShiftId = MutableStateFlow<String?>(null)
 
+    // Track the last week start date that was successfully requested to avoid redundant fetches
+    private var lastLoadedWeekStart: String? = null
+
     /** Reservations for the selected day after applying room + shift filters. */
     val filteredReservations = combine(
         reservations, selectedRoomId, selectedShiftId, shifts,
@@ -80,13 +83,15 @@ class AgendaViewModel : ViewModel() {
         errorMessage.value = null
         loadFilterOptions()
         loadReservations()
-        loadWeek()
+        loadWeek(forceRefresh = true)
     }
 
     fun setDate(date: String) {
         selectedDate.value = date
         loadReservations()
-        loadWeek()
+        // Only reload the week when the date moves to a different week
+        val newWeekStart = weekStartFor(date)
+        if (newWeekStart != lastLoadedWeekStart) loadWeek()
     }
 
     fun loadReservations() {
@@ -103,19 +108,31 @@ class AgendaViewModel : ViewModel() {
         }
     }
 
-    fun loadWeek() {
+    /**
+     * Loads week reservations for the week containing [selectedDate].
+     * Pass [forceRefresh] = true after mutations so stale data doesn't linger.
+     * Without forceRefresh, skips the network call if the same week was already loaded.
+     */
+    fun loadWeek(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             try {
                 val base = kotlinx.datetime.LocalDate.parse(selectedDate.value)
-                // Find Monday of the week containing selectedDate
-                val dayOfWeek = base.dayOfWeek.ordinal // Mon=0 … Sun=6
+                // Find Monday of the week containing selectedDate (Mon=0 … Sun=6)
+                val dayOfWeek = base.dayOfWeek.ordinal
                 val monday = base.plus(-dayOfWeek, DateTimeUnit.DAY)
+                val mondayStr = monday.toString()
+
+                if (!forceRefresh && mondayStr == lastLoadedWeekStart) return@launch
+                lastLoadedWeekStart = mondayStr
+
                 val sunday = monday.plus(6, DateTimeUnit.DAY)
                 weekReservations.value = reservationRepo.getAllReservations(
-                    startDate = monday.toString(),
+                    startDate = mondayStr,
                     endDate = sunday.toString(),
                 )
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
         }
     }
 
@@ -131,9 +148,11 @@ class AgendaViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 reservationRepo.cancelReservation(id)
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
             loadReservations()
-            loadWeek()
+            loadWeek(forceRefresh = true)
         }
     }
 
@@ -141,17 +160,28 @@ class AgendaViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 reservationRepo.updateReservationStatus(id, status)
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                errorMessage.value = e.message
+            }
             loadReservations()
-            loadWeek()
+            loadWeek(forceRefresh = true)
         }
     }
 
     fun refreshAfterCreate() {
         loadReservations()
-        loadWeek()
+        loadWeek(forceRefresh = true)
     }
 }
+
+// ---------------------------------------------------------------------------
+// Week-start helper (used by setDate to decide if a week reload is needed)
+// ---------------------------------------------------------------------------
+
+private fun weekStartFor(dateStr: String): String? = try {
+    val base = kotlinx.datetime.LocalDate.parse(dateStr)
+    base.plus(-base.dayOfWeek.ordinal, DateTimeUnit.DAY).toString()
+} catch (_: Exception) { null }
 
 // ---------------------------------------------------------------------------
 // Filtering helpers

@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.MessageDigest
 
 private const val TAG = "ModelRepository"
 private const val BUFFER_SIZE = 8192
@@ -80,8 +79,8 @@ class ModelRepository(private val context: Context) {
 
     /**
      * Downloads a GGUF model from [url] and saves it as [fileName] in the models directory.
-     * Emits [DownloadProgress] updates. Uses a .part file to prevent incomplete files from
-     * being mistaken for valid models.
+     * Emits [DownloadProgress] updates. Uses a .part file to prevent an incomplete download
+     * from being treated as a valid model. Always starts from the beginning (no partial resume).
      *
      * Usage:
      *   modelRepo.download(url, fileName).collect { progress -> ... }
@@ -90,25 +89,17 @@ class ModelRepository(private val context: Context) {
         val partFile = File(modelsDir, "$fileName.part")
         val finalFile = getModelFile(fileName)
 
-        // Resume from partial download if exists
-        val startByte = if (partFile.exists()) partFile.length() else 0L
-        Log.i(TAG, "Starting download: $fileName (resume from $startByte bytes)")
+        Log.i(TAG, "Starting download: $fileName")
 
         try {
-            var totalDownloaded = startByte
-            val outStream = partFile.outputStream().let {
-                if (startByte > 0) partFile.appendBytes(byteArrayOf())  // just re-open
-                partFile.outputStream().also { os ->
-                    if (startByte == 0L) os.channel.truncate(0)
-                }
-            }
+            var totalDownloaded = 0L
 
-            // Simple download (no range request for simplicity — restartable)
             http.prepareGet(url).execute { httpResponse ->
                 val totalLength = httpResponse.headers["Content-Length"]?.toLongOrNull() ?: expectedSize
                 val channel = httpResponse.bodyAsChannel()
                 val buffer = ByteArray(BUFFER_SIZE)
 
+                // Always write from scratch; .part file is truncated on open
                 partFile.outputStream().use { fos ->
                     while (!channel.isClosedForRead) {
                         val bytesRead = channel.readAvailable(buffer)
@@ -120,7 +111,7 @@ class ModelRepository(private val context: Context) {
                 }
             }
 
-            // Validate
+            // Validate minimum size and GGUF magic
             emit(DownloadProgress.Validating)
             if (partFile.length() < MIN_VALID_SIZE_BYTES) {
                 partFile.delete()
@@ -138,6 +129,7 @@ class ModelRepository(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Download failed: ${e.message}", e)
+            partFile.delete()   // remove incomplete .part so a retry starts clean
             emit(DownloadProgress.Failed("Error de descarga: ${e.message}"))
         }
     }
