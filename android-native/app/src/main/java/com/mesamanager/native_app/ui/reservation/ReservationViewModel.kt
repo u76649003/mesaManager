@@ -79,6 +79,7 @@ class ReservationViewModel : ViewModel() {
                     date = selectedDate.value,
                     time = selectedTime.value,
                     table_id = selectedTableIds.value.firstOrNull(),
+                    table_ids = selectedTableIds.value.ifEmpty { null },
                     room_id = selectedRoomId.value.ifBlank { null },
                     notes = notes.value.ifBlank { null },
                 )

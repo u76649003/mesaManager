@@ -68,6 +68,7 @@ data class ReservationPayload(
     val duration_minutes: Int = 90,
     val notes: String? = null,
     val table_id: String? = null,
+    val table_ids: List<String>? = null,
     val group_id: String? = null,
     val room_id: String? = null,
     val status: String = "confirmed",
