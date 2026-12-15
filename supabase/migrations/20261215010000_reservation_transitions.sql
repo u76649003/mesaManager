@@ -7,7 +7,9 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  changed_id uuid;
+  changed record;
+  desks uuid[];
+  affected integer;
 BEGIN
   UPDATE public.reservations AS r
   SET status = p_status
@@ -23,13 +25,48 @@ BEGIN
       OR (r.status = 'confirmed' AND p_status IN ('seated', 'cancelled'))
       OR (r.status = 'seated' AND p_status = 'completed')
     )
-  RETURNING r.id INTO changed_id;
+  RETURNING r.id, r.tenant_id, r.room_id, r.table_id, r.group_id INTO changed;
 
   -- Do not reveal whether the id exists outside this tenant.
   IF NOT FOUND THEN
     RAISE EXCEPTION 'reservation_transition_rejected' USING ERRCODE = '42501';
   END IF;
-  RETURN changed_id;
+  IF p_status = 'seated' THEN
+    IF changed.table_id IS NOT NULL THEN
+      desks := ARRAY[changed.table_id];
+    ELSE
+      SELECT array_agg(member.table_id) INTO desks
+      FROM public.table_groups AS g
+      JOIN public.rooms AS room ON room.id = g.room_id
+      JOIN public.table_group_members AS member ON member.group_id = g.id
+      WHERE g.id = changed.group_id AND g.is_active
+        AND room.tenant_id = changed.tenant_id
+        AND (changed.room_id IS NULL OR changed.room_id = room.id);
+    END IF;
+
+    -- One conditional write locks the targets. If any table is unavailable,
+    -- raising rolls back the entire group and the preceding reservation update.
+    UPDATE public.tables AS desk
+    SET status = 'occupied', occupied_since = now(), current_reservation_id = changed.id
+    FROM public.rooms AS room
+    WHERE desk.id = ANY(desks) AND desk.is_active
+      AND room.id = desk.room_id AND room.tenant_id = changed.tenant_id
+      AND (changed.room_id IS NULL OR changed.room_id = room.id)
+      AND desk.status IN ('available', 'reserved')
+      AND (desk.current_reservation_id IS NULL OR desk.current_reservation_id = changed.id);
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    IF affected = 0 OR affected <> cardinality(desks) THEN
+      RAISE EXCEPTION 'reservation_transition_rejected' USING ERRCODE = '42501';
+    END IF;
+  ELSIF p_status = 'completed' THEN
+    -- Match the web release flow. Never release a table since reassigned.
+    UPDATE public.tables AS desk
+    SET status = 'cleaning', occupied_since = NULL, current_reservation_id = NULL
+    FROM public.rooms AS room
+    WHERE desk.current_reservation_id = changed.id AND desk.status = 'occupied'
+      AND room.id = desk.room_id AND room.tenant_id = changed.tenant_id;
+  END IF;
+  RETURN changed.id;
 END;
 $$;
 

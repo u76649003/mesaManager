@@ -22,6 +22,10 @@ DECLARE
   fixture record;
   target uuid;
   other_account uuid;
+  other_desk uuid;
+  second_desk uuid;
+  group_key uuid;
+  unavailable text;
   disabled uuid := gen_random_uuid();
   outsider uuid := gen_random_uuid();
 BEGIN
@@ -49,7 +53,7 @@ BEGIN
     RAISE EXCEPTION 'Unexpected privileges';
   END IF;
   FOR fixture IN SELECT * FROM qa_ids LOOP
-    SELECT account INTO other_account FROM qa_ids WHERE tenant <> fixture.tenant;
+    SELECT account, desk INTO other_account, other_desk FROM qa_ids WHERE tenant <> fixture.tenant;
     PERFORM set_config('request.jwt.claim.sub', fixture.account::text, true);
     SET LOCAL ROLE authenticated;
     IF (SELECT count(*) FROM rooms) <> 1 OR NOT EXISTS (SELECT FROM rooms WHERE id = fixture.room)
@@ -99,13 +103,72 @@ BEGIN
     created := ui_create_reservation(payload || '{"status":"pending"}'::jsonb);
     target := (created->>'id')::uuid;
     PERFORM ui_transition_reservation(target, 'confirmed');
+    RESET ROLE;
+    FOREACH unavailable IN ARRAY ARRAY['blocked', 'cleaning', 'occupied'] LOOP
+      UPDATE tables SET status = unavailable WHERE id = fixture.desk;
+      SET LOCAL ROLE authenticated;
+      PERFORM pg_temp.expect_rejection(target, 'seated');
+      IF (SELECT status FROM tables WHERE id = fixture.desk) <> unavailable
+        OR (SELECT status FROM reservations WHERE id = target) <> 'confirmed' THEN
+        RAISE EXCEPTION 'Partial seating';
+      END IF;
+      RESET ROLE;
+    END LOOP;
+    UPDATE tables SET status = 'available' WHERE id = fixture.desk;
+    UPDATE reservations SET table_id = other_desk, room_id = NULL WHERE id = target;
+    SET LOCAL ROLE authenticated;
+    PERFORM pg_temp.expect_rejection(target, 'seated');
+    RESET ROLE;
+    UPDATE reservations SET table_id = fixture.desk, room_id = fixture.room WHERE id = target;
+    SET LOCAL ROLE authenticated;
     IF ui_transition_reservation(target, 'seated', fixture.desk) IS DISTINCT FROM target
       THEN RAISE EXCEPTION 'Seating not confirmed'; END IF;
+    IF NOT EXISTS (SELECT FROM tables WHERE id = fixture.desk AND status = 'occupied'
+      AND current_reservation_id = target AND occupied_since IS NOT NULL) THEN
+      RAISE EXCEPTION 'Missing occupation';
+    END IF;
     PERFORM pg_temp.expect_rejection(target, 'cancelled');
     PERFORM ui_transition_reservation(target, 'completed');
+    IF NOT EXISTS (SELECT FROM tables WHERE id = fixture.desk AND status = 'cleaning'
+      AND current_reservation_id IS NULL AND occupied_since IS NULL) THEN
+      RAISE EXCEPTION 'Missing release';
+    END IF;
     IF (SELECT count(*) FROM reservations WHERE status = 'completed') <> 1
       OR (SELECT count(*) FROM reservations WHERE status = 'cancelled') <> 1 THEN
       RAISE EXCEPTION 'Wrong persisted states';
+    END IF;
+    RESET ROLE;
+
+    -- A partial group must never leave the first desk occupied.
+    second_desk := gen_random_uuid();
+    group_key := gen_random_uuid();
+    INSERT INTO tables(id, room_id, label, status) VALUES (second_desk, fixture.room, 'M2', 'blocked');
+    INSERT INTO table_groups(id, room_id) VALUES (group_key, fixture.room);
+    INSERT INTO table_group_members(group_id, table_id)
+      VALUES (group_key, fixture.desk), (group_key, second_desk);
+    UPDATE tables SET status = 'available' WHERE id = fixture.desk;
+    SET LOCAL ROLE authenticated;
+    created := ui_create_reservation((payload - 'table_id') || jsonb_build_object('group_id', group_key));
+    target := (created->>'id')::uuid;
+    PERFORM pg_temp.expect_rejection(target, 'seated');
+    IF NOT EXISTS (SELECT FROM tables WHERE id = fixture.desk AND status = 'available')
+      OR NOT EXISTS (SELECT FROM reservations WHERE id = target AND status = 'confirmed') THEN
+      RAISE EXCEPTION 'Partial group seating';
+    END IF;
+    RESET ROLE;
+    UPDATE tables SET status = 'available' WHERE id = second_desk;
+    SET LOCAL ROLE authenticated;
+    PERFORM ui_transition_reservation(target, 'seated');
+    IF (SELECT count(*) FROM tables WHERE current_reservation_id = target AND status = 'occupied') <> 2 THEN
+      RAISE EXCEPTION 'Group missing occupation';
+    END IF;
+    RESET ROLE;
+    UPDATE tables SET status = 'blocked', current_reservation_id = NULL WHERE id = second_desk;
+    SET LOCAL ROLE authenticated;
+    PERFORM ui_transition_reservation(target, 'completed');
+    IF NOT EXISTS (SELECT FROM tables WHERE id = second_desk AND status = 'blocked')
+      OR NOT EXISTS (SELECT FROM tables WHERE id = fixture.desk AND status = 'cleaning') THEN
+      RAISE EXCEPTION 'Unsafe release';
     END IF;
     RESET ROLE;
   END LOOP;
