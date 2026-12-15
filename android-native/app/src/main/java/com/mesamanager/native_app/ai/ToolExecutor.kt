@@ -87,8 +87,7 @@ class ToolExecutor(
             }
             is PendingAction.SeatReservation -> {
                 try {
-                    floorRepo.updateTableStatus(action.tableId, "occupied")
-                    reservationRepo.updateReservationStatus(action.reservationId, "seated")
+                    reservationRepo.updateReservationStatus(action.reservationId, "seated", action.tableId)
                     ToolResult.Success("${action.guestName} sentado. ${action.description}")
                 } catch (e: Exception) {
                     ToolResult.Failure("No se pudo sentar la reserva")

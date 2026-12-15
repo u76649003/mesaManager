@@ -31,10 +31,11 @@ class ReservationRepository {
             }
         }.decodeList()
 
-    suspend fun updateReservationStatus(id: String, status: String) {
-        db["reservations"].update(mapOf("status" to status)) {
-            filter { eq("id", id) }
-        }
+    suspend fun updateReservationStatus(id: String, status: String, tableId: String? = null) {
+        val params = mutableMapOf("p_id" to id, "p_status" to status)
+        if (tableId != null) params["p_table_id"] = tableId
+        val changedId = db.rpc("ui_transition_reservation", params).decodeAs<String>()
+        check(changedId == id) { "Reservation transition not confirmed" }
     }
 
     suspend fun cancelReservation(id: String) {
