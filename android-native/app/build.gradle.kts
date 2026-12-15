@@ -26,6 +26,7 @@ android {
         vectorDrawables { useSupportLibrary = true }
         buildConfigField("String", "SUPABASE_URL", "\"${localProps.getProperty("supabase.url", "")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${localProps.getProperty("supabase.anon_key", "")}\"")
+        buildConfigField("String", "GEMINI_API_KEY", "\"${localProps.getProperty("gemini.api_key", "")}\"")
     }
 
     buildTypes {

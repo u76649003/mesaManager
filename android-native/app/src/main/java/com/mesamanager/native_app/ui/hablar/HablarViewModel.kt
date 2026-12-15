@@ -11,6 +11,7 @@ import com.mesamanager.native_app.ai.AIProvider
 import com.mesamanager.native_app.ai.AIResponse
 import com.mesamanager.native_app.ai.AISettings
 import com.mesamanager.native_app.ai.ConversationManager
+import com.mesamanager.native_app.ai.GeminiProvider
 import com.mesamanager.native_app.ai.LocalLlamaProvider
 import com.mesamanager.native_app.ai.NoAIProviderAvailableException
 import com.mesamanager.native_app.ai.OllamaProvider
@@ -57,6 +58,7 @@ data class PendingReservation(
 enum class AIProviderStatus {
     UNKNOWN,
     LOCAL_LLAMA,     // On-device llama.cpp
+    GEMINI,          // Google Gemini API
     OLLAMA,          // Network Ollama
     FALLBACK_REGEX,  // No AI — using legacy regex NLP
     UNAVAILABLE,     // AI unavailable, regex working
@@ -70,6 +72,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── AI layer ──────────────────────────────────────────────────────────────
     private val aiSettings      = AISettings(app.applicationContext)
+    private val geminiProvider  = GeminiProvider(aiSettings)
     private val ollamaProvider  = OllamaProvider(aiSettings)
     private val localProvider   = LocalLlamaProvider(app.applicationContext, aiSettings)
     private val conversation    = ConversationManager()
@@ -235,6 +238,11 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 return localProvider
             }
         }
+        // Gemini: always tried before Ollama (works on any network, no external server needed)
+        if (geminiProvider.isAvailable()) {
+            aiProviderStatus.value = AIProviderStatus.GEMINI
+            return geminiProvider
+        }
         if (pref == "ollama" || pref == "auto") {
             if (ollamaProvider.isAvailable()) {
                 aiProviderStatus.value = AIProviderStatus.OLLAMA
@@ -246,6 +254,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun detectProviderStatus(): AIProviderStatus {
         if (localProvider.isAvailable()) return AIProviderStatus.LOCAL_LLAMA
+        if (geminiProvider.isAvailable()) return AIProviderStatus.GEMINI
         if (ollamaProvider.isAvailable()) return AIProviderStatus.OLLAMA
         return AIProviderStatus.UNAVAILABLE
     }

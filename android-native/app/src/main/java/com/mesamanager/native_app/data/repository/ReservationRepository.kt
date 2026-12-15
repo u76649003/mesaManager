@@ -1,7 +1,6 @@
 package com.mesamanager.native_app.data.repository
 
 import com.mesamanager.native_app.data.SupabaseClient
-import com.mesamanager.native_app.data.model.Reservation
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.serialization.Serializable
@@ -51,9 +50,15 @@ class ReservationRepository {
         }
     }
 
-    suspend fun createReservation(payload: ReservationPayload): Reservation {
-        return db.rpc("ui_create_reservation", mapOf("p_data" to payload))
-            .decodeSingle()
+    /**
+     * Creates a reservation via the ui_create_reservation RPC.
+     * Returns Unit — the ViewModel only needs success/failure.
+     * PostgREST wraps RETURNS JSONB in [{"ui_create_reservation":{...}}] which breaks
+     * typed decodeSingle(); skipping decoding is the correct approach here.
+     * Postgres exceptions (table_conflict, not_authenticated) propagate as RestException.
+     */
+    suspend fun createReservation(payload: ReservationPayload) {
+        db.rpc("ui_create_reservation", mapOf("p_data" to payload))
     }
 }
 

@@ -44,6 +44,25 @@ class AISettings(context: Context) {
         get() = prefs.getInt("local_context_size", DEFAULT_CONTEXT_SIZE)
         set(v) = prefs.edit().putInt("local_context_size", v).apply()
 
+    // ── Gemini ────────────────────────────────────────────────────────────────
+
+    /**
+     * Gemini API key — read from BuildConfig (local.properties gemini.api_key),
+     * or overridden by user at runtime.
+     */
+    var geminiApiKey: String
+        get() = prefs.getString("gemini_api_key", com.mesamanager.native_app.BuildConfig.GEMINI_API_KEY)
+            ?.takeIf { it.isNotBlank() }
+            ?: com.mesamanager.native_app.BuildConfig.GEMINI_API_KEY
+        set(v) = prefs.edit().putString("gemini_api_key", v).apply()
+
+    var geminiModel: String
+        get() = prefs.getString("gemini_model", DEFAULT_GEMINI_MODEL) ?: DEFAULT_GEMINI_MODEL
+        set(v) = prefs.edit().putString("gemini_model", v).apply()
+
+    val geminiEnabled: Boolean
+        get() = geminiApiKey.isNotBlank()
+
     // ── Provider preference ───────────────────────────────────────────────────
 
     /**
@@ -60,6 +79,9 @@ class AISettings(context: Context) {
         const val DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b"
         const val DEFAULT_CONTEXT_SIZE = 2048
         const val DEFAULT_MODEL_FILENAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+
+        // Recommended GGUF download URL (Hugging Face)
+        const val DEFAULT_GEMINI_MODEL = "gemini-2.0-flash"
 
         // Recommended GGUF download URL (Hugging Face)
         const val DEFAULT_MODEL_URL =
