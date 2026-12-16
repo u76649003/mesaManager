@@ -681,7 +681,7 @@ fun ReservationDetailSheet(
                 val browser = LocalUriHandler.current
                 OutlinedButton(
                     onClick = {
-                        browser.openUri("${BuildConfig.PAYMENT_ORIGIN}/payment/${reservation.id}")
+                        browser.openUri("${BuildConfig.API_BASE_URL}/payment/${reservation.id}")
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Abrir anticipo en Stripe") }

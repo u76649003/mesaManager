@@ -44,7 +44,7 @@ class ReservationRepository {
         val token = SupabaseClient.client.auth.currentSessionOrNull()?.accessToken
             ?: error("Inicia sesión para cancelar la reserva.")
         withContext(Dispatchers.IO) {
-            val connection = URL("${BuildConfig.PAYMENT_ORIGIN}/api/reservations/cancel")
+            val connection = URL("${BuildConfig.API_BASE_URL}/api/reservations/cancel")
                 .openConnection() as HttpURLConnection
             try {
                 connection.instanceFollowRedirects = false

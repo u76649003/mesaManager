@@ -69,7 +69,9 @@ export async function createPrepaymentSession(reservationId: string): Promise<{
         // A completed session can still be awaiting settlement. Never replace it.
         if (session.status !== 'expired') return unavailable;
       }
-      const found = await inspectDeposits(res, stripe);
+      // PR 13 sessions carry no attempt and were never persisted. Expire them
+      // before issuing a bound Checkout so the old link can no longer charge.
+      const found = await inspectDeposits(res, stripe, res.stripe_legacy_pending ? 'legacy' : false);
       if (found.length) {
         const [{ session, current }] = found;
         if (found.length !== 1 || !current) return unavailable;
@@ -92,6 +94,7 @@ export async function createPrepaymentSession(reservationId: string): Promise<{
         const claim = await compare({
           stripe_attempt: randomUUID(), stripe_scope: scope(key),
           stripe_expires_at: Math.floor(Date.now() / 1000) + 3600, stripe_session: null,
+          stripe_legacy_pending: false,
         });
         if (claim.error) throw claim.error;
         continue;

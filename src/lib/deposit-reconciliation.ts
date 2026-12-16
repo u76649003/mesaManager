@@ -3,6 +3,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 type Reservation = { id: string; tenant_id: string; stripe_session?: string };
 
+// 'legacy' closes only sessions issued before AND-004 (no attempt metadata).
+type Close = boolean | 'legacy';
+
 export function approvedAccounts(tenant: string): string[] {
   const accounts = JSON.parse(process.env.STRIPE_DEPOSIT_ACCOUNTS || '{}')[tenant];
   if (!Array.isArray(accounts) || !accounts.length || new Set(accounts).size !== accounts.length ||
@@ -13,7 +16,7 @@ export function approvedAccounts(tenant: string): string[] {
 // Only enable tenants whose full account history has been approved at cutover.
 // The first account must be the current one. Missing historical credentials
 // or an incomplete Stripe page must never be treated as an empty inventory.
-export async function inspectDeposits(res: Reservation, current: Stripe, cancel = false) {
+export async function inspectDeposits(res: Reservation, current: Stripe, cancel: Close = false) {
   const accounts = approvedAccounts(res.tenant_id);
   const history = JSON.parse(process.env.STRIPE_DEPOSIT_HISTORY_KEYS || '{}');
   const found: { session: Stripe.Checkout.Session; current: boolean }[] = [];
@@ -27,7 +30,7 @@ export async function inspectDeposits(res: Reservation, current: Stripe, cancel 
       if (candidate.metadata?.reservationId !== res.id || candidate.mode !== 'payment') continue;
       if (candidate.id === res.stripe_session) sawBound = true;
       let session = candidate;
-      if (cancel && session.status === 'open') {
+      if (session.status === 'open' && (cancel === true || (cancel === 'legacy' && !session.metadata?.attempt))) {
         try {
           session = await stripe.checkout.sessions.expire(session.id);
         } catch {

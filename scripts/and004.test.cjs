@@ -220,10 +220,42 @@ function legacy(f, changes = {}) {
   return session;
 }
 
-test('legacy open and settling sessions, missing history or account mismatch block creation', async () => {
+test('legacy open session is expired before a bound Checkout is issued', async () => {
+  const f = fixture();
+  f.row.stripe_legacy_pending = true;
+  const old = legacy(f, { status: 'open', payment_status: 'unpaid' });
+  const result = await f.open();
+  assert.equal(result.success, true);
+  assert.equal(old.status, 'expired');
+  assert.equal(f.row.stripe_legacy_pending, false);
+  assert.notEqual(f.row.stripe_session, old.id);
+  assert.equal(f.requests.size, 1);
+  // A late payment on the legacy link is not attached to the new attempt.
+  Object.assign(old, { status: 'complete', payment_status: 'paid' });
+  assert.equal(await f.webhook({ session: old }), 500);
+  assert.equal(f.row.stripe_intent, null);
+});
+
+test('legacy session paid during expiry is confirmed and no new Checkout is issued', async () => {
+  const f = fixture();
+  f.row.stripe_legacy_pending = true;
+  const old = legacy(f, { status: 'open', payment_status: 'unpaid' });
+  f.stripe.checkout.sessions.expire = async () => {
+    Object.assign(old, { status: 'complete', payment_status: 'paid' });
+    throw new Error('already completed');
+  };
+  assert.equal((await f.open()).success, false);
+  assert.equal(f.row.status, 'confirmed');
+  assert.equal(f.row.stripe_intent, 'pi_old');
+  assert.equal(f.requests.size, 0);
+});
+
+test('unflagged open, settling sessions, missing history or account mismatch block creation', async () => {
   const f = fixture();
   const old = legacy(f, { status: 'open', payment_status: 'unpaid' });
   assert.equal((await f.open()).success, false);
+  assert.equal(old.status, 'open');
+  f.row.stripe_legacy_pending = true;
   old.status = 'complete';
   assert.equal((await f.open()).success, false);
   assert.equal(f.observations.get(old.id).payment_status, 'unpaid');
