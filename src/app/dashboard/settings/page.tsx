@@ -886,7 +886,7 @@ export default function SettingsPage() {
                             Copia la **Clave pública** (empieza por `pk_live_` o `pk_test_`) y la **Clave secreta** (empieza por `sk_live_` o `sk_test_`) y pégalas en los campos de abajo.
                           </li>
                           <li>
-                            Configura los Webhooks en Stripe para automatizar el estado (opcional): añade la URL `https://mesa-manager.vercel.app/api/webhooks/stripe` escuchando el evento `checkout.session.completed`.
+                            Antes de cobrar, configura con el administrador el webhook firmado de tu restaurante para los eventos checkout.session.completed y checkout.session.async_payment_succeeded. El secreto de firma se guarda en el servidor.
                           </li>
                         </ol>
                         <p className="text-[9.5px] text-blue-750 font-bold">

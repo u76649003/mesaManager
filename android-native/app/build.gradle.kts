@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -10,6 +11,16 @@ plugins {
 val localProps = Properties()
 val localPropsFile = rootProject.file("local.properties")
 if (localPropsFile.exists()) localProps.load(localPropsFile.inputStream())
+
+val paymentOrigin = providers.gradleProperty("paymentOrigin")
+    .orElse(providers.environmentVariable("MESAMANAGER_PAYMENT_ORIGIN"))
+    .getOrElse(localProps.getProperty("payment.origin", "https://mesa-manager.vercel.app"))
+    .trimEnd('/')
+val paymentUri = URI(paymentOrigin)
+require(paymentUri.scheme == "https" && paymentUri.host != null && paymentUri.userInfo == null &&
+    paymentUri.path.isEmpty() && paymentUri.query == null && paymentUri.fragment == null) {
+    "paymentOrigin must be an HTTPS origin"
+}
 
 android {
     namespace = "com.mesamanager.native_app"
@@ -24,6 +35,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+        buildConfigField("String", "PAYMENT_ORIGIN", "\"$paymentOrigin\"")
         buildConfigField("String", "SUPABASE_URL", "\"${localProps.getProperty("supabase.url", "")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${localProps.getProperty("supabase.anon_key", "")}\"")
     }

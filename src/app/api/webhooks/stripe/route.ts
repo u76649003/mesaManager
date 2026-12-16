@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { signingSecret } from '@/lib/stripe-webhooks';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'dummy_key_for_build_time');
 
@@ -64,18 +65,19 @@ export async function POST(req: NextRequest) {
   }
 
   let event: Stripe.Event;
+  const tenant = new URL(req.url).searchParams.get('tenant');
 
   try {
-    event = stripe.webhooks.constructEvent(
-      body,
-      signature,
-      process.env.STRIPE_WEBHOOK_SECRET!
-    );
-  } catch (err: any) {
-    console.error('Stripe webhook error:', err);
-    return NextResponse.json({ error: 'Invalid signature: ' + err.message }, { status: 400 });
+    const secret = signingSecret(tenant);
+    if (!secret) throw new Error('Unconfigured endpoint');
+    event = stripe.webhooks.constructEvent(body, signature, secret);
+  } catch {
+    return NextResponse.json({ error: 'Invalid signature' }, { status: 400 });
   }
 
+  if (tenant !== null && !event.type.startsWith('checkout.session.')) {
+    return NextResponse.json({ received: true });
+  }
   try {
     switch (event.type) {
       case 'customer.subscription.created':
@@ -114,10 +116,16 @@ export async function POST(req: NextRequest) {
         const session = event.data.object;
         const id = session.metadata?.reservationId;
         if (id && session.payment_status === 'paid' && session.mode === 'payment') {
+          if ((session.metadata?.webhookTenant || null) !== tenant) {
+            return NextResponse.json({ error: 'Wrong endpoint' }, { status: 400 });
+          }
           // Re-fetch under the reservation's Stripe account, just like the browser return.
           const { verifyPrepaymentSession } = await import('@/app/actions/payments');
           const result = await verifyPrepaymentSession(id, session.id);
-          if (!result.success) throw new Error('No se pudo verificar el anticipo');
+          if (!result.success) {
+            console.error('Stripe deposit needs reconciliation', { event: event.id, id, session: session.id });
+            throw new Error('No se pudo verificar el anticipo');
+          }
         }
         break;
       }

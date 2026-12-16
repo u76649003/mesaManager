@@ -1,7 +1,9 @@
 'use server';
 
 import Stripe from 'stripe';
+import { createHash, randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { signingSecret } from '@/lib/stripe-webhooks';
 
 // The payment URL is a bearer link. Never expose the tenant keys or contact details.
 export async function getPrepayment(id: string) {
@@ -14,82 +16,104 @@ export async function getPrepayment(id: string) {
   return data && { ...data, payment_method: data.payment_method ?? 'online' };
 }
 
-/**
- * Crea una sesión de Stripe Checkout para el prepago de una reserva
- */
-export async function createPrepaymentSession(reservationId: string) {
+function scope(key: string) {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+const unavailable = { success: false, error: 'El anticipo no está disponible o está en proceso.' };
+
+export async function createPrepaymentSession(reservationId: string): Promise<{
+  success: boolean; url?: string | null; error?: string;
+}> {
+  const db = createAdminClient();
   try {
-    const supabase = createAdminClient();
-    
-    // Fetch reservation
-    const { data: res, error: resError } = await supabase
-      .from('reservations')
-      .select('*, tenant:tenants(*)')
-      .eq('id', reservationId)
-      .single();
-
-    if (resError || !res) {
-      throw new Error('No se pudo encontrar la reserva en la base de datos.');
-    }
-
-    if (!res.is_prepayment || (res.payment_method ?? 'online') !== 'online' ||
-        res.payment_status !== 'pending' || res.status !== 'pending') {
-      throw new Error('No hay un anticipo online pendiente.');
-    }
     const origin = new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://mesa-manager.vercel.app').origin;
+    // Each contender reads the winner's attempt after a failed conditional write.
+    for (let retry = 0; retry < 6; retry++) {
+      const { data: res, error } = await db.from('reservations')
+        .select('*, tenant:tenants(stripe_secret_key)').eq('id', reservationId).single();
+      if (error || !res || !res.is_prepayment || res.stripe_intent ||
+          (res.payment_method ?? 'online') !== 'online' ||
+          res.payment_status !== 'pending' || res.status !== 'pending') return unavailable;
 
-    // Use tenant-specific stripe key OR global fallback
-    const stripeSecretKey = res.tenant?.stripe_secret_key || process.env.STRIPE_SECRET_KEY;
+      const key = res.tenant?.stripe_secret_key || process.env.STRIPE_SECRET_KEY;
+      const tenant = key === process.env.STRIPE_SECRET_KEY ? null : res.tenant_id;
+      const amount = Math.round(Number(res.prepayment_amount) * 100);
+      if (!key || key === 'dummy_key_for_build_time' || !signingSecret(tenant) ||
+          !Number.isSafeInteger(amount) || amount <= 0) return unavailable;
 
-    if (!stripeSecretKey || stripeSecretKey === 'dummy_key_for_build_time') {
-      throw new Error('La pasarela de pago (Stripe) no está configurada para este restaurante.');
+      const stripe = new Stripe(key);
+      const now = Math.floor(Date.now() / 1000);
+      const compare = (values: Record<string, unknown>) => {
+        let q = db.from('reservations').update(values)
+          .eq('id', res.id).eq('tenant_id', res.tenant_id).eq('status', 'pending')
+          .eq('payment_status', 'pending').eq('is_prepayment', true)
+          .eq('prepayment_amount', res.prepayment_amount).is('stripe_intent', null);
+        q = res.payment_method == null ? q.is('payment_method', null) : q.eq('payment_method', 'online');
+        q = res.stripe_attempt ? q.eq('stripe_attempt', res.stripe_attempt) : q.is('stripe_attempt', null);
+        return (res.stripe_session ? q.eq('stripe_session', res.stripe_session) : q.is('stripe_session', null))
+          .select('id').maybeSingle();
+      };
+
+      if (res.stripe_attempt && res.stripe_scope !== scope(key)) return unavailable;
+      if (res.stripe_session) {
+        const session = await stripe.checkout.sessions.retrieve(res.stripe_session);
+        if (session.metadata?.attempt !== res.stripe_attempt ||
+            session.metadata?.reservationId !== res.id) return unavailable;
+        if (session.status === 'open' && session.url) return { success: true, url: session.url };
+        // A completed session can still be awaiting settlement. Never replace it.
+        if (session.status !== 'expired') return unavailable;
+      }
+
+      if (!res.stripe_attempt || res.stripe_session || now >= res.stripe_expires_at) {
+        // An unpublished session cannot be paid: its URL is returned only after
+        // persistence. Its fixed expiry also bounds recovery after a lost response.
+        const claim = await compare({
+          stripe_attempt: randomUUID(), stripe_scope: scope(key),
+          stripe_expires_at: now + 3600, stripe_session: null,
+        });
+        if (claim.error) throw claim.error;
+        continue;
+      }
+
+      try {
+        // Immutable parameters for retries, including a retry after a network timeout.
+        const session = await stripe.checkout.sessions.create({
+          mode: 'payment',
+          expires_at: res.stripe_expires_at,
+          line_items: [{ quantity: 1, price_data: {
+            currency: 'eur', unit_amount: amount, product_data: { name: 'Anticipo de reserva' },
+          } }],
+          success_url: `${origin}/payment/${res.id}?success=true&session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${origin}/payment/${res.id}?cancel=true`,
+          metadata: { reservationId: res.id, attempt: res.stripe_attempt, webhookTenant: tenant || '' },
+        }, { idempotencyKey: `deposit:${res.stripe_attempt}` });
+        const saved = await compare({ stripe_session: session.id });
+        if (saved.error) throw saved.error;
+        if (saved.data && session.status === 'open' && session.url) return { success: true, url: session.url };
+      } catch (err) {
+        if ((err as { statusCode?: number }).statusCode !== 409) throw err;
+        await new Promise(resolve => setTimeout(resolve, 100 * (retry + 1)));
+      }
     }
-
-    const stripeInstance = new Stripe(stripeSecretKey);
-    const amountInCents = Math.round(Number(res.prepayment_amount) * 100);
-    if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {
-      throw new Error('El importe del prepago debe ser mayor que 0 €.');
-    }
-
-    const session = await stripeInstance.checkout.sessions.create({
-      // Dynamic payment methods: Stripe filters the account configuration for EUR Checkout.
-      line_items: [{
-        price_data: {
-          currency: 'eur',
-          product_data: {
-            name: `Garantía de Reserva - ${res.guest_name}`,
-            description: res.prepayment_reason || 'Depósito para confirmación de mesa',
-          },
-          unit_amount: amountInCents,
-        },
-        quantity: 1,
-      }],
-      mode: 'payment',
-      success_url: `${origin}/payment/${res.id}?success=true&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/payment/${res.id}?cancel=true`,
-      metadata: {
-        reservationId: res.id,
-      },
-    });
-
-    return { success: true, url: session.url };
-  } catch (error: any) {
-    console.error('Error al crear sesión de Stripe Checkout:', error);
-    return { success: false, error: 'No se pudo procesar el anticipo.' };
+    return unavailable;
+  } catch {
+    return unavailable;
   }
 }
 
 /**
  * Verifica la sesión de Stripe Checkout tras el retorno exitoso y confirma la reserva
  */
-export async function verifyPrepaymentSession(reservationId: string, sessionId: string) {
+export async function verifyPrepaymentSession(reservationId: string, sessionId: string):
+  Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = createAdminClient();
 
     // Fetch reservation to obtain tenant key
     const { data: res, error: resError } = await supabase
       .from('reservations')
-      .select('*, tenant:tenants(*)')
+      .select('*, tenant:tenants(stripe_secret_key)')
       .eq('id', reservationId)
       .single();
 
@@ -103,6 +127,8 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
       throw new Error('La pasarela de pago (Stripe) no está configurada.');
     }
 
+    if (!sessionId || !res.stripe_attempt || res.stripe_scope !== scope(stripeSecretKey) ||
+        res.stripe_session !== sessionId) return unavailable;
     const stripeInstance = new Stripe(stripeSecretKey);
     const session = await stripeInstance.checkout.sessions.retrieve(sessionId);
     
@@ -116,18 +142,24 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
       return { success: false, error: 'Los datos de la sesión de pago no coinciden con esta reserva.' };
     }
     
-    if (res.payment_status === 'paid') return { success: true };
+    const intent = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+    if (!intent || session.id !== sessionId || session.metadata.attempt !== res.stripe_attempt) return unavailable;
+    if (res.payment_status === 'paid') return { success: res.stripe_intent === intent };
 
     // Only the winner of the webhook/return race sends a receipt.
     const claim = supabase
       .from('reservations')
       .update({
+        stripe_intent: intent,
         payment_status: 'paid',
         status: 'confirmed',
         updated_at: new Date().toISOString(),
       })
       .eq('id', reservationId)
       .eq('tenant_id', res.tenant_id)
+      .eq('stripe_attempt', res.stripe_attempt)
+      .eq('stripe_session', sessionId)
+      .is('stripe_intent', null)
       .eq('status', 'pending')
       .eq('payment_status', 'pending')
       .eq('is_prepayment', true)
@@ -138,14 +170,14 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
 
     if (error) {
       console.error('Error al actualizar el estado de la reserva tras pago:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: unavailable.error };
     }
 
     if (!claimed) {
       const { data, error } = await supabase.from('reservations')
-        .select('payment_status').eq('id', reservationId).maybeSingle();
+        .select('payment_status, stripe_session, stripe_intent').eq('id', reservationId).maybeSingle();
       if (error) throw error;
-      return { success: data?.payment_status === 'paid' };
+      return { success: data?.payment_status === 'paid' && data.stripe_session === sessionId && data.stripe_intent === intent };
     }
 
     // Once payment status is successfully verified, trigger the final confirmation email to the guest.
@@ -174,8 +206,7 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
     }
 
     return { success: true };
-  } catch (error: any) {
-    console.error('Error al verificar la sesión de pago:', error);
+  } catch {
     return { success: false, error: 'No se pudo procesar el anticipo.' };
   }
 }
