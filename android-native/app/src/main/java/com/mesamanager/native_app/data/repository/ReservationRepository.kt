@@ -5,6 +5,13 @@ import com.mesamanager.native_app.data.model.Reservation
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.serialization.Serializable
+import com.mesamanager.native_app.BuildConfig
+import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 
 class ReservationRepository {
     private val db = SupabaseClient.client.postgrest
@@ -39,7 +46,29 @@ class ReservationRepository {
     }
 
     suspend fun cancelReservation(id: String) {
-        updateReservationStatus(id, "cancelled")
+        val token = SupabaseClient.client.auth.currentSessionOrNull()?.accessToken
+            ?: error("Inicia sesión para cancelar la reserva.")
+        withContext(Dispatchers.IO) {
+            val connection = URL("${BuildConfig.API_BASE_URL}/api/reservations/cancel")
+                .openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 10000
+                connection.readTimeout = 30000
+                connection.doOutput = true
+                connection.setRequestProperty("Authorization", "Bearer $token")
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(JSONObject().put("id", id).toString().toByteArray()) }
+                if (connection.responseCode != 200) {
+                    val body = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                    error(runCatching { JSONObject(body ?: "").getString("error") }
+                        .getOrDefault("No se pudo cancelar la reserva. Revisa el anticipo."))
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
     }
 
     suspend fun updateReservationFields(id: String, fields: Map<String, String>) {

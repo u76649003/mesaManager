@@ -29,7 +29,7 @@ interface ReservationState {
   setReservations: (reservations: Reservation[]) => void;
   addReservation: (reservation: Omit<Reservation, 'id' | 'created_at' | 'updated_at' | 'reservation_number' | 'tenant_id'>) => Promise<void>;
   updateReservation: (id: string, updates: Partial<Reservation>) => Promise<void>;
-  removeReservation: (id: string) => Promise<void>;
+  removeReservation: (id: string) => Promise<boolean>;
   
   setShifts: (shifts: Shift[]) => void;
   
@@ -321,18 +321,17 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
 
 
   removeReservation: async (id) => {
-    set((state) => ({
-      reservations: state.reservations.filter((r) => r.id !== id),
-    }));
-
-    const supabase = createClient();
-    const { error } = await supabase
-      .from('reservations')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      console.error('Error removing reservation in Supabase:', error);
+    try {
+      const { cancelReservation } = await import('@/lib/cancel-reservation');
+      await cancelReservation(id, true);
+      set((state) => ({
+        reservations: state.reservations.filter((r) => r.id !== id),
+      }));
+      return true;
+    } catch (error) {
+      const { toast } = await import('sonner');
+      toast.error(error instanceof Error ? error.message : 'Error al cancelar la reserva.');
+      return false;
     }
   },
 

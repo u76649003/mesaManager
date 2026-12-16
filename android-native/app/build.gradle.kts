@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -10,6 +11,26 @@ plugins {
 val localProps = Properties()
 val localPropsFile = rootProject.file("local.properties")
 if (localPropsFile.exists()) localProps.load(localPropsFile.inputStream())
+
+// API host per build type. Debug targets the emulator's host machine by default;
+// release targets production. Override with -PapiBaseUrl.debug=..., the
+// MESAMANAGER_API_BASE_URL_DEBUG/_RELEASE env vars or api.base_url.debug/.release
+// in local.properties (e.g. a staging URL) without editing code.
+fun apiBaseUrl(buildType: String, default: String): String {
+    val url = providers.gradleProperty("apiBaseUrl.$buildType")
+        .orElse(providers.environmentVariable("MESAMANAGER_API_BASE_URL_${buildType.uppercase()}"))
+        .getOrElse(localProps.getProperty("api.base_url.$buildType", default))
+        .trimEnd('/')
+    val uri = URI(url)
+    val localHttp = uri.scheme == "http" && uri.host in setOf("10.0.2.2", "localhost", "127.0.0.1")
+    require((uri.scheme == "https" || (buildType == "debug" && localHttp)) && uri.host != null &&
+        uri.userInfo == null && uri.path.isEmpty() && uri.query == null && uri.fragment == null) {
+        "apiBaseUrl.$buildType must be an HTTPS origin (debug may use a local HTTP host)"
+    }
+    return url
+}
+val debugApiBaseUrl = apiBaseUrl("debug", "http://10.0.2.2:3000")
+val releaseApiBaseUrl = apiBaseUrl("release", "https://mesa-manager.vercel.app")
 
 android {
     namespace = "com.mesamanager.native_app"
@@ -31,9 +52,11 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
         }
         release {
             isMinifyEnabled = true
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApiBaseUrl\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

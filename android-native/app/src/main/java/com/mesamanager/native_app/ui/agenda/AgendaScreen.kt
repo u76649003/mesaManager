@@ -1,5 +1,6 @@
 package com.mesamanager.native_app.ui.agenda
 
+import com.mesamanager.native_app.BuildConfig
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -681,7 +682,7 @@ fun ReservationDetailSheet(
                 val browser = LocalUriHandler.current
                 OutlinedButton(
                     onClick = {
-                        browser.openUri("https://mesa-manager.vercel.app/payment/${reservation.id}")
+                        browser.openUri("${BuildConfig.API_BASE_URL}/payment/${reservation.id}")
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Abrir anticipo en Stripe") }

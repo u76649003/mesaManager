@@ -948,8 +948,8 @@ function DayCalendarView({
                       onClick={async (e) => {
                         e.stopPropagation();
                         if (window.confirm("¿Seguro que quieres cancelar esta reserva?")) {
-                          await removeReservation(res.id);
-                          toast.success("Reserva eliminada.");
+                          if (!await removeReservation(res.id)) return;
+                          toast.success("Reserva cancelada.");
                         }
                       }}
                       className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-750 text-xs font-black transition-colors cursor-pointer text-center border border-slate-200 hover:border-red-200"

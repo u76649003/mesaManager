@@ -18,6 +18,10 @@ export async function resolveReservation(reference: string) {
 
 export async function executeAssistantOperation(operation: AssistantOperation) {
   const supabase = createClient();
+  if (operation.action === 'cancel_reservation') {
+    const { cancelReservation } = await import('@/lib/cancel-reservation');
+    return cancelReservation(String(operation.reservation_id));
+  }
   const { data, error } = await supabase.rpc('assistant_execute_reservation', { p_operation: operation });
   if (error) throw new Error(error.message);
   return data as { id: string; reservation_number: string; status: string; table_id?: string; group_id?: string };
