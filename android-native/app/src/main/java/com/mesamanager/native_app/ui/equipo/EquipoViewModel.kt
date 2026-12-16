@@ -27,7 +27,7 @@ class EquipoViewModel : ViewModel() {
             try {
                 waiters.value = repo.getWaiters()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = "No se pudo completar la operación. Vuelve a intentarlo."
             } finally {
                 isLoading.value = false
             }
@@ -76,7 +76,7 @@ class EquipoViewModel : ViewModel() {
                 dismissForm()
                 load()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = "No se pudo completar la operación. Vuelve a intentarlo."
                 isLoading.value = false
             }
         }
@@ -91,7 +91,7 @@ class EquipoViewModel : ViewModel() {
                 dismissForm()
                 load()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = "No se pudo completar la operación. Vuelve a intentarlo."
                 isLoading.value = false
             }
         }

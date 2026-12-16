@@ -37,8 +37,9 @@ fun AgendaScreen(
     viewModel: AgendaViewModel = viewModel(),
 ) {
     val selectedDate by viewModel.selectedDate.collectAsState()
-    val reservations by viewModel.filteredReservations.collectAsState()
+    LaunchedEffect(viewModel) { viewModel.retry() }
     val weekReservations by viewModel.filteredWeekReservations.collectAsState()
+    val reservations = weekReservations.filter { it.date == selectedDate }.sortedBy { it.time }
     val selectedReservation by viewModel.selectedReservation.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
@@ -137,7 +138,7 @@ fun AgendaScreen(
                     selected = selectedTab == 1,
                     onClick = {
                         selectedTab = 1
-                        viewModel.loadWeek()
+                        if (errorMessage != null) viewModel.retry()
                     },
                     text = { Text("Semana") },
                 )
@@ -280,7 +281,7 @@ fun AgendaScreen(
             onDismiss = { showNewReservation = false },
             onReservationCreated = {
                 showNewReservation = false
-                viewModel.refreshAfterCreate()
+                viewModel.retry()
             },
         )
     }
@@ -433,7 +434,7 @@ private fun AgendaErrorCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "No se pudieron cargar las reservas",
+                "No se pudo completar la operación",
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
                 color = Color(0xFFB91C1C),

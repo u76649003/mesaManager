@@ -76,6 +76,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private val toolExecutor    = ToolExecutor(floorRepo, reservationRepo)
 
     // ── Exposed state ─────────────────────────────────────────────────────────
+    val hasMicPermission = MutableStateFlow(false)
     val mode             = MutableStateFlow(VoiceMode.IDLE)
     val partialText      = MutableStateFlow("")
     val messages         = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -178,7 +179,13 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         viewModelScope.launch {
-            val response = routeCommand(command)
+            val response = try {
+                routeCommand(command)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "No pude completar la operación."
+            }
             messages.value = messages.value + ChatMessage(response, isUser = false)
             mode.value = VoiceMode.SPEAKING
             speakAndWait(response)
@@ -219,7 +226,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
             processWithLegacyNLP(command)
         } catch (e: Exception) {
-            Log.w(TAG, "AI pipeline error — falling back to regex: ${e.message}")
             aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
             processWithLegacyNLP(command)
         }
@@ -263,7 +269,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             }
             is AIResponse.ToolCall -> {
                 val toolCall = response.call
-                Log.i(TAG, "AI tool call: ${toolCall.name}(${toolCall.arguments})")
                 conversation.addAssistantToolCall(toolCall.id, toolCall.name, toolCall.arguments.toString())
 
                 when (val result = toolExecutor.execute(toolCall, conversation.context)) {
@@ -304,7 +309,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             is AIResponse.Error -> {
-                Log.w(TAG, "AI error: ${response.message}")
                 throw Exception(response.message, response.cause)
             }
         }
@@ -492,7 +496,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                     ))
                     "Hecho. Reserva para ${pending.name}, ${pending.size} personas a las ${pending.time} guardada"
                 } catch (e: Exception) {
-                    "No pude guardar la reserva: ${e.message?.take(60)}"
+                    "No pude guardar la reserva"
                 }
             }
             isNo -> { pendingReservation = null; "De acuerdo, reserva cancelada" }

@@ -40,7 +40,6 @@ object LlamaJni {
             Log.i(TAG, "llama_jni native library loaded successfully")
             true
         } catch (e: UnsatisfiedLinkError) {
-            Log.i(TAG, "llama_jni not available (native library not compiled): ${e.message}")
             false
         }
     }

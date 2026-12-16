@@ -15,6 +15,7 @@ object SupabaseClient {
             supabaseUrl = BuildConfig.SUPABASE_URL,
             supabaseKey = BuildConfig.SUPABASE_ANON_KEY
         ) {
+            defaultLogLevel = io.github.jan.supabase.logging.LogLevel.NONE
             install(Auth)
             install(Postgrest)
             install(Realtime)

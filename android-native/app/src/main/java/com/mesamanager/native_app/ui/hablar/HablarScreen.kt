@@ -32,6 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.ui.theme.Green800
 import com.mesamanager.native_app.ui.theme.Stone50
@@ -57,8 +60,11 @@ fun VoiceFab(
     size: Dp = 56.dp,
 ) {
     val context = LocalContext.current
-    val mode by vm.mode.collectAsState()
-    var hasPermission by remember { mutableStateOf(false) }
+    val hasPermission by vm.hasMicPermission.collectAsState()
+    val currentMode by vm.mode.collectAsState()
+    val mode = if (hasPermission) currentMode else VoiceMode.IDLE
+    val owner = LocalLifecycleOwner.current
+    var resumed by remember { mutableStateOf(false) }
 
     val recognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
 
@@ -71,7 +77,7 @@ fun VoiceFab(
     }
 
     fun startListening() {
-        if (hasPermission && mode == VoiceMode.IDLE) {
+        if (resumed && hasPermission && vm.mode.value == VoiceMode.IDLE) {
             recognizer.stopListening()   // safety: cancel any lingering session first
             vm.onStartListening()
             recognizer.startListening(buildIntent())
@@ -84,7 +90,10 @@ fun VoiceFab(
         override fun onRmsChanged(rms: Float) {}
         override fun onBufferReceived(b: ByteArray?) {}
         override fun onEndOfSpeech() {}
-        override fun onError(e: Int) { vm.onRecognitionError() }
+        override fun onError(e: Int) {
+            if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) vm.hasMicPermission.value = false
+            vm.onRecognitionError()
+        }
         override fun onResults(r: Bundle?) {
             val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
             vm.onCommandReceived(text)
@@ -96,17 +105,36 @@ fun VoiceFab(
     })
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasPermission = granted
-        if (granted) startListening()
+        vm.hasMicPermission.value = granted
     }
 
-    LaunchedEffect(Unit) {
-        hasPermission = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+    DisposableEffect(owner, recognizer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    vm.hasMicPermission.value = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    resumed = true
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    resumed = false
+                    recognizer.cancel()
+                    if (vm.mode.value == VoiceMode.LISTENING) vm.onRecognitionError()
+                }
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            recognizer.destroy()
+            if (vm.mode.value == VoiceMode.LISTENING) vm.onRecognitionError()
+        }
     }
 
     // Stop recognizer while processing/speaking to prevent self-listening
-    LaunchedEffect(mode) {
+    LaunchedEffect(mode, hasPermission, resumed) {
+        if (!resumed || !hasPermission) return@LaunchedEffect
         when (mode) {
             VoiceMode.PROCESSING, VoiceMode.SPEAKING -> recognizer.stopListening()
             VoiceMode.IDLE -> {
@@ -116,10 +144,6 @@ fun VoiceFab(
             }
             VoiceMode.LISTENING -> { /* already listening */ }
         }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { recognizer.stopListening(); recognizer.destroy() }
     }
 
     // Pulse animation
@@ -185,7 +209,9 @@ fun HablarScreen(
     vm: HablarViewModel = viewModel(),
     onOpenSettings: (() -> Unit)? = null,
 ) {
-    val mode           by vm.mode.collectAsState()
+    val hasPermission by vm.hasMicPermission.collectAsState()
+    val currentMode by vm.mode.collectAsState()
+    val mode = if (hasPermission) currentMode else VoiceMode.IDLE
     val partialText    by vm.partialText.collectAsState()
     val messages       by vm.messages.collectAsState()
     val aiStatus       by vm.aiProviderStatus.collectAsState()
@@ -252,9 +278,9 @@ fun HablarScreen(
                     item {
                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                                Text("Habla directamente", color = Stone500, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                Text(if (hasPermission) "Habla directamente" else "Micrófono desactivado", color = Stone500, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                 Spacer(Modifier.height(4.dp))
-                                Text("El micrófono está siempre activo", color = Stone500, fontSize = 13.sp)
+                                Text(if (hasPermission) "Espera a que aparezca «Escuchando»" else "Pulsa el micrófono para dar permiso", color = Stone500, fontSize = 13.sp)
                                 Spacer(Modifier.height(16.dp))
                                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4)), shape = RoundedCornerShape(12.dp)) {
                                     Column(modifier = Modifier.padding(16.dp)) {
@@ -296,7 +322,7 @@ fun HablarScreen(
                     }
                 }
 
-                if (partialText.isNotBlank()) {
+                if (hasPermission && partialText.isNotBlank()) {
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Surface(
@@ -326,7 +352,7 @@ fun HablarScreen(
             ) {
                 Text(
                     text = when (mode) {
-                        VoiceMode.IDLE       -> "Iniciando escucha…"
+                        VoiceMode.IDLE       -> if (hasPermission) "Preparando micrófono…" else "Sin permiso de micrófono"
                         VoiceMode.LISTENING  -> "Escuchando…"
                         VoiceMode.PROCESSING -> "Procesando…"
                         VoiceMode.SPEAKING   -> "Respondiendo…"

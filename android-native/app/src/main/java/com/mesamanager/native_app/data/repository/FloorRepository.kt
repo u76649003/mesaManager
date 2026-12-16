@@ -6,8 +6,7 @@ import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.model.TableGroup
 import io.github.jan.supabase.postgrest.postgrest
-import io.github.jan.supabase.postgrest.query.filter.FilterOperation
-import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import io.github.jan.supabase.postgrest.rpc
 
 class FloorRepository {
     private val db = SupabaseClient.client.postgrest
@@ -40,9 +39,12 @@ class FloorRepository {
             }
         }.decodeList()
 
+    // authenticated has no UPDATE on tables; the RPC checks role, tenant and transition.
     suspend fun updateTableStatus(tableId: String, status: String) {
-        db["tables"].update(mapOf("status" to status)) {
-            filter { eq("id", tableId) }
-        }
+        val changedId = db.rpc(
+            "ui_set_table_status",
+            mapOf("p_id" to tableId, "p_status" to status),
+        ).decodeAs<String>()
+        check(changedId == tableId) { "Table transition not confirmed" }
     }
 }

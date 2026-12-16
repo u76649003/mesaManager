@@ -41,11 +41,16 @@ class ReservationViewModel : ViewModel() {
 
     fun load() {
         viewModelScope.launch {
-            rooms.value = floorRepo.getRooms()
-            tables.value = floorRepo.getAllTables()
-            shifts.value = floorRepo.getShifts()
-            if (selectedRoomId.value.isEmpty() && rooms.value.isNotEmpty()) {
-                selectedRoomId.value = rooms.value[0].id
+            try {
+                rooms.value = floorRepo.getRooms()
+                tables.value = floorRepo.getAllTables()
+                shifts.value = floorRepo.getShifts()
+                val preselected = tables.value.find { it.id == selectedTableIds.value.firstOrNull() }
+                if (selectedRoomId.value.isEmpty()) {
+                    selectedRoomId.value = preselected?.room_id ?: rooms.value.firstOrNull()?.id.orEmpty()
+                }
+            } catch (_: Exception) {
+                uiState.value = ReservationUiState.Error("No se pudieron cargar las mesas.")
             }
         }
     }
@@ -65,6 +70,7 @@ class ReservationViewModel : ViewModel() {
     }
 
     fun save() {
+        if (uiState.value == ReservationUiState.Saving || uiState.value == ReservationUiState.Success) return
         viewModelScope.launch {
             if (guestName.value.isBlank() || selectedDate.value.isEmpty() || selectedTime.value.isEmpty()) {
                 uiState.value = ReservationUiState.Error("Faltan datos obligatorios")
@@ -84,12 +90,15 @@ class ReservationViewModel : ViewModel() {
                     notes = notes.value.ifBlank { null },
                 )
                 repo.createReservation(payload)
+                guestName.value = ""
+                guestPhone.value = ""
+                notes.value = ""
                 uiState.value = ReservationUiState.Success
             } catch (e: Exception) {
                 val msg = when {
                     e.message?.contains("table_conflict") == true ->
                         "Mesa ya reservada en ese intervalo. Elige otra mesa."
-                    else -> e.message ?: "Error al guardar"
+                    else -> "No se pudo confirmar el alta. Consulta la agenda antes de repetirla."
                 }
                 uiState.value = ReservationUiState.Error(msg)
             }
