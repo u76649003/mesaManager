@@ -2,10 +2,9 @@
 
 import { useEffect, useState, use } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { createClient } from '@/lib/supabase/client';
-import { sendReservationConfirmationEmail } from '@/app/actions/emails';
+import { shouldOpenCheckout } from './checkout';
+import { getPrepayment, createPrepaymentSession, verifyPrepaymentSession } from '@/app/actions/payments';
 
-import type { Reservation, Tenant } from '@/types';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { CreditCard, Calendar, Clock, Users, ShieldCheck, CheckCircle2, Loader2, AlertCircle, ChefHat } from 'lucide-react';
@@ -16,38 +15,18 @@ import { useSearchParams } from 'next/navigation';
 export default function PaymentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const searchParams = useSearchParams();
-  const [reservation, setReservation] = useState<Reservation | null>(null);
-
-  const [tenant, setTenant] = useState<Tenant | null>(null);
+  const [reservation, setReservation] = useState<Awaited<ReturnType<typeof getPrepayment>>>(null);
+  const tenant = Array.isArray(reservation?.tenant) ? reservation.tenant[0] : reservation?.tenant;
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-
-  // Form states
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvv, setCardCvv] = useState('');
-  const [cardHolder, setCardHolder] = useState('');
 
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
       try {
-        const supabase = createClient();
-        
-        // Fetch reservation with relations
-        const { data: res, error: resError } = await supabase
-          .from('reservations')
-          .select('*, room:rooms(*), shift:shifts(*), table:tables(*)')
-          .eq('id', id)
-          .single();
-
-        if (resError || !res) {
-          console.error('Error fetching reservation:', resError);
-          setIsLoading(false);
-          return;
-        }
-
+        const res = await getPrepayment(id);
+        if (!res) return;
         setReservation(res);
 
         if (res.payment_status === 'paid') {
@@ -59,14 +38,12 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
         const sessionIdParam = searchParams.get('session_id');
         if (successParam === 'true' && sessionIdParam) {
           setIsProcessing(true);
-          const { verifyPrepaymentSession } = await import('@/app/actions/payments');
           const verifyRes = await verifyPrepaymentSession(id, sessionIdParam);
           if (verifyRes.success) {
             setIsSuccess(true);
             setIsProcessing(false);
             setIsLoading(false);
-            res.payment_status = 'paid';
-            res.status = 'confirmed';
+
           } else {
             toast.error(verifyRes.error || 'No se pudo verificar el pago.');
             setIsProcessing(false);
@@ -74,23 +51,9 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
         }
 
 
-        // Fetch tenant details
-        const { data: ten, error: tenError } = await supabase
-          .from('tenants')
-          .select('*')
-          .eq('id', res.tenant_id)
-          .single();
-
-        if (!tenError && ten) {
-          setTenant(ten);
-        }
-
-        // AUTO-REDIRECT FOR STRIPE:
-        // If the reservation is unpaid, requires prepayment online (Stripe), and we didn't just return from a session
-        if (res.payment_status !== 'paid' && res.payment_method === 'online' && successParam !== 'true') {
+        if (shouldOpenCheckout(res, searchParams)) {
           setIsProcessing(true);
-          const { createPrepaymentSession } = await import('@/app/actions/payments');
-          const result = await createPrepaymentSession(id, window.location.origin);
+          const result = await createPrepaymentSession(id);
           if (result.success && result.url) {
             window.location.href = result.url; // Immediately send to Stripe
             return; // keep loading screen active while redirecting
@@ -111,25 +74,6 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
     }
   }, [id, searchParams]);
 
-  const handleCardNumberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value.replace(/\D/g, '');
-    const formatted = value.match(/.{1,4}/g)?.join(' ') || '';
-    setCardNumber(formatted.slice(0, 19));
-  };
-
-  const handleExpiryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let value = e.target.value.replace(/\D/g, '');
-    if (value.length > 2) {
-      value = value.slice(0, 2) + '/' + value.slice(2, 4);
-    }
-    setCardExpiry(value.slice(0, 5));
-  };
-
-  const handleCvvChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value.replace(/\D/g, '');
-    setCardCvv(value.slice(0, 4));
-  };
-
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -137,7 +81,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
       setIsProcessing(true);
       try {
         const { createPrepaymentSession } = await import('@/app/actions/payments');
-        const result = await createPrepaymentSession(id, window.location.origin);
+        const result = await createPrepaymentSession(id);
         if (result.success && result.url) {
           window.location.href = result.url; // Redirect to Stripe Checkout
         } else {
@@ -152,48 +96,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
       return;
     }
 
-    setIsProcessing(true);
-
-    // Simulate Bizum payment processing delay
-    setTimeout(async () => {
-      try {
-        const supabase = createClient();
-        
-        // Update payment_status to 'paid' and status to 'confirmed'
-        const { error } = await supabase
-          .from('reservations')
-          .update({
-            payment_status: 'paid',
-            status: 'confirmed',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', id);
-
-        if (error) {
-          throw error;
-        }
-
-        // Send actual email receipt and confirmation
-        if (reservation?.guest_email) {
-          const roomName = reservation.room?.name || 'Principal';
-          await sendReservationConfirmationEmail({
-            ...reservation,
-            payment_status: 'paid',
-            status: 'confirmed',
-          }, roomName);
-          toast.success(`📧 Recibo de pago enviado a ${reservation.guest_email}`);
-        }
-
-        setIsSuccess(true);
-      } catch (err) {
-        console.error('Error recording payment:', err);
-        toast.error('Error al procesar el pago. Inténtelo de nuevo.');
-      } finally {
-        setIsProcessing(false);
-      }
-    }, 1500);
   };
-
 
   if (isLoading || isProcessing) {
     return (
@@ -275,10 +178,6 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                     <span className="text-slate-900 font-black">{reservation.reservation_number}</span>
                   </div>
                   <div className="flex justify-between border-b border-slate-200 pb-2.5">
-                    <span className="text-slate-450">CLIENTE</span>
-                    <span className="text-slate-900 font-black">{reservation.guest_name}</span>
-                  </div>
-                  <div className="flex justify-between border-b border-slate-200 pb-2.5">
                     <span className="text-slate-450">FECHA Y HORA</span>
                     <span className="text-slate-900 font-black uppercase">
                       {format(parseISO(reservation.date), "EEEE d 'de' MMMM", { locale: es })} a las {reservation.time.slice(0, 5)} hs
@@ -298,10 +197,6 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                       {reservation.prepayment_reason || 'Pago por adelantado'}
                     </span>
                   </div>
-                </div>
-
-                <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-2xl text-[11px] text-blue-700 text-left font-semibold">
-                  📧 Hemos enviado un correo de confirmación de reserva y recibo de pago a <strong>{reservation.guest_email}</strong>. No es necesario realizar ninguna acción adicional.
                 </div>
 
                 <div className="pt-2">
@@ -356,7 +251,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                       <div>
                         <span className="text-slate-900 font-extrabold text-sm block">Pago Seguro con Stripe Checkout</span>
                         <span className="text-slate-500 text-xs mt-1 block leading-relaxed font-bold">
-                          Serás redirigido de forma segura a la pasarela oficial de Stripe para completar el pago de <strong>{reservation.prepayment_amount} €</strong> con tu tarjeta de crédito o débito.
+                          Serás redirigido de forma segura a la pasarela oficial de Stripe para completar el pago de <strong>{reservation.prepayment_amount} €</strong> con tarjeta o Bizum si está disponible.
                         </span>
                       </div>
                     </div>
@@ -376,7 +271,7 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                         </div>
                         <div className="flex justify-between border-t border-slate-100 pt-2">
                           <span className="text-slate-450">TELÉFONO BIZUM</span>
-                          <span className="text-slate-900 font-black">{reservation.bizum_phone || '600000000'}</span>
+                          <span className="text-slate-900 font-black">{reservation.bizum_phone}</span>
                         </div>
                         <div className="flex justify-between border-t border-slate-100 pt-2">
                           <span className="text-slate-450">BENEFICIARIO</span>
@@ -384,37 +279,21 @@ export default function PaymentPage({ params }: { params: Promise<{ id: string }
                         </div>
                         <div className="flex justify-between border-t border-slate-100 pt-2">
                           <span className="text-slate-450">CONCEPTO SUGERIDO</span>
-                          <span className="text-slate-900 font-black truncate max-w-[200px]">Reserva {reservation.guest_name}</span>
+                          <span className="text-slate-900 font-black truncate max-w-[200px]">Reserva {reservation.reservation_number}</span>
                         </div>
                       </div>
                       <p className="text-[10px] text-slate-550 font-bold text-center">
-                        Una vez que hayas realizado el envío desde tu aplicación de banco, pulsa en el botón de abajo para informar al restaurante.
+                        El restaurante verificará el ingreso manualmente.
                       </p>
                     </div>
                   )}
 
-                  <button
-                    type="submit"
-                    disabled={isProcessing}
-                    className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl transition-all text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer mt-4"
-                  >
-                    {isProcessing ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        <span>{reservation.payment_method === 'online' ? 'Abriendo pasarela de pago...' : 'Registrando confirmación...'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck size={16} />
-                        <span>
-                          {reservation.payment_method === 'online'
-                            ? `Pagar ${reservation.prepayment_amount} € con Tarjeta`
-                            : `He realizado el Bizum de ${reservation.prepayment_amount} €`
-                          }
-                        </span>
-                      </>
-                    )}
-                  </button>
+                  {reservation.payment_method === 'online' && (
+                    <button type="submit" disabled={isProcessing}
+                      className="w-full py-4 bg-emerald-600 text-white font-black rounded-2xl">
+                      <ShieldCheck className="inline" size={16} /> Pagar {reservation.prepayment_amount} € en Stripe
+                    </button>
+                  )}
                 </form>
 
 

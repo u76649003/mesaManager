@@ -1,14 +1,25 @@
 'use server';
 
 import Stripe from 'stripe';
-import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+
+// The payment URL is a bearer link. Never expose the tenant keys or contact details.
+export async function getPrepayment(id: string) {
+  const { data } = await createAdminClient().from('reservations')
+    .select('reservation_number, date, time, party_size, payment_status, payment_method, prepayment_amount, prepayment_reason, bizum_phone, bizum_name, tenant:tenants(name)')
+    .eq('id', id).eq('is_prepayment', true)
+    .in('payment_status', ['pending', 'paid'])
+    .in('status', ['pending', 'confirmed']).maybeSingle();
+  // The assistant can request an advance on an older reservation with no method.
+  return data && { ...data, payment_method: data.payment_method ?? 'online' };
+}
 
 /**
  * Crea una sesión de Stripe Checkout para el prepago de una reserva
  */
-export async function createPrepaymentSession(reservationId: string, origin: string) {
+export async function createPrepaymentSession(reservationId: string) {
   try {
-    const supabase = await createClient();
+    const supabase = createAdminClient();
     
     // Fetch reservation
     const { data: res, error: resError } = await supabase
@@ -21,6 +32,12 @@ export async function createPrepaymentSession(reservationId: string, origin: str
       throw new Error('No se pudo encontrar la reserva en la base de datos.');
     }
 
+    if (!res.is_prepayment || (res.payment_method ?? 'online') !== 'online' ||
+        res.payment_status !== 'pending' || res.status !== 'pending') {
+      throw new Error('No hay un anticipo online pendiente.');
+    }
+    const origin = new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://mesa-manager.vercel.app').origin;
+
     // Use tenant-specific stripe key OR global fallback
     const stripeSecretKey = res.tenant?.stripe_secret_key || process.env.STRIPE_SECRET_KEY;
 
@@ -30,12 +47,12 @@ export async function createPrepaymentSession(reservationId: string, origin: str
 
     const stripeInstance = new Stripe(stripeSecretKey);
     const amountInCents = Math.round(Number(res.prepayment_amount) * 100);
-    if (amountInCents <= 0) {
+    if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {
       throw new Error('El importe del prepago debe ser mayor que 0 €.');
     }
 
     const session = await stripeInstance.checkout.sessions.create({
-      payment_method_types: ['card'],
+      // Dynamic payment methods: Stripe filters the account configuration for EUR Checkout.
       line_items: [{
         price_data: {
           currency: 'eur',
@@ -58,7 +75,7 @@ export async function createPrepaymentSession(reservationId: string, origin: str
     return { success: true, url: session.url };
   } catch (error: any) {
     console.error('Error al crear sesión de Stripe Checkout:', error);
-    return { success: false, error: error.message || String(error) };
+    return { success: false, error: 'No se pudo procesar el anticipo.' };
   }
 }
 
@@ -67,7 +84,7 @@ export async function createPrepaymentSession(reservationId: string, origin: str
  */
 export async function verifyPrepaymentSession(reservationId: string, sessionId: string) {
   try {
-    const supabase = await createClient();
+    const supabase = createAdminClient();
 
     // Fetch reservation to obtain tenant key
     const { data: res, error: resError } = await supabase
@@ -89,30 +106,48 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
     const stripeInstance = new Stripe(stripeSecretKey);
     const session = await stripeInstance.checkout.sessions.retrieve(sessionId);
     
-    if (session.payment_status !== 'paid') {
+    if (session.mode !== 'payment' || session.status !== 'complete' || session.payment_status !== 'paid') {
       return { success: false, error: 'El pago aún no ha sido completado por la entidad bancaria.' };
     }
     
-    if (session.metadata?.reservationId !== reservationId) {
+    if (session.metadata?.reservationId !== reservationId || !res.is_prepayment ||
+        (res.payment_method ?? 'online') !== 'online' || session.currency !== 'eur' ||
+        !session.amount_total || session.amount_total !== Math.round(Number(res.prepayment_amount) * 100)) {
       return { success: false, error: 'Los datos de la sesión de pago no coinciden con esta reserva.' };
     }
     
-    // Update reservation status and payment status in Supabase
-    const { error } = await supabase
+    if (res.payment_status === 'paid') return { success: true };
+
+    // Only the winner of the webhook/return race sends a receipt.
+    const claim = supabase
       .from('reservations')
       .update({
         payment_status: 'paid',
         status: 'confirmed',
         updated_at: new Date().toISOString(),
       })
-      .eq('id', reservationId);
+      .eq('id', reservationId)
+      .eq('tenant_id', res.tenant_id)
+      .eq('status', 'pending')
+      .eq('payment_status', 'pending')
+      .eq('is_prepayment', true)
+      .eq('prepayment_amount', res.prepayment_amount);
+    const { data: claimed, error } = await (res.payment_method == null
+      ? claim.is('payment_method', null)
+      : claim.eq('payment_method', 'online')).select('id').maybeSingle();
 
     if (error) {
       console.error('Error al actualizar el estado de la reserva tras pago:', error);
       return { success: false, error: error.message };
     }
 
-    // SEND AUTOMATIC CONFIRMATION EMAIL:
+    if (!claimed) {
+      const { data, error } = await supabase.from('reservations')
+        .select('payment_status').eq('id', reservationId).maybeSingle();
+      if (error) throw error;
+      return { success: data?.payment_status === 'paid' };
+    }
+
     // Once payment status is successfully verified, trigger the final confirmation email to the guest.
     if (res.guest_email) {
       try {
@@ -141,7 +176,7 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
     return { success: true };
   } catch (error: any) {
     console.error('Error al verificar la sesión de pago:', error);
-    return { success: false, error: error.message || String(error) };
+    return { success: false, error: 'No se pudo procesar el anticipo.' };
   }
 }
 

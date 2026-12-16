@@ -1515,7 +1515,7 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
         if (!sent?.success) { setProposal(null); reply(`El pago quedó pendiente, pero no se envió el correo: ${sent?.error || 'error desconocido'}.`); return; }
         message = `Correo de pago enviado correctamente para ${result.reservation_number}.`;
       } else if (p.prepayment) {
-        const payment = await createPrepaymentSession(result.id, window.location.origin);
+        const payment = await createPrepaymentSession(result.id);
         if (!payment.success || !payment.url) { setProposal(null); reply(`El anticipo quedó configurado, pero Stripe no generó el enlace. Reinténtalo desde la reserva.`); return; }
         await navigator.clipboard?.writeText(payment.url);
         message += ' El enlace de Stripe se ha copiado al portapapeles.';

@@ -1,5 +1,6 @@
 package com.mesamanager.native_app.ui.agenda
 
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -672,6 +673,19 @@ fun ReservationDetailSheet(
 
             HorizontalDivider(color = Stone200, modifier = Modifier.padding(vertical = 4.dp))
 
+            val awaitingCheckout = reservation.is_prepayment == true &&
+                (reservation.payment_method ?: "online") == "online" &&
+                reservation.payment_status == "pending" && reservation.status == "pending"
+            if (awaitingCheckout) {
+                val browser = LocalUriHandler.current
+                OutlinedButton(
+                    onClick = {
+                        browser.openUri("https://mesa-manager.vercel.app/payment/${reservation.id}")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Abrir anticipo en Stripe") }
+            }
+
             // Action buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -700,6 +714,7 @@ fun ReservationDetailSheet(
                     "pending" -> {
                         Button(
                             onClick = { onUpdateStatus(reservation.id, "confirmed") },
+                            enabled = !awaitingCheckout,
                             colors = ButtonDefaults.buttonColors(containerColor = Green800),
                             modifier = Modifier.weight(1f),
                         ) { Text("Confirmar") }
