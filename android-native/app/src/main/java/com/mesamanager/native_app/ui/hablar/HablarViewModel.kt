@@ -10,6 +10,8 @@ import com.mesamanager.native_app.ai.AIMessage
 import com.mesamanager.native_app.ai.AIProvider
 import com.mesamanager.native_app.ai.AIResponse
 import com.mesamanager.native_app.ai.AISettings
+import com.mesamanager.native_app.data.SupabaseClient
+import io.github.jan.supabase.auth.auth
 import com.mesamanager.native_app.ai.ConversationManager
 import com.mesamanager.native_app.ai.GeminiProvider
 import com.mesamanager.native_app.ai.LocalLlamaProvider
@@ -85,7 +87,10 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private val reservationRepo = ReservationRepository()
 
     // ── AI layer ──────────────────────────────────────────────────────────────
-    private val aiSettings      = AISettings(app.applicationContext)
+    private val aiSettings      = AISettings(
+        app.applicationContext,
+        userId = SupabaseClient.client.auth.currentUserOrNull()?.id,
+    )
     private val geminiProvider  = GeminiProvider(aiSettings)
     private val ollamaProvider  = OllamaProvider(aiSettings)
     private val localProvider   = LocalLlamaProvider(app.applicationContext, aiSettings)

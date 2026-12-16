@@ -6,8 +6,13 @@ import android.content.SharedPreferences
 /**
  * Persistent AI configuration stored in SharedPreferences.
  * Avoids hardcoding Ollama URL or model names.
+ *
+ * @param userId Optional authenticated user ID (Supabase UUID). When provided, the
+ *               assistant name is stored under a per-user key so each account on the
+ *               same device can have its own wake-word name. All other settings remain
+ *               device-level (shared across users on the same install).
  */
-class AISettings(context: Context) {
+class AISettings(context: Context, private val userId: String? = null) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("ai_settings", Context.MODE_PRIVATE)
@@ -88,9 +93,15 @@ class AISettings(context: Context) {
      * Each user (device install) can change this in app settings.
      */
     var assistantName: String
-        get() = prefs.getString("assistant_name", DEFAULT_ASSISTANT_NAME)
-            ?.trim()?.ifBlank { DEFAULT_ASSISTANT_NAME } ?: DEFAULT_ASSISTANT_NAME
-        set(v) = prefs.edit().putString("assistant_name", v.trim().ifBlank { DEFAULT_ASSISTANT_NAME }).apply()
+        get() {
+            val key = if (userId != null) "assistant_name_$userId" else "assistant_name"
+            return prefs.getString(key, DEFAULT_ASSISTANT_NAME)
+                ?.trim()?.ifBlank { DEFAULT_ASSISTANT_NAME } ?: DEFAULT_ASSISTANT_NAME
+        }
+        set(v) {
+            val key = if (userId != null) "assistant_name_$userId" else "assistant_name"
+            prefs.edit().putString(key, v.trim().ifBlank { DEFAULT_ASSISTANT_NAME }).apply()
+        }
 
     companion object {
         const val DEFAULT_OLLAMA_URL = "http://10.0.2.2:11434"

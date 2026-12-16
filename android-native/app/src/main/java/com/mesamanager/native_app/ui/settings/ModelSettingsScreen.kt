@@ -21,6 +21,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.ai.AISettings
 import com.mesamanager.native_app.ai.LocalLlamaProvider
+import com.mesamanager.native_app.data.SupabaseClient
+import io.github.jan.supabase.auth.auth
 import com.mesamanager.native_app.data.repository.DownloadProgress
 import com.mesamanager.native_app.data.repository.ModelRepository
 import com.mesamanager.native_app.ui.theme.Green800
@@ -32,9 +34,10 @@ import kotlinx.coroutines.launch
 
 class ModelSettingsViewModel(app: Application) : AndroidViewModel(app) {
 
-    val settings     = AISettings(app.applicationContext)
-    val modelRepo    = ModelRepository(app.applicationContext)
-    val localProvider = LocalLlamaProvider(app.applicationContext, settings)
+    private val userId   = SupabaseClient.client.auth.currentUserOrNull()?.id
+    val settings         = AISettings(app.applicationContext, userId)
+    val modelRepo        = ModelRepository(app.applicationContext)
+    val localProvider    = LocalLlamaProvider(app.applicationContext, settings)
 
     val downloadProgress = MutableStateFlow<DownloadProgress?>(null)
     val isDownloading    = MutableStateFlow(false)
@@ -42,10 +45,11 @@ class ModelSettingsViewModel(app: Application) : AndroidViewModel(app) {
     val modelValid       = MutableStateFlow(false)
 
     // Editable fields (backed by SharedPreferences)
-    var ollamaUrl     by mutableStateOf(settings.ollamaUrl)
-    var ollamaModel   by mutableStateOf(settings.ollamaModel)
-    var ollamaEnabled by mutableStateOf(settings.ollamaEnabled)
-    var localEnabled  by mutableStateOf(settings.localModelEnabled)
+    var ollamaUrl      by mutableStateOf(settings.ollamaUrl)
+    var ollamaModel    by mutableStateOf(settings.ollamaModel)
+    var ollamaEnabled  by mutableStateOf(settings.ollamaEnabled)
+    var localEnabled   by mutableStateOf(settings.localModelEnabled)
+    var assistantName  by mutableStateOf(settings.assistantName)
 
     init {
         viewModelScope.launch {
@@ -63,6 +67,10 @@ class ModelSettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveLocalSettings() {
         settings.localModelEnabled = localEnabled
+    }
+
+    fun saveAssistantName() {
+        settings.assistantName = assistantName
     }
 
     fun downloadModel() {
@@ -251,6 +259,32 @@ fun ModelSettingsScreen(
                     "Ejemplo: http://192.168.1.100:11434",
                     fontSize = 11.sp, color = Color(0xFF78716C),
                 )
+            }
+
+            // ── Asistente de voz card ─────────────────────────────────────────
+            SectionCard(title = "Asistente de voz") {
+                OutlinedTextField(
+                    value = vm.assistantName,
+                    onValueChange = { vm.assistantName = it },
+                    label = { Text("Nombre del asistente") },
+                    placeholder = { Text(AISettings.DEFAULT_ASSISTANT_NAME) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Di \"ey ${vm.assistantName.ifBlank { AISettings.DEFAULT_ASSISTANT_NAME }}\" para activar el asistente. " +
+                    "Esta preferencia se guarda por usuario.",
+                    fontSize = 11.sp, color = Color(0xFF78716C),
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { vm.saveAssistantName() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Green800),
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text("Guardar")
+                }
             }
 
             // ── Info card ─────────────────────────────────────────────────────
