@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ui.auth
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mesamanager.native_app.data.repository.AuthRepository
@@ -17,7 +19,7 @@ class LoginViewModel : ViewModel() {
                 repo.signIn(email, password)
                 uiState.value = LoginUiState.Success
             } catch (e: Exception) {
-                uiState.value = LoginUiState.Error(e.message ?: "Error al iniciar sesión")
+                uiState.value = LoginUiState.Error(SafeErrors.userMessage(e, "Error al iniciar sesión"))
             }
         }
     }

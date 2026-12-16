@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ai
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
@@ -84,8 +86,8 @@ class OllamaProvider(
             Log.d(TAG, "← Ollama response: ${responseText.take(300)}")
             parseResponse(responseText)
         } catch (e: Exception) {
-            Log.e(TAG, "Ollama error: ${e.message}", e)
-            AIResponse.Error("Ollama error: ${e.message}", e)
+            SafeErrors.log(TAG, "Ollama error", e)
+            AIResponse.Error("Ollama error: ${SafeErrors.redact(e.message).take(200)}", e)
         }
     }
 
@@ -126,7 +128,7 @@ class OllamaProvider(
         val root = try {
             json.parseToJsonElement(responseText).jsonObject
         } catch (e: Exception) {
-            return AIResponse.Error("Invalid JSON from Ollama: ${e.message}")
+            return AIResponse.Error("Invalid JSON from Ollama: ${SafeErrors.redact(e.message).take(120)}")
         }
 
         val message = root["message"]?.jsonObject

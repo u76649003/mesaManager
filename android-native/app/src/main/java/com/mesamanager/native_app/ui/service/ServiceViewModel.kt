@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ui.service
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mesamanager.native_app.data.model.Reservation
@@ -96,7 +98,7 @@ class ServiceViewModel : ViewModel() {
                 applyShiftFilter()
                 applyLateFilter()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             } finally {
                 isLoading.value = false
             }
@@ -131,7 +133,7 @@ class ServiceViewModel : ViewModel() {
                 applyShiftFilter()
                 applyLateFilter()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }
@@ -150,7 +152,7 @@ class ServiceViewModel : ViewModel() {
                 floorRepo.updateTableStatus(tableId, status)
                 tables.value = floorRepo.getAllTables()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }
@@ -161,7 +163,7 @@ class ServiceViewModel : ViewModel() {
                 reservationRepo.updateReservationStatus(reservationId, "seated")
                 removeFromUpcoming(reservationId)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }
@@ -172,7 +174,7 @@ class ServiceViewModel : ViewModel() {
                 reservationRepo.updateReservationStatus(reservationId, "no_show")
                 removeFromUpcoming(reservationId)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }
@@ -183,7 +185,7 @@ class ServiceViewModel : ViewModel() {
                 reservationRepo.cancelReservation(reservationId)
                 removeFromUpcoming(reservationId)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }

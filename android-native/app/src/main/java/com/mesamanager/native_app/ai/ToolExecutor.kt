@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ai
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import android.util.Log
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Table
@@ -63,8 +65,8 @@ class ToolExecutor(
                     reservationRepo.createReservation(action.payload)
                     ToolResult.Success("Reserva creada. ${action.description}")
                 } catch (e: Exception) {
-                    Log.e(TAG, "createReservation failed", e)
-                    ToolResult.Failure("No se pudo crear la reserva: ${e.message?.take(80)}")
+                    SafeErrors.log(TAG, "createReservation failed", e)
+                    ToolResult.Failure("No se pudo crear la reserva: ${SafeErrors.userMessage(e)}")
                 }
             }
             is PendingAction.CancelReservation -> {
@@ -72,8 +74,8 @@ class ToolExecutor(
                     reservationRepo.cancelReservation(action.reservationId)
                     ToolResult.Success("Reserva cancelada. ${action.description}")
                 } catch (e: Exception) {
-                    Log.e(TAG, "cancelReservation failed", e)
-                    ToolResult.Failure("No se pudo cancelar la reserva: ${e.message?.take(80)}")
+                    SafeErrors.log(TAG, "cancelReservation failed", e)
+                    ToolResult.Failure("No se pudo cancelar la reserva: ${SafeErrors.userMessage(e)}")
                 }
             }
             is PendingAction.ModifyReservation -> {
@@ -86,8 +88,8 @@ class ToolExecutor(
                     reservationRepo.updateReservationFields(action.reservationId, updates)
                     ToolResult.Success("Reserva modificada. ${action.description}")
                 } catch (e: Exception) {
-                    Log.e(TAG, "modifyReservation failed", e)
-                    ToolResult.Failure("No se pudo modificar la reserva: ${e.message?.take(80)}")
+                    SafeErrors.log(TAG, "modifyReservation failed", e)
+                    ToolResult.Failure("No se pudo modificar la reserva: ${SafeErrors.userMessage(e)}")
                 }
             }
             is PendingAction.SeatReservation -> {
@@ -96,8 +98,8 @@ class ToolExecutor(
                     reservationRepo.updateReservationStatus(action.reservationId, "seated")
                     ToolResult.Success("${action.guestName} sentado. ${action.description}")
                 } catch (e: Exception) {
-                    Log.e(TAG, "seatReservation failed", e)
-                    ToolResult.Failure("No se pudo sentar la reserva: ${e.message?.take(80)}")
+                    SafeErrors.log(TAG, "seatReservation failed", e)
+                    ToolResult.Failure("No se pudo sentar la reserva: ${SafeErrors.userMessage(e)}")
                 }
             }
         }
@@ -118,7 +120,7 @@ class ToolExecutor(
                 "${reservations.size} reservas para hoy."
             )
         } catch (e: Exception) {
-            ToolResult.Failure("Error consultando estado: ${e.message}")
+            ToolResult.Failure("Error consultando estado: ${SafeErrors.userMessage(e)}")
         }
     }
 
@@ -131,7 +133,7 @@ class ToolExecutor(
             }
             ToolResult.Success(lines.joinToString("\n"))
         } catch (e: Exception) {
-            ToolResult.Failure("Error consultando mesas: ${e.message}")
+            ToolResult.Failure("Error consultando mesas: ${SafeErrors.userMessage(e)}")
         }
     }
 
@@ -148,7 +150,7 @@ class ToolExecutor(
             }
             ToolResult.Success("Mesas libres: ${lines.joinToString(", ")}")
         } catch (e: Exception) {
-            ToolResult.Failure("Error consultando mesas libres: ${e.message}")
+            ToolResult.Failure("Error consultando mesas libres: ${SafeErrors.userMessage(e)}")
         }
     }
 
@@ -163,7 +165,7 @@ class ToolExecutor(
                 ?: return ToolResult.Success("No hay mesas libres para $partySize personas.")
             ToolResult.Success("Mejor mesa: ${best.label ?: "Mesa ${best.id.take(6)}"} (${best.capacity ?: "?"} personas) [id=${best.id}]")
         } catch (e: Exception) {
-            ToolResult.Failure("Error buscando mesa: ${e.message}")
+            ToolResult.Failure("Error buscando mesa: ${SafeErrors.userMessage(e)}")
         }
     }
 
@@ -182,7 +184,7 @@ class ToolExecutor(
             }
             ToolResult.Success("Reservas para $date:\n${lines.joinToString("\n")}")
         } catch (e: Exception) {
-            ToolResult.Failure("Error consultando reservas: ${e.message}")
+            ToolResult.Failure("Error consultando reservas: ${SafeErrors.userMessage(e)}")
         }
     }
 
@@ -213,7 +215,7 @@ class ToolExecutor(
                 }
             }
         } catch (e: Exception) {
-            ToolResult.Failure("Error buscando reserva: ${e.message}")
+            ToolResult.Failure("Error buscando reserva: ${SafeErrors.userMessage(e)}")
         }
     }
 

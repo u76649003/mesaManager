@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ai
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -104,8 +106,8 @@ class LocalLlamaProvider(
         val rawResult = try {
             LlamaJni.chat(modelHandle, promptJson, MAX_NEW_TOKENS)
         } catch (e: Exception) {
-            Log.e(TAG, "JNI chat error: ${e.message}", e)
-            return@withContext AIResponse.Error("Native inference error: ${e.message}", e)
+            SafeErrors.log(TAG, "JNI chat error", e)
+            return@withContext AIResponse.Error("Native inference error: ${SafeErrors.redact(e.message).take(200)}", e)
         }
 
         if (cancelRequested) return@withContext AIResponse.Error("Cancelled")

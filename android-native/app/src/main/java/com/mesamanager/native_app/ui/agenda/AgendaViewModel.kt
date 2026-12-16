@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ui.agenda
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mesamanager.native_app.data.model.Reservation
@@ -75,7 +77,7 @@ class AgendaViewModel : ViewModel() {
                 rooms.value = floorRepo.getRooms()
                 shifts.value = floorRepo.getShifts()
             } catch (e: Exception) {
-                if (errorMessage.value == null) errorMessage.value = e.message
+                if (errorMessage.value == null) errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }
@@ -102,7 +104,7 @@ class AgendaViewModel : ViewModel() {
             try {
                 reservations.value = reservationRepo.getReservationsByDate(selectedDate.value)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             } finally {
                 isLoading.value = false
             }
@@ -132,7 +134,7 @@ class AgendaViewModel : ViewModel() {
                     endDate = sunday.toString(),
                 )
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }
@@ -150,7 +152,7 @@ class AgendaViewModel : ViewModel() {
             try {
                 reservationRepo.cancelReservation(id)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
             loadReservations()
             loadWeek(forceRefresh = true)
@@ -162,7 +164,7 @@ class AgendaViewModel : ViewModel() {
             try {
                 reservationRepo.updateReservationStatus(id, status)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
             loadReservations()
             loadWeek(forceRefresh = true)
@@ -188,7 +190,7 @@ class AgendaViewModel : ViewModel() {
                     endDate = lastDay.toString(),
                 )
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
         }
     }
@@ -198,7 +200,7 @@ class AgendaViewModel : ViewModel() {
             try {
                 reservationRepo.requestPrepayment(id, amount)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
             loadReservations()
         }
@@ -209,7 +211,7 @@ class AgendaViewModel : ViewModel() {
             try {
                 reservationRepo.registerPayment(id, amount)
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             }
             loadReservations()
         }

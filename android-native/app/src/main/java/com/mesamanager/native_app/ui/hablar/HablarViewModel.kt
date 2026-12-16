@@ -26,6 +26,7 @@ import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationPayload
 import com.mesamanager.native_app.data.repository.ReservationRepository
+import com.mesamanager.native_app.util.SafeErrors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,27 +121,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private val today    get() = Clock.System.todayIn(TimeZone.currentSystemDefault())
     private val todayStr get() = today.toString()
 
-    // Spanish number words → digit (legacy NLP)
-    private val numberWords = mapOf(
-        "uno" to 1, "una" to 1, "dos" to 2, "tres" to 3, "cuatro" to 4,
-        "cinco" to 5, "seis" to 6, "siete" to 7, "ocho" to 8, "nueve" to 9,
-        "diez" to 10, "once" to 11, "doce" to 12, "trece" to 13,
-        "catorce" to 14, "quince" to 15, "veinte" to 20,
-    )
-
-    // Days of week in Spanish (legacy NLP)
-    private val dayNames = mapOf(
-        "lunes" to kotlinx.datetime.DayOfWeek.MONDAY,
-        "martes" to kotlinx.datetime.DayOfWeek.TUESDAY,
-        "miércoles" to kotlinx.datetime.DayOfWeek.WEDNESDAY,
-        "miercoles" to kotlinx.datetime.DayOfWeek.WEDNESDAY,
-        "jueves" to kotlinx.datetime.DayOfWeek.THURSDAY,
-        "viernes" to kotlinx.datetime.DayOfWeek.FRIDAY,
-        "sábado" to kotlinx.datetime.DayOfWeek.SATURDAY,
-        "sabado" to kotlinx.datetime.DayOfWeek.SATURDAY,
-        "domingo" to kotlinx.datetime.DayOfWeek.SUNDAY,
-    )
-
     init {
         tts = TextToSpeech(app.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -201,7 +181,13 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         val text = raw.trim().lowercase()
         if (text.isBlank()) { mode.value = VoiceMode.IDLE; return }
 
-        val command = stripWakeWord(text)
+        val wake = VoiceNlp.matchWakeWord(text, aiSettings.assistantName)
+        if (wake.otherName) {
+            // «Oye Pepe» when the assistant is «Mesa»: not for us — ignore silently
+            mode.value = VoiceMode.IDLE
+            return
+        }
+        val command = wake.command
         messages.value = messages.value + ChatMessage(raw.trim(), isUser = true)
         mode.value = VoiceMode.PROCESSING
 
@@ -225,8 +211,8 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             val response = try {
                 routeCommand(command)
             } catch (e: Exception) {
-                Log.e(TAG, "routeCommand failed", e)
-                "Ha habido un error. Inténtalo de nuevo."
+                SafeErrors.log(TAG, "routeCommand failed", e)
+                SafeErrors.userMessage(e)
             }
             messages.value = messages.value + ChatMessage(response, isUser = false)
             mode.value = VoiceMode.SPEAKING
@@ -276,7 +262,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             aiProviderStatus.value = AIProviderStatus.NLP_LOCAL
             processWithLocalNLP(command)
         } catch (e: Exception) {
-            Log.w(TAG, "AI pipeline error — falling back to local NLP: ${e.message}")
+            SafeErrors.log(TAG, "AI pipeline error — falling back to local NLP", e)
             aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
             processWithLocalNLP(command)
         }
@@ -373,7 +359,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             is AIResponse.Error -> {
-                Log.w(TAG, "AI error: ${response.message}")
+                Log.w(TAG, "AI error: ${SafeErrors.redact(response.message).take(200)}")
                 throw Exception(response.message, response.cause)
             }
         }
@@ -412,13 +398,9 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun isConfirmation(text: String) =
-        listOf("sí", "si", "confirma", "correcto", "adelante", "ok", "vale", "venga", "perfecto", "afirmativo", "claro")
-            .any { text.contains(it) }
+    private fun isConfirmation(text: String) = VoiceNlp.isConfirmation(text)
 
-    private fun isDenial(text: String) =
-        listOf("no", "cancela", "cancelo", "mejor no", "equivocado", "error")
-            .any { text.contains(it) }
+    private fun isDenial(text: String) = VoiceNlp.isDenial(text)
 
     // ── Context updates after tool execution ──────────────────────────────────
 
@@ -462,28 +444,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         // Si timeout, seguimos — el TTS puede estar reproduciendo pero no bloqueamos
     }
 
-    // ── Wake word stripping ───────────────────────────────────────────────────
-
-    /**
-     * Strips wake word prefixes: "ey [name]", "oye [name]", "hey [name]", or bare "[name]" at start.
-     * Returns blank string if only the wake word was spoken.
-     * The assistant name is read from AISettings (default "Mesa"), so it's user-configurable.
-     */
-    private fun stripWakeWord(text: String): String {
-        // "ey/oye/hey <word> [rest]" — strip the activation phrase (works for any name)
-        val wakeRe = Regex("^(ey|oye|hey)\\s+\\S+\\s*")
-        val afterWake = wakeRe.replace(text, "").trim()
-        if (afterWake != text) return afterWake
-
-        // Bare "[assistantName] [,] [rest]" at the very start
-        val name = aiSettings.assistantName.lowercase()
-        val nameRe = Regex("^${Regex.escape(name)}[,\\s]+", RegexOption.IGNORE_CASE)
-        val afterName = nameRe.replace(text, "").trim()
-        if (afterName != text) return afterName
-
-        return text  // no wake word found — pass through as-is (session already active)
-    }
-
     // ═══════════════════════════════════════════════════════════════════════════
     // LOCAL NLP — primary mode when no AI provider is configured.
     // Also used as fallback when the AI pipeline fails.
@@ -509,6 +469,13 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             (contains(cmd, "cancela") || contains(cmd, "cancele") || contains(cmd, "anula")) &&
             contains(cmd, "reserva") ->
                 handleNlpCancelByName(cmd)
+
+            // ── SEARCH by phone (before name: «busca la reserva del 600 555 666») ──
+            // (a creation phrase that includes a phone is still a creation, not a search)
+            (contains(cmd, "busca") && VoiceNlp.extractPhoneDigits(cmd) != null) ||
+            ((contains(cmd, "teléfono") || contains(cmd, "móvil") || VoiceNlp.extractPhoneDigits(cmd) != null) &&
+             !isCreationIntent(cmd)) ->
+                handleNlpSearchByPhone(cmd)
 
             // ── SEARCH by name ──────────────────────────────────────────────
             (contains(cmd, "busca") || contains(cmd, "busco") || contains(cmd, "buscar")) &&
@@ -575,11 +542,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) { "No pude consultar las reservas de mañana." }
             }
 
-            // ── SEARCH by phone ─────────────────────────────────────────────
-            (contains(cmd, "teléfono") || contains(cmd, "telefono") ||
-             (contains(cmd, "busca") && Regex("""\d{6,}""").containsMatchIn(cmd))) ->
-                handleNlpSearchByPhone(cmd)
-
             // ── AVAILABILITY: "hay mesa para N personas mañana a las 21" ────
             (contains(cmd, "hay") || contains(cmd, "disponible") ||
              contains(cmd, "disponibles") || contains(cmd, "queda")) &&
@@ -620,11 +582,9 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         return try {
             val full = reservationRepo.getReservationsByDate(date)
             if (full.isEmpty()) return "No hay reservas para $displayDate."
-            val askedTime = extractTime(cmd)
-            val list = if (askedTime != null) {
-                val hh = askedTime.take(2)
-                full.filter { it.time.take(2) == hh }
-            } else full
+            // C9: «a las 21:30» filters by exact minute; «a las 21» by hour
+            val askedTime = VoiceNlp.extractTime(cmd)
+            val list = if (askedTime != null) full.filter { VoiceNlp.timeMatches(it.time, askedTime) } else full
             if (askedTime != null && list.isEmpty()) return "No hay reservas a las $askedTime."
             val sorted = list.sortedBy { it.time }
             if (sorted.size <= 4) {
@@ -731,7 +691,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                     reservationRepo.cancelReservation(res.id)
                     "Reserva de ${res.guest_name} cancelada."
                 } catch (e: Exception) {
-                    "No pude cancelar: ${e.message?.take(60)}"
+                    "No pude cancelar. ${SafeErrors.userMessage(e)}"
                 }
             }
             isDenial(cmd) -> {
@@ -745,14 +705,19 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ── NLP: search by name ───────────────────────────────────────────────────
 
     private suspend fun handleNlpSearchByName(cmd: String): String {
-        val name = extractName(cmd) ?: return "No entendí el nombre. ¿A quién buscas?"
+        // C10: the date is extracted apart from the name («para Anaqa mañana» → Anaqa + mañana)
+        val name = extractName(cmd, allowDe = true) ?: return "No entendí el nombre. ¿A quién buscas?"
+        val date = extractDate(cmd)
+        val days = if (date != null) listOf(date) else (0..6).map { today.plus(it, DateTimeUnit.DAY).toString() }
+        val needle = VoiceNlp.fold(name)
         return try {
-            val results = (0..6).flatMap { i ->
-                reservationRepo.getReservationsByDate(today.plus(i, DateTimeUnit.DAY).toString())
-                    .filter { it.guest_name.lowercase().contains(name.lowercase()) }
-            }
+            val results = days.flatMap { d ->
+                reservationRepo.getReservationsByDate(d)
+                    .filter { VoiceNlp.fold(it.guest_name).contains(needle) }
+            }.sortedWith(compareBy({ it.date }, { it.time }))
+            val where = if (date != null) formatDraftDate(date) else "en los próximos 7 días"
             when {
-                results.isEmpty() -> "No encontré reserva de $name en los próximos 7 días."
+                results.isEmpty() -> "No encontré reserva de $name $where."
                 results.size == 1 -> {
                     val r = results[0]
                     "${r.guest_name}, ${formatDraftDate(r.date)} a las ${r.time.take(5)}, ${r.party_size} personas, ${statusLabel(r.status)}."
@@ -762,7 +727,10 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                     "${results.size} resultados para «$name»: $opts."
                 }
             }
-        } catch (_: Exception) { "No pude buscar la reserva." }
+        } catch (e: Exception) {
+            SafeErrors.log(TAG, "searchByName", e)
+            "No pude buscar la reserva. ${SafeErrors.userMessage(e)}"
+        }
     }
 
     private fun statusLabel(status: String) = when (status) {
@@ -806,7 +774,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                     ))
                     "Hecho. Reserva para ${pending.name}, ${pending.size} personas a las ${pending.time} guardada"
                 } catch (e: Exception) {
-                    "No pude guardar la reserva: ${e.message?.take(60)}"
+                    "No pude guardar la reserva. ${SafeErrors.userMessage(e)}"
                 }
             }
             isNo -> { pendingReservation = null; "De acuerdo, reserva cancelada" }
@@ -816,105 +784,17 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Legacy extraction helpers ─────────────────────────────────────────────
 
-    private fun extractName(text: String): String? {
-        val nameRe = Regex("""para\s+([A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ][A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ\-']{1,}(?:\s+[A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ][A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ\-']{1,}){0,2})""")
-        val skipWords = setOf("hoy", "mañana", "pasado", "próximo", "proximo", "esta", "el", "la", "las", "los") +
-                        numberWords.keys + (1..30).map { it.toString() }.toSet()
-        for (m in nameRe.findAll(text)) {
-            val candidate = m.groupValues[1].trim()
-            val firstWord = candidate.split(" ").first().lowercase()
-            if (firstWord !in skipWords && !firstWord.all { it.isDigit() }) {
-                return candidate.split(" ").take(2).joinToString(" ").replaceFirstChar { it.uppercase() }
-            }
-        }
-        return null
-    }
+    private fun extractName(text: String, allowDe: Boolean = false): String? = VoiceNlp.extractName(text, allowDe)
 
-    private fun extractNumber(text: String): Int? {
-        val digitRe = Regex("""(\d+)\s*person""")
-        digitRe.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
-        val words = text.split(Regex("\\s+"))
-        for (i in words.indices) {
-            if (words[i].startsWith("person") && i > 0) {
-                val n = words[i - 1].toIntOrNull() ?: numberWords[words[i - 1].lowercase()]
-                if (n != null) return n
-            }
-        }
-        for ((word, num) in numberWords) if (text.contains(word)) return num
-        return null
-    }
+    private fun extractNumber(text: String): Int? = VoiceNlp.extractGuests(text)
 
-    private fun extractTime(text: String): String? {
-        val timeRe1 = Regex("""a\s+las?\s+(\d{1,2})(?:[:\s](\d{2}))?""")
-        timeRe1.find(text)?.let { m ->
-            val h = m.groupValues[1].toInt()
-            val min = m.groupValues[2].takeIf { it.isNotEmpty() } ?: "00"
-            return "${h.toString().padStart(2, '0')}:$min"
-        }
-        val nightRe = Regex("""(\d{1,2})\s+de\s+la\s+(noche|tarde|madrugada|mañana)""")
-        nightRe.find(text)?.let { m ->
-            var h = m.groupValues[1].toInt()
-            val period = m.groupValues[2]
-            if (period in listOf("noche", "tarde") && h < 12) h += 12
-            return "${h.toString().padStart(2, '0')}:00"
-        }
-        for ((word, num) in numberWords) {
-            if (text.contains(word)) {
-                val after = text.substringAfter(word)
-                if (after.contains("noche") || after.contains("tarde")) {
-                    val h = if (num < 12) num + 12 else num
-                    return "${h.toString().padStart(2, '0')}:00"
-                }
-                if (text.contains("las $word") || text.contains("la $word")) {
-                    return "${num.toString().padStart(2, '0')}:00"
-                }
-            }
-        }
-        val bareRe = Regex("""(?<!\d)(\d{1,2}):(\d{2})(?!\d)""")
-        bareRe.find(text)?.let { m ->
-            val h = m.groupValues[1].toInt()
-            return "${h.toString().padStart(2, '0')}:${m.groupValues[2]}"
-        }
-        return null
-    }
+    private fun extractTime(text: String): String? = VoiceNlp.extractTime(text)?.hhmm
 
-    private fun extractDate(text: String): String? {
-        val base = today
-        if (contains(text, "hoy")) return todayStr
-        if (contains(text, "mañana") && !contains(text, "pasado")) return base.plus(1, DateTimeUnit.DAY).toString()
-        if (contains(text, "pasado mañana")) return base.plus(2, DateTimeUnit.DAY).toString()
-        for ((dayName, dow) in dayNames) {
-            if (text.contains(dayName)) {
-                val current = base.dayOfWeek
-                var diff = dow.ordinal - current.ordinal
-                if (diff <= 0) diff += 7
-                return base.plus(diff, DateTimeUnit.DAY).toString()
-            }
-        }
-        val monthNames = mapOf(
-            "enero" to 1, "febrero" to 2, "marzo" to 3, "abril" to 4,
-            "mayo" to 5, "junio" to 6, "julio" to 7, "agosto" to 8,
-            "septiembre" to 9, "octubre" to 10, "noviembre" to 11, "diciembre" to 12,
-        )
-        val dateTextRe = Regex("""(\d{1,2})\s+de\s+(${monthNames.keys.joinToString("|")})""")
-        dateTextRe.find(text)?.let { m ->
-            val day = m.groupValues[1].toInt()
-            val month = monthNames[m.groupValues[2]] ?: return@let
-            val year = if (month < base.monthNumber || (month == base.monthNumber && day < base.dayOfMonth)) base.year + 1 else base.year
-            return try { kotlinx.datetime.LocalDate(year, month, day).toString() } catch (_: Exception) { null }
-        }
-        val dateSlashRe = Regex("""(\d{1,2})/(\d{1,2})""")
-        dateSlashRe.find(text)?.let { m ->
-            val day = m.groupValues[1].toInt()
-            val month = m.groupValues[2].toInt()
-            val year = if (month < base.monthNumber) base.year + 1 else base.year
-            return try { kotlinx.datetime.LocalDate(year, month, day).toString() } catch (_: Exception) { null }
-        }
-        return null
-    }
+    private fun extractDate(text: String): String? = VoiceNlp.extractDate(text, today)?.toString()
 
-    private fun isAbout(text: String, vararg keywords: String) = keywords.any { text.contains(it) }
-    private fun contains(text: String, kw: String) = text.contains(kw)
+    private fun isAbout(text: String, vararg keywords: String) = keywords.any { contains(text, it) }
+    /** Accent-insensitive substring match («olvídalo» == «olvidalo»). */
+    private fun contains(text: String, kw: String) = VoiceNlp.fold(text).contains(VoiceNlp.fold(kw))
 
     private fun formatDateSpanish(date: String): String {
         return try {
@@ -927,32 +807,20 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── AND-005: reservation draft helpers ───────────────────────────────────
 
-    private fun extractReservationFields(text: String): ReservationDraft = ReservationDraft(
-        name         = extractNameForDraft(text),
-        date         = extractDate(text),
-        time         = extractTime(text),
-        guests       = extractNumber(text),
-        tableNumbers = extractTableNumbers(text),
-    )
+    private fun extractReservationFields(text: String): ReservationDraft =
+        VoiceNlp.extractReservationFields(text, today)
 
-    /** Like extractName but also recognises "a nombre de [name]". */
-    private fun extractNameForDraft(text: String): String? {
-        val nombreRe = Regex("""a\s+nombre\s+de\s+([A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ][A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ\s]{1,30})""")
-        nombreRe.find(text)?.let {
-            return it.groupValues[1].trim().split(" ").take(2)
-                .joinToString(" ").replaceFirstChar { c -> c.uppercase() }
+    /** Resolves spoken table numbers to table ids. Returns (ids, numbers not found). */
+    private fun resolveTableIds(numbers: List<Int>): Pair<List<String>, List<Int>> {
+        val ids = mutableListOf<String>()
+        val missing = mutableListOf<Int>()
+        for (n in numbers) {
+            val t = tables.firstOrNull { it.label.trim() == n.toString() }
+                ?: tables.firstOrNull { VoiceNlp.labelMatches(it.label, n) }
+            if (t != null) ids += t.id else missing += n
         }
-        return extractName(text)
+        return ids to missing
     }
-
-    private fun extractTableNumbers(text: String): List<Int> =
-        Regex("""mesa\s+(\d+)""").findAll(text).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
-
-    private fun resolveTableId(tableNumber: Int?): String? =
-        tables.find { it.label == tableNumber?.toString() }?.id
-
-    private fun resolveTableIds(numbers: List<Int>): List<String> =
-        numbers.mapNotNull { n -> tables.find { it.label == n.toString() }?.id }
 
     private fun formatDraftDate(date: String): String = when (date) {
         todayStr -> "hoy"
@@ -963,46 +831,45 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ── AND-005: multi-turn reservation state machine ─────────────────────────
 
     private suspend fun handleReservationCollection(cmd: String, draft: ReservationDraft): String {
-        // Explicit cancellation
-        if (isDenial(cmd) && (contains(cmd, "cancela") || contains(cmd, "olvida") || contains(cmd, "para"))) {
+        val step = VoiceNlp.draftStep(draft, cmd, today)
+        if (step is DraftStep.Cancel) {
+            // C8: discard the draft; a later «sí» finds no draft and creates nothing
             reservationDraft = null
-            return "Reserva cancelada."
+            return "De acuerdo, no guardo la reserva."
         }
+        if (step is DraftStep.Continue) return askNextField(step.draft)
 
-        // Confirmation when all required fields are ready
-        if (isConfirmation(cmd) &&
-            draft.name != null && draft.date != null && draft.time != null && draft.guests != null) {
-            reservationDraft = null
-            return try {
-                val tableIds = resolveTableIds(draft.tableNumbers).takeIf { it.isNotEmpty() }
-                reservationRepo.createReservation(ReservationPayload(
-                    guest_name  = draft.name,
-                    party_size  = draft.guests,
-                    date        = draft.date,
-                    time        = draft.time,
-                    table_id    = if (tableIds?.size == 1) tableIds[0] else null,
-                    table_ids   = if ((tableIds?.size ?: 0) > 1) tableIds else null,
-                    notes       = draft.notes,
-                ))
-                val tablePart = if (draft.tableNumbers.isNotEmpty())
-                    ", mesa ${draft.tableNumbers.joinToString(" y ")}" else ""
-                "Hecho. Reserva para ${draft.name}, ${draft.guests} ${if (draft.guests == 1) "persona" else "personas"}, ${formatDraftDate(draft.date)} a las ${draft.time}$tablePart."
-            } catch (e: Exception) {
-                "No pude guardar la reserva: ${e.message?.take(60)}"
-            }
+        // DraftStep.Save — all required fields ready and confirmed
+        if (draft.tableNumbers.isNotEmpty() && tables.isEmpty()) {
+            try { tables = floorRepo.getAllTables() } catch (e: Exception) { SafeErrors.log(TAG, "getAllTables", e) }
         }
-
-        // Extract new fields from this utterance and merge into draft
-        val extracted = extractReservationFields(cmd)
-        val updated = draft.copy(
-            name         = extracted.name         ?: draft.name,
-            date         = extracted.date         ?: draft.date,
-            time         = extracted.time         ?: draft.time,
-            guests       = extracted.guests       ?: draft.guests,
-            tableNumbers = if (extracted.tableNumbers.isNotEmpty()) extracted.tableNumbers else draft.tableNumbers,
-        )
-
-        return askNextField(updated)
+        val (tableIds, missing) = resolveTableIds(draft.tableNumbers)
+        if (missing.isNotEmpty()) {
+            val kept = draft.copy(tableNumbers = draft.tableNumbers - missing.toSet())
+            reservationDraft = kept
+            val which = missing.joinToString(" y ")
+            return "No encuentro la mesa $which. " + askNextField(kept)
+        }
+        reservationDraft = null
+        return try {
+            reservationRepo.createReservation(ReservationPayload(
+                guest_name  = draft.name!!,
+                party_size  = draft.guests!!,
+                date        = draft.date!!,
+                time        = draft.time!!,
+                // table_id kept for single table (compatible with the RPC before 20261216);
+                // table_ids always sent so the RPC links every table (group for 2+).
+                table_id    = tableIds.singleOrNull(),
+                table_ids   = tableIds.takeIf { it.isNotEmpty() },
+                notes       = draft.notes,
+            ))
+            val tablePart = if (draft.tableNumbers.isNotEmpty())
+                ", ${if (draft.tableNumbers.size == 1) "mesa" else "mesas"} ${draft.tableNumbers.joinToString(" y ")}" else ""
+            "Hecho. Reserva para ${draft.name}, ${draft.guests} ${if (draft.guests == 1) "persona" else "personas"}, ${formatDraftDate(draft.date)} a las ${draft.time}$tablePart."
+        } catch (e: Exception) {
+            SafeErrors.log(TAG, "createReservation (draft) failed", e)
+            "No pude guardar la reserva. ${SafeErrors.userMessage(e)}"
+        }
     }
 
     private fun askNextField(draft: ReservationDraft): String {
@@ -1014,7 +881,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             draft.guests == null -> "¿Cuántas personas?"
             else -> {
                 val tablePart = if (draft.tableNumbers.isNotEmpty())
-                    ", mesa ${draft.tableNumbers.joinToString(" y ")}" else ""
+                    ", ${if (draft.tableNumbers.size == 1) "mesa" else "mesas"} ${draft.tableNumbers.joinToString(" y ")}" else ""
                 "Reserva para ${draft.name}, ${draft.guests} ${if (draft.guests == 1) "persona" else "personas"}, ${formatDraftDate(draft.date!!)} a las ${draft.time}$tablePart. ¿Lo confirmo?"
             }
         }
@@ -1023,22 +890,20 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ── AND-005: search by phone ──────────────────────────────────────────────
 
     private suspend fun handleNlpSearchByPhone(cmd: String): String {
-        val phone = Regex("""\d{6,}""").find(cmd)?.value
+        // C11: «600 555 666», «600-555-666», «+34 600 555 666» → digits only
+        val phone = VoiceNlp.extractPhoneDigits(cmd)
             ?: return "No entendí el número de teléfono."
         return try {
             val results = (0..6).flatMap { i ->
                 reservationRepo.getReservationsByDate(today.plus(i, DateTimeUnit.DAY).toString())
-                    .filter { it.guest_phone?.contains(phone) == true }
-            }
-            when {
-                results.isEmpty() -> "No encontré reserva con el teléfono $phone."
-                results.size == 1 -> {
-                    val r = results[0]
-                    "${r.guest_name}, ${formatDraftDate(r.date)} a las ${r.time.take(5)}, ${r.party_size} ${if (r.party_size == 1) "persona" else "personas"}."
-                }
-                else -> "${results.size} reservas con ese teléfono. Primera: ${results[0].guest_name} ${formatDraftDate(results[0].date)} a las ${results[0].time.take(5)}."
-            }
-        } catch (_: Exception) { "No pude buscar por teléfono." }
+                    .filter { VoiceNlp.phoneMatches(it.guest_phone, phone) }
+            }.sortedWith(compareBy({ it.date }, { it.time }))
+            // Shared phone: every reservation is listed, not only the first one
+            VoiceNlp.describePhoneResults(results) { formatDraftDate(it) }
+        } catch (e: Exception) {
+            SafeErrors.log(TAG, "searchByPhone", e)
+            "No pude buscar por teléfono. ${SafeErrors.userMessage(e)}"
+        }
     }
 
     // ── AND-005: availability check ───────────────────────────────────────────
@@ -1054,10 +919,15 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
         return try {
             val reservations = reservationRepo.getReservationsByDate(date)
+            // C9: overlap by minutes (21:30 + 90 min), not by hour
             val occupiedIds = if (time != null) {
-                val hh = time.take(2)
+                val start = VoiceNlp.storedMinutes(time)
                 reservations
-                    .filter { it.time.take(2) == hh && it.status !in listOf("cancelled", "no_show") }
+                    .filter { r ->
+                        val rs = VoiceNlp.storedMinutes(r.time)
+                        r.status !in listOf("cancelled", "no_show", "completed") &&
+                            start < rs + r.duration_minutes && rs < start + 90
+                    }
                     .mapNotNull { it.table_id }
                     .toSet()
             } else emptySet()

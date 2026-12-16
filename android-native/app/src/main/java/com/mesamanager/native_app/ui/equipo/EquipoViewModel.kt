@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ui.equipo
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mesamanager.native_app.data.model.Waiter
@@ -27,7 +29,7 @@ class EquipoViewModel : ViewModel() {
             try {
                 waiters.value = repo.getWaiters()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
             } finally {
                 isLoading.value = false
             }
@@ -76,7 +78,7 @@ class EquipoViewModel : ViewModel() {
                 dismissForm()
                 load()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
                 isLoading.value = false
             }
         }
@@ -91,7 +93,7 @@ class EquipoViewModel : ViewModel() {
                 dismissForm()
                 load()
             } catch (e: Exception) {
-                errorMessage.value = e.message
+                errorMessage.value = SafeErrors.userMessage(e)
                 isLoading.value = false
             }
         }

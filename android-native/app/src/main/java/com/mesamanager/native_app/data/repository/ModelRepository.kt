@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.data.repository
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import android.content.Context
 import android.util.Log
 import io.ktor.client.HttpClient
@@ -128,9 +130,9 @@ class ModelRepository(private val context: Context) {
                 emit(DownloadProgress.Failed("No se pudo mover el archivo descargado"))
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Download failed: ${e.message}", e)
+            SafeErrors.log(TAG, "Download failed", e)
             partFile.delete()   // remove incomplete .part so a retry starts clean
-            emit(DownloadProgress.Failed("Error de descarga: ${e.message}"))
+            emit(DownloadProgress.Failed("Error de descarga. ${SafeErrors.userMessage(e, "Inténtalo de nuevo.")}"))
         }
     }
 

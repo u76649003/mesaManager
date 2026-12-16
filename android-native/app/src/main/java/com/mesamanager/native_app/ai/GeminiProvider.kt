@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ai
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
@@ -77,8 +79,8 @@ class GeminiProvider(
             Log.d(TAG, "← Gemini response: ${responseText.take(300)}")
             parseOpenAIResponse(responseText)
         } catch (e: Exception) {
-            Log.e(TAG, "Gemini error: ${e.message}", e)
-            AIResponse.Error("Gemini error: ${e.message}", e)
+            SafeErrors.log(TAG, "Gemini error", e)
+            AIResponse.Error("Gemini error: ${SafeErrors.redact(e.message).take(200)}", e)
         }
     }
 
@@ -121,7 +123,7 @@ class GeminiProvider(
         val root = try {
             json.parseToJsonElement(responseText).jsonObject
         } catch (e: Exception) {
-            return AIResponse.Error("Invalid JSON from Gemini: ${e.message}")
+            return AIResponse.Error("Invalid JSON from Gemini: ${SafeErrors.redact(e.message).take(120)}")
         }
 
         // Check for API-level error

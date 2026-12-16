@@ -1,5 +1,7 @@
 package com.mesamanager.native_app.ui.reservation
 
+import com.mesamanager.native_app.util.SafeErrors
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mesamanager.native_app.data.model.Room
@@ -95,7 +97,7 @@ class ReservationViewModel : ViewModel() {
                 val msg = when {
                     e.message?.contains("table_conflict") == true ->
                         "Mesa ya reservada en ese intervalo. Elige otra mesa."
-                    else -> e.message ?: "Error al guardar"
+                    else -> SafeErrors.userMessage(e, "Error al guardar")
                 }
                 uiState.value = ReservationUiState.Error(msg)
             }
