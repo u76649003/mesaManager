@@ -81,6 +81,17 @@ class AISettings(context: Context) {
         get() = prefs.getString("preferred_provider", "auto") ?: "auto"
         set(v) = prefs.edit().putString("preferred_provider", v).apply()
 
+    // ── Assistant name ────────────────────────────────────────────────────────
+
+    /**
+     * Wake-word name: "ey [assistantName]". Default "Mesa".
+     * Each user (device install) can change this in app settings.
+     */
+    var assistantName: String
+        get() = prefs.getString("assistant_name", DEFAULT_ASSISTANT_NAME)
+            ?.trim()?.ifBlank { DEFAULT_ASSISTANT_NAME } ?: DEFAULT_ASSISTANT_NAME
+        set(v) = prefs.edit().putString("assistant_name", v.trim().ifBlank { DEFAULT_ASSISTANT_NAME }).apply()
+
     companion object {
         const val DEFAULT_OLLAMA_URL = "http://10.0.2.2:11434"
         const val DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b"
@@ -96,5 +107,7 @@ class AISettings(context: Context) {
 
         // Approximate model size in bytes (~1.1 GB)
         const val DEFAULT_MODEL_SIZE_BYTES: Long = 1_100_000_000L
+
+        const val DEFAULT_ASSISTANT_NAME = "Mesa"
     }
 }

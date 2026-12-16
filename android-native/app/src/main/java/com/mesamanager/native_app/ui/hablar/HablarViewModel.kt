@@ -46,6 +46,19 @@ enum class VoiceMode { IDLE, LISTENING, PROCESSING, SPEAKING }
 
 data class ChatMessage(val text: String, val isUser: Boolean)
 
+// ── AND-005: multi-turn reservation collection ────────────────────────────────
+
+data class ReservationDraft(
+    val name: String? = null,
+    val date: String? = null,       // ISO "2026-12-20" or "hoy"/"mañana" (resolved to ISO)
+    val time: String? = null,       // "22:00"
+    val guests: Int? = null,
+    val tableNumbers: List<Int> = emptyList(),
+    val notes: String? = null,
+)
+
+enum class CollectionField { NAME, DATE, TIME, GUESTS, TABLES, CONFIRM }
+
 /** Legacy: kept for compatibility with VoiceFab  */
 data class PendingReservation(
     val name: String,
@@ -79,6 +92,8 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     // Pending NLP operations waiting confirmation
     private var pendingCancellation: com.mesamanager.native_app.data.model.Reservation? = null
+    private var reservationDraft: ReservationDraft? = null
+    private var sessionGreeted = false
     private val conversation    = ConversationManager()
     private val toolExecutor    = ToolExecutor(floorRepo, reservationRepo)
 
@@ -189,7 +204,10 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         if (command.isBlank()) {
             viewModelScope.launch {
                 if (!conversation.context.sessionActive) conversation.startSession()
-                val greeting = "Dime."
+                val greeting = if (!sessionGreeted) {
+                    sessionGreeted = true
+                    "Buenas, ¿qué necesitas?"
+                } else "Dime."
                 messages.value = messages.value + ChatMessage(greeting, isUser = false)
                 mode.value = VoiceMode.SPEAKING
                 try { speakAndWait(greeting) } catch (_: Exception) {}
@@ -227,6 +245,8 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         // End-of-session detection
         if (conversation.isSessionEndCommand(command)) {
             conversation.endSession()
+            sessionGreeted = false
+            reservationDraft = null
             return "Perfecto."
         }
 
@@ -440,19 +460,21 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ── Wake word stripping ───────────────────────────────────────────────────
 
     /**
-     * Strips wake word prefixes: "ey mesa", "oye mesa", "hey mesa", or bare "mesa" at start.
+     * Strips wake word prefixes: "ey [name]", "oye [name]", "hey [name]", or bare "[name]" at start.
      * Returns blank string if only the wake word was spoken.
+     * The assistant name is read from AISettings (default "Mesa"), so it's user-configurable.
      */
     private fun stripWakeWord(text: String): String {
-        // "ey/oye/hey <word> [rest]" — strip the activation phrase
+        // "ey/oye/hey <word> [rest]" — strip the activation phrase (works for any name)
         val wakeRe = Regex("^(ey|oye|hey)\\s+\\S+\\s*")
         val afterWake = wakeRe.replace(text, "").trim()
-        if (afterWake != text) return afterWake   // wake word was present and stripped
+        if (afterWake != text) return afterWake
 
-        // Also handle bare "mesa [,] [rest]" at the very start
-        val mesaRe = Regex("^mesa[,\\s]+")
-        val afterMesa = mesaRe.replace(text, "").trim()
-        if (afterMesa != text) return afterMesa
+        // Bare "[assistantName] [,] [rest]" at the very start
+        val name = aiSettings.assistantName.lowercase()
+        val nameRe = Regex("^${Regex.escape(name)}[,\\s]+", RegexOption.IGNORE_CASE)
+        val afterName = nameRe.replace(text, "").trim()
+        if (afterName != text) return afterName
 
         return text  // no wake word found — pass through as-is (session already active)
     }
@@ -464,11 +486,15 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ═══════════════════════════════════════════════════════════════════════════
 
     private suspend fun processWithLocalNLP(cmd: String): String {
-        // 1. Pending NLP cancellation confirmation
+        // 1. Active multi-turn reservation collection
+        reservationDraft?.let { draft ->
+            return handleReservationCollection(cmd, draft)
+        }
+        // 2. Pending NLP cancellation confirmation
         pendingCancellation?.let { res ->
             return handleNlpCancellationConfirmation(cmd, res)
         }
-        // 2. Pending legacy reservation confirmation
+        // 3. Pending legacy reservation confirmation
         pendingReservation?.let { pending ->
             return handleLegacyConfirmation(cmd, pending)
         }
@@ -507,11 +533,12 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             (contains(cmd, "confirmar") || contains(cmd, "confirmación") || contains(cmd, "confirmacion")) ->
                 handleNlpPendingConfirmations()
 
-            // ── RESERVATION LIST with names ─────────────────────────────────
+            // ── RESERVATION LIST with names (also by time: "reservas a las 22") ──
             (contains(cmd, "qué reservas") || contains(cmd, "que reservas") ||
              contains(cmd, "lista de reservas") ||
              (contains(cmd, "reservas") &&
-              (contains(cmd, "tengo") || contains(cmd, "cuáles") || contains(cmd, "cuales")))) &&
+              (contains(cmd, "tengo") || contains(cmd, "cuáles") || contains(cmd, "cuales"))) ||
+             (contains(cmd, "reservas") && extractTime(cmd) != null)) &&
             !isCreationIntent(cmd) ->
                 handleNlpReservationList(cmd)
 
@@ -543,8 +570,24 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) { "No pude consultar las reservas de mañana." }
             }
 
-            // ── RESERVATION CREATION ────────────────────────────────────────
-            isCreationIntent(cmd) -> handleLegacyReservationCreation(cmd)
+            // ── SEARCH by phone ─────────────────────────────────────────────
+            (contains(cmd, "teléfono") || contains(cmd, "telefono") ||
+             (contains(cmd, "busca") && Regex("""\d{6,}""").containsMatchIn(cmd))) ->
+                handleNlpSearchByPhone(cmd)
+
+            // ── AVAILABILITY: "hay mesa para N personas mañana a las 21" ────
+            (contains(cmd, "hay") || contains(cmd, "disponible") ||
+             contains(cmd, "disponibles") || contains(cmd, "queda")) &&
+            (contains(cmd, "mesa") || contains(cmd, "sitio")) &&
+            extractNumber(cmd) != null ->
+                handleNlpAvailability(cmd)
+
+            // ── RESERVATION CREATION (multi-turn) ───────────────────────────
+            isCreationIntent(cmd) -> {
+                val initial = extractReservationFields(cmd)
+                reservationDraft = initial
+                askNextField(initial)
+            }
 
             // ── STATUS SUMMARY ──────────────────────────────────────────────
             isAbout(cmd, "estado", "resumen", "cómo está", "cómo va", "qué tal", "situación") -> {
@@ -699,17 +742,19 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun handleNlpSearchByName(cmd: String): String {
         val name = extractName(cmd) ?: return "No entendí el nombre. ¿A quién buscas?"
         return try {
-            val list = reservationRepo.getReservationsByDate(todayStr)
-            val matches = list.filter { it.guest_name.lowercase().contains(name.lowercase()) }
+            val results = (0..6).flatMap { i ->
+                reservationRepo.getReservationsByDate(today.plus(i, DateTimeUnit.DAY).toString())
+                    .filter { it.guest_name.lowercase().contains(name.lowercase()) }
+            }
             when {
-                matches.isEmpty() -> "No encontré reserva de $name para hoy."
-                matches.size == 1 -> {
-                    val r = matches[0]
-                    "${r.guest_name}, ${r.party_size} personas, a las ${r.time.take(5)}, ${statusLabel(r.status)}."
+                results.isEmpty() -> "No encontré reserva de $name en los próximos 7 días."
+                results.size == 1 -> {
+                    val r = results[0]
+                    "${r.guest_name}, ${formatDraftDate(r.date)} a las ${r.time.take(5)}, ${r.party_size} personas, ${statusLabel(r.status)}."
                 }
                 else -> {
-                    val opts = matches.take(3).joinToString(", ") { "${it.guest_name} a las ${it.time.take(5)}" }
-                    "${matches.size} resultados para «$name»: $opts."
+                    val opts = results.take(3).joinToString(", ") { "${it.guest_name} ${formatDraftDate(it.date)} a las ${it.time.take(5)}" }
+                    "${results.size} resultados para «$name»: $opts."
                 }
             }
         } catch (_: Exception) { "No pude buscar la reserva." }
@@ -726,8 +771,10 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun isCreationIntent(cmd: String) =
-        (contains(cmd, "reserva") || contains(cmd, "crea") || contains(cmd, "apunta") || contains(cmd, "anota")) &&
-        (contains(cmd, "persona") || contains(cmd, "para ") || extractNumber(cmd) != null)
+        contains(cmd, "nueva reserva") || contains(cmd, "quiero reservar") ||
+        contains(cmd, "hacer una reserva") || contains(cmd, "quiero hacer una") ||
+        ((contains(cmd, "reserva") || contains(cmd, "crea") || contains(cmd, "apunta") || contains(cmd, "anota")) &&
+         (contains(cmd, "persona") || contains(cmd, "para ") || extractNumber(cmd) != null))
 
     private fun handleLegacyReservationCreation(cmd: String): String {
         val name = extractName(cmd) ?: return "No entendí el nombre. Di: reserva para Juan, 4 personas a las 21"
@@ -871,6 +918,157 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
             "el ${d.dayOfMonth} de ${months[d.monthNumber]}"
         } catch (_: Exception) { date }
+    }
+
+    // ── AND-005: reservation draft helpers ───────────────────────────────────
+
+    private fun extractReservationFields(text: String): ReservationDraft = ReservationDraft(
+        name         = extractNameForDraft(text),
+        date         = extractDate(text),
+        time         = extractTime(text),
+        guests       = extractNumber(text),
+        tableNumbers = extractTableNumbers(text),
+    )
+
+    /** Like extractName but also recognises "a nombre de [name]". */
+    private fun extractNameForDraft(text: String): String? {
+        val nombreRe = Regex("""a\s+nombre\s+de\s+([A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ][A-Za-záéíóúàèìòùäëïöüÁÉÍÓÚÑñ\s]{1,30})""")
+        nombreRe.find(text)?.let {
+            return it.groupValues[1].trim().split(" ").take(2)
+                .joinToString(" ").replaceFirstChar { c -> c.uppercase() }
+        }
+        return extractName(text)
+    }
+
+    private fun extractTableNumbers(text: String): List<Int> =
+        Regex("""mesa\s+(\d+)""").findAll(text).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+
+    private fun resolveTableId(tableNumber: Int?): String? =
+        tables.find { it.label == tableNumber?.toString() }?.id
+
+    private fun resolveTableIds(numbers: List<Int>): List<String> =
+        numbers.mapNotNull { n -> tables.find { it.label == n.toString() }?.id }
+
+    private fun formatDraftDate(date: String): String = when (date) {
+        todayStr -> "hoy"
+        today.plus(1, DateTimeUnit.DAY).toString() -> "mañana"
+        else -> formatDateSpanish(date)
+    }
+
+    // ── AND-005: multi-turn reservation state machine ─────────────────────────
+
+    private suspend fun handleReservationCollection(cmd: String, draft: ReservationDraft): String {
+        // Explicit cancellation
+        if (isDenial(cmd) && (contains(cmd, "cancela") || contains(cmd, "olvida") || contains(cmd, "para"))) {
+            reservationDraft = null
+            return "Reserva cancelada."
+        }
+
+        // Confirmation when all required fields are ready
+        if (isConfirmation(cmd) &&
+            draft.name != null && draft.date != null && draft.time != null && draft.guests != null) {
+            reservationDraft = null
+            return try {
+                val tableIds = resolveTableIds(draft.tableNumbers).takeIf { it.isNotEmpty() }
+                reservationRepo.createReservation(ReservationPayload(
+                    guest_name  = draft.name,
+                    party_size  = draft.guests,
+                    date        = draft.date,
+                    time        = draft.time,
+                    table_id    = if (tableIds?.size == 1) tableIds[0] else null,
+                    table_ids   = if ((tableIds?.size ?: 0) > 1) tableIds else null,
+                    notes       = draft.notes,
+                ))
+                val tablePart = if (draft.tableNumbers.isNotEmpty())
+                    ", mesa ${draft.tableNumbers.joinToString(" y ")}" else ""
+                "Hecho. Reserva para ${draft.name}, ${draft.guests} ${if (draft.guests == 1) "persona" else "personas"}, ${formatDraftDate(draft.date)} a las ${draft.time}$tablePart."
+            } catch (e: Exception) {
+                "No pude guardar la reserva: ${e.message?.take(60)}"
+            }
+        }
+
+        // Extract new fields from this utterance and merge into draft
+        val extracted = extractReservationFields(cmd)
+        val updated = draft.copy(
+            name         = extracted.name         ?: draft.name,
+            date         = extracted.date         ?: draft.date,
+            time         = extracted.time         ?: draft.time,
+            guests       = extracted.guests       ?: draft.guests,
+            tableNumbers = if (extracted.tableNumbers.isNotEmpty()) extracted.tableNumbers else draft.tableNumbers,
+        )
+
+        return askNextField(updated)
+    }
+
+    private fun askNextField(draft: ReservationDraft): String {
+        reservationDraft = draft
+        return when {
+            draft.name   == null -> "¿A nombre de quién?"
+            draft.date   == null -> "¿Para qué día?"
+            draft.time   == null -> "¿A qué hora?"
+            draft.guests == null -> "¿Cuántas personas?"
+            else -> {
+                val tablePart = if (draft.tableNumbers.isNotEmpty())
+                    ", mesa ${draft.tableNumbers.joinToString(" y ")}" else ""
+                "Reserva para ${draft.name}, ${draft.guests} ${if (draft.guests == 1) "persona" else "personas"}, ${formatDraftDate(draft.date!!)} a las ${draft.time}$tablePart. ¿Lo confirmo?"
+            }
+        }
+    }
+
+    // ── AND-005: search by phone ──────────────────────────────────────────────
+
+    private suspend fun handleNlpSearchByPhone(cmd: String): String {
+        val phone = Regex("""\d{6,}""").find(cmd)?.value
+            ?: return "No entendí el número de teléfono."
+        return try {
+            val results = (0..6).flatMap { i ->
+                reservationRepo.getReservationsByDate(today.plus(i, DateTimeUnit.DAY).toString())
+                    .filter { it.guest_phone?.contains(phone) == true }
+            }
+            when {
+                results.isEmpty() -> "No encontré reserva con el teléfono $phone."
+                results.size == 1 -> {
+                    val r = results[0]
+                    "${r.guest_name}, ${formatDraftDate(r.date)} a las ${r.time.take(5)}, ${r.party_size} ${if (r.party_size == 1) "persona" else "personas"}."
+                }
+                else -> "${results.size} reservas con ese teléfono. Primera: ${results[0].guest_name} ${formatDraftDate(results[0].date)} a las ${results[0].time.take(5)}."
+            }
+        } catch (_: Exception) { "No pude buscar por teléfono." }
+    }
+
+    // ── AND-005: availability check ───────────────────────────────────────────
+
+    private suspend fun handleNlpAvailability(cmd: String): String {
+        val guests = extractNumber(cmd) ?: return "No entendí para cuántas personas."
+        val date = extractDate(cmd) ?: todayStr
+        val time = extractTime(cmd)
+        val displayDate = formatDraftDate(date)
+
+        val candidates = tables.filter { (it.capacity ?: 0) >= guests }
+        if (candidates.isEmpty()) return "No hay mesas con capacidad para $guests personas."
+
+        return try {
+            val reservations = reservationRepo.getReservationsByDate(date)
+            val occupiedIds = if (time != null) {
+                val hh = time.take(2)
+                reservations
+                    .filter { it.time.take(2) == hh && it.status !in listOf("cancelled", "no_show") }
+                    .mapNotNull { it.table_id }
+                    .toSet()
+            } else emptySet()
+
+            val available = candidates.filter { it.id !in occupiedIds && it.status != "occupied" }
+            if (available.isEmpty()) {
+                "No hay mesas libres para $guests personas $displayDate${if (time != null) " a las $time" else ""}."
+            } else {
+                val list = available.take(3).joinToString(", ") { "mesa ${it.label} (${it.capacity} pax)" }
+                "${available.size} ${if (available.size == 1) "mesa disponible" else "mesas disponibles"} para $guests personas $displayDate${if (time != null) " a las $time" else ""}: $list."
+            }
+        } catch (_: Exception) {
+            val available = candidates.filter { it.status == "available" }
+            if (available.isEmpty()) "No hay mesas libres para $guests personas ahora."
+            else "${available.size} ${if (available.size == 1) "mesa disponible" else "mesas disponibles"}: ${available.take(3).joinToString(", ") { "mesa ${it.label}" }}."
+        }
     }
 
     override fun onCleared() {
