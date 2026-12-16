@@ -7,12 +7,12 @@ import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationRepository
+import com.mesamanager.native_app.ui.reportFailure
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.isActive
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
@@ -65,7 +65,7 @@ class AgendaViewModel : ViewModel() {
         request = viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
-            try {
+            reportFailure({ errorMessage.value = "No se pudo cargar la agenda. Vuelve a intentarlo." }) {
                 val date = kotlinx.datetime.LocalDate.parse(selectedDate.value)
                 val monday = date.plus(-date.dayOfWeek.ordinal, DateTimeUnit.DAY)
                 rooms.value = floorRepo.getRooms()
@@ -73,15 +73,8 @@ class AgendaViewModel : ViewModel() {
                 weekReservations.value = reservationRepo.getAllReservations(
                     monday.toString(), monday.plus(6, DateTimeUnit.DAY).toString()
                 )
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                errorMessage.value = "No se pudo cargar la agenda. Vuelve a intentarlo."
-            } finally {
-                if (isActive) {
-                    isLoading.value = false
-                }
             }
+            isLoading.value = false
         }
     }
 

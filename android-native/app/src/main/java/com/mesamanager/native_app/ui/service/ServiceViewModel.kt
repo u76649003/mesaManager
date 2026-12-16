@@ -8,9 +8,9 @@ import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationRepository
+import com.mesamanager.native_app.ui.reportFailure
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.isActive
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
@@ -65,7 +65,7 @@ class ServiceViewModel : ViewModel() {
         request = viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
-            try {
+            reportFailure({ errorMessage.value = "No se pudo cargar el servicio. Vuelve a intentarlo." }) {
                 rooms.value = floorRepo.getRooms()
                 if (rooms.value.none { it.id == selectedRoomId.value }) {
                     selectRoom(rooms.value.firstOrNull()?.id.orEmpty())
@@ -77,13 +77,8 @@ class ServiceViewModel : ViewModel() {
                     ?: shifts.value.find { isTimeInShift(now, it.start_time, it.end_time) }
                     ?: shifts.value.first()
                 reservations.value = reservationRepo.getReservationsByDate(selectedDate.value)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                errorMessage.value = "No se pudo cargar el servicio. Vuelve a intentarlo."
-            } finally {
-                if (isActive) isLoading.value = false
             }
+            isLoading.value = false
         }
     }
 
@@ -119,9 +114,18 @@ class ServiceViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 floorRepo.updateTableStatus(tableId, status)
-                tables.value = floorRepo.getAllTables()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                errorMessage.value = "No se pudo completar la operación. Vuelve a intentarlo."
+                errorMessage.value = if (e.message?.contains("table_has_seated_reservation") == true) {
+                    "La mesa tiene una reserva sentada. Complétala desde Agenda."
+                } else {
+                    "No se pudo cambiar el estado de la mesa. Vuelve a intentarlo."
+                }
+                return@launch
+            }
+            reportFailure({ errorMessage.value = "No se pudo cargar el servicio. Vuelve a intentarlo." }) {
+                tables.value = floorRepo.getAllTables()
             }
         }
     }
