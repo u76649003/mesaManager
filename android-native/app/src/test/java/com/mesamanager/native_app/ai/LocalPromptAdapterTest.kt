@@ -102,8 +102,12 @@ class LocalPromptAdapterTest {
         assertEquals(listOf("system", "user", "assistant", "user"), out.map { it.role })
         assertTrue(out[0].content.contains("HERRAMIENTAS DISPONIBLES"))
         assertTrue(out[0].content.contains("consultar_mesas_libres(party_size: número"))
-        assertEquals("""{"tool": "consultar_mesas_libres", "arguments": {"party_size":4}}""", out[2].content)
-        assertTrue(out[3].content.startsWith("Resultado de la herramienta consultar_mesas_libres"))
+        assertEquals("<tool_call>\n{\"name\": \"consultar_mesas_libres\", \"arguments\": {\"party_size\":4}}\n</tool_call>", out[2].content)
+        assertTrue(out[3].content.startsWith("<tool_response>\nResultado de consultar_mesas_libres: Mesas libres: M1, M2"))
+        assertTrue(out[3].content.contains("Usando SOLO estos datos"))
+        // the rendered history tool call must parse back to the same call
+        val back = LocalPromptAdapter.parseModelOutput(out[2].content, tools) as AIResponse.ToolCall
+        assertEquals(4L, back.call.arguments["party_size"])
     }
 
     @Test
@@ -125,7 +129,7 @@ class LocalPromptAdapterTest {
         )
         val out = LocalPromptAdapter.toNativeMessages(req)
         assertEquals(listOf("system", "user"), out.map { it.role })
-        assertTrue(out[1].content.startsWith("a\n\nResultado"))
+        assertTrue(out[1].content.startsWith("a\n\n<tool_response>"))
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

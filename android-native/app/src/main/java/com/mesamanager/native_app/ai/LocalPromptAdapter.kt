@@ -74,16 +74,22 @@ object LocalPromptAdapter {
                     else out.add(NativeMessage("user", content))  // templates expect a single leading system msg
                     systemSeen = true
                 }
+                // Qwen2.5 was trained with tool results as <tool_response> in a user turn;
+                // other models just see a clearly delimited block of data.
                 "tool" -> out.add(NativeMessage("user", buildString {
-                    append("Resultado de la herramienta ${msg.toolName ?: ""}:\n")
+                    append("<tool_response>\n")
+                    append("Resultado de ${msg.toolName ?: "la herramienta"}: ")
                     append(msg.content.trim())
-                    append("\n\nResponde al camarero con una frase breve en español, sin JSON.")
+                    append("\n</tool_response>\n")
+                    append("Usando SOLO estos datos, responde a la última pregunta del camarero ")
+                    append("en una frase breve en español. No uses JSON.")
                 }))
                 "assistant" -> {
                     val m = TOOL_CALL_HISTORY_RE.matchEntire(msg.content.trim())
                     val content = if (m != null) {
                         val args = m.groupValues[2].trim().ifEmpty { "{}" }
-                        """{"tool": "${m.groupValues[1]}", "arguments": $args}"""
+                        // Qwen2.5 native tool-call markup (also accepted by parseModelOutput).
+                        "<tool_call>\n{\"name\": \"${m.groupValues[1]}\", \"arguments\": $args}\n</tool_call>"
                     } else msg.content
                     out.add(NativeMessage("assistant", content))
                 }
