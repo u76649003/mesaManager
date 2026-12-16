@@ -400,7 +400,7 @@ function ReservationCard({
   const handleCancelClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (confirm('¿Estás seguro de que quieres cancelar y eliminar esta reserva?')) {
-      await removeReservation(reservation.id);
+      if (!await removeReservation(reservation.id)) return;
       if (reservation.table_id) {
         await clearTable(reservation.table_id);
       } else if (reservation.group_id) {

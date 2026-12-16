@@ -1509,7 +1509,9 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
     try {
       const result = await executeAssistantOperation(p.operation);
       await fetchReservations();
-      let message = `Listo, reserva ${result.reservation_number} confirmada.`;
+      let message = p.operation.action === 'cancel_reservation'
+        ? `Reserva ${result.reservation_number} cancelada.`
+        : `Listo, reserva ${result.reservation_number} confirmada.`;
       if (p.paymentRequest) {
         const sent = await sendAssistantPaymentRequest(result.id, p.paymentRequest, Number(p.operation.amount), window.location.origin);
         if (!sent?.success) { setProposal(null); reply(`El pago quedó pendiente, pero no se envió el correo: ${sent?.error || 'error desconocido'}.`); return; }

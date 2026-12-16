@@ -1240,7 +1240,7 @@ export function ReservationModal() {
                       type="button"
                       onClick={async () => {
                         if (window.confirm('¿Eliminar esta reserva?')) {
-                          await removeReservation(editingReservation.id);
+                          if (!await removeReservation(editingReservation.id)) return;
                           handleClose();
                         }
                       }}

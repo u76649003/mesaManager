@@ -313,13 +313,13 @@ function DashboardPageInner() {
 
   const handleCancelFromAlert = useCallback(async (reservationId: string) => {
     try {
-      const { createClient } = await import('@/lib/supabase/client');
-      const supabase = createClient();
-      await supabase.from('reservations').update({ status: 'cancelled' }).eq('id', reservationId);
+      const { cancelReservation } = await import('@/lib/cancel-reservation');
+      await cancelReservation(reservationId);
       // Refresh reservations in store
       await (useReservationStore.getState() as any).fetchReservations();
     } catch (e) {
-      console.error('Error cancelling overdue reservation:', e);
+      toast.error(e instanceof Error ? e.message : 'No se pudo cancelar la reserva.');
+      return;
     }
     setDismissedAlerts((prev) => new Set([...prev, reservationId]));
     setCurrentAlert(null);

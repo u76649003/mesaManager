@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { signingSecret } from '@/lib/stripe-webhooks';
+import { recordDeposit } from '@/lib/deposit-reconciliation';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'dummy_key_for_build_time');
 
@@ -112,12 +113,33 @@ export async function POST(req: NextRequest) {
       }
 
       case 'checkout.session.async_payment_succeeded':
+      case 'checkout.session.async_payment_failed':
       case 'checkout.session.completed': {
         const session = event.data.object;
         const id = session.metadata?.reservationId;
-        if (id && session.payment_status === 'paid' && session.mode === 'payment') {
-          if ((session.metadata?.webhookTenant || null) !== tenant) {
+        if (id && session.mode === 'payment') {
+          // Legacy sessions carry reservationId only. Resolve the signing
+          // endpoint from the reservation instead of trusting a query string.
+          const { data: owner, error } = await createAdminClient().from('reservations')
+            .select('tenant_id, tenant:tenants!inner(stripe_secret_key)').eq('id', id).single();
+          if (error || !owner) throw new Error('Reservation unavailable');
+          const restaurant = Array.isArray(owner.tenant) ? owner.tenant[0] : owner.tenant;
+          const key = restaurant?.stripe_secret_key || process.env.STRIPE_SECRET_KEY;
+          if (tenant !== (key === process.env.STRIPE_SECRET_KEY ? null : owner.tenant_id) ||
+              (session.metadata?.attempt && (session.metadata.webhookTenant || null) !== tenant)) {
             return NextResponse.json({ error: 'Wrong endpoint' }, { status: 400 });
+          }
+          if (session.payment_status !== 'paid') {
+            const client = new Stripe(key!);
+            const fresh = await client.checkout.sessions.retrieve(session.id);
+            if (fresh.metadata?.reservationId !== id) throw new Error('Deposit mismatch');
+            if (fresh.payment_status !== 'paid') {
+              await recordDeposit((await client.accounts.retrieveCurrent()).id, id, fresh);
+              if (event.type === 'checkout.session.async_payment_failed') {
+                console.error('Settlement failed, reconcile before retrying', { id, session: session.id });
+              }
+              break;
+            }
           }
           // Re-fetch under the reservation's Stripe account, just like the browser return.
           const { verifyPrepaymentSession } = await import('@/app/actions/payments');

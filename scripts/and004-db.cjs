@@ -10,8 +10,9 @@ async function main() {
     await db.exec(`
       CREATE ROLE service_role;
       CREATE ROLE authenticated;
+      CREATE ROLE anon;
       CREATE TABLE reservations (
-        id int PRIMARY KEY, tenant_id int, prepayment_amount numeric, is_prepayment boolean,
+        status text DEFAULT 'pending', id int PRIMARY KEY, tenant_id int, prepayment_amount numeric, is_prepayment boolean,
         payment_method text, payment_status text
       );
       GRANT ALL ON reservations TO service_role, authenticated;
@@ -19,7 +20,7 @@ async function main() {
     await db.exec(readFileSync('supabase/migrations/20261216000000_reservation_checkout.sql', 'utf8'));
     await db.exec(`
       SET ROLE authenticated;
-      INSERT INTO reservations VALUES (1, 1, 15, true, 'online', 'pending');
+      INSERT INTO reservations VALUES ('pending',1, 1, 15, true, 'online', 'pending');
     `);
     await assert.rejects(db.exec("UPDATE reservations SET stripe_session='fake'"), /server-managed/);
     await db.exec('SET ROLE service_role');

@@ -34,11 +34,21 @@ function fixture({ local = false, bizum = false, loseResponse = false } = {}) {
   process.env.STRIPE_SECRET_KEY = globalKey;
   process.env.STRIPE_WEBHOOK_SECRET = globalSecret;
   process.env.STRIPE_TENANT_WEBHOOK_SECRETS = JSON.stringify({ t: localSecret });
+  process.env.STRIPE_DEPOSIT_ACCOUNTS = JSON.stringify({ t: ['acct_test'] });
   const row = { ...pending, tenant: { stripe_secret_key: local ? 'sk_test_t' : null },
     stripe_attempt: null, stripe_session: null, stripe_intent: null };
   const sessions = new Map(), requests = new Map();
   let writes = 0, emails = 0, conflicts = 0;
-  const db = { from() {
+  const observations = new Map(), subscriptions = [];
+  const db = { from(table) {
+    if (table === 'stripe_deposit_observations') return { upsert(data) {
+      observations.set(data.session_id, data);
+      return {};
+    }};
+    if (table === 'tenants') return { update(data) {
+      subscriptions.push(data);
+      return { eq: () => ({}) };
+    }};
     const filters = {};
     let change;
     return {
@@ -46,18 +56,24 @@ function fixture({ local = false, bizum = false, loseResponse = false } = {}) {
       eq(key, value) { filters[key] = value; return this; },
       is(key, value) { return this.eq(key, value); },
       update(values) { change = values; return this; },
-      single() { return { data: { ...row } }; },
+      single() { return this.maybeSingle(); },
       maybeSingle() {
         if (Object.keys(filters).some(key => filters[key] !== row[key])) return { data: null };
         if (change) {
           Object.assign(row, change);
           if (change.stripe_intent) writes++;
         }
-        return this.single();
+        return { data: { ...row } };
       },
     };
   }};
   const stripe = new Stripe(globalKey);
+  const history = new Stripe('sk_test_history');
+  history.accounts.retrieveCurrent = async () => ({ id: 'acct_old' });
+  history.checkout.sessions.list = async function* () {};
+  stripe.accounts.retrieveCurrent = async () => ({ id: 'acct_test' });
+  stripe.checkout.sessions.list = async function* () { yield* sessions.values(); };
+  stripe.checkout.sessions.expire = async id => Object.assign(sessions.get(id), { status: 'expired', url: null });
   stripe.checkout.sessions.retrieve = async id => sessions.get(id);
   stripe.checkout.sessions.create = async (params, { idempotencyKey }) => {
     if (requests.has(idempotencyKey)) {
@@ -83,14 +99,19 @@ function fixture({ local = false, bizum = false, loseResponse = false } = {}) {
   };
   const mocks = {
     stripe: function (key) {
+      if (key === 'sk_test_history') return history;
       if (key !== globalKey && key !== row.tenant.stripe_secret_key) throw new Error('unexpected key');
       return stripe;
     },
     '@/lib/stripe-webhooks': load('src/lib/stripe-webhooks.ts'),
     '@/lib/supabase/admin': { createAdminClient: () => db },
+    '@/lib/supabase/server': { createClient: () => db },
     '@/app/actions/emails': { sendReservationConfirmationEmail: () => emails++ },
   };
+  mocks['@/lib/deposit-reconciliation'] = load('src/lib/deposit-reconciliation.ts', mocks);
   const actions = load('src/app/actions/payments.ts', mocks);
+  mocks['@/app/actions/payments'] = actions;
+  const cancelRoute = load('src/app/api/reservations/cancel/route.ts', mocks);
   const { POST } = load('src/app/api/webhooks/stripe/route.ts', { ...mocks, '@/app/actions/payments': actions });
   const current = () => sessions.get(row.stripe_session);
   const webhook = async ({ session = current(), secret = local ? localSecret : globalSecret,
@@ -101,7 +122,11 @@ function fixture({ local = false, bizum = false, loseResponse = false } = {}) {
       method: 'POST', body: payload, headers: { 'stripe-signature': signature },
     }))).status;
   };
-  return { row, current, sessions, requests, webhook, open: () => actions.createPrepaymentSession('r'),
+  const cancel = async () => (await cancelRoute.POST(new Request('https://example.org/api/reservations/cancel', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'r' }),
+  }))).status;
+  return { row, current, sessions, requests, webhook, cancel, stripe, history, observations, subscriptions,
+    open: () => actions.createPrepaymentSession('r'),
     pay: () => Object.assign(current(), { status: 'complete', payment_status: 'paid', payment_intent: 'pi_1' }),
     verify: () => actions.verifyPrepaymentSession('r', row.stripe_session),
     stats: () => ({ writes, emails, conflicts }) };
@@ -187,4 +212,134 @@ test('mismatches and concurrent signed event with client returns', async () => {
   assert.equal(results[2], 200);
   assert.equal(f.stats().writes, 1);
   assert.equal(f.stats().emails, 1);
+});
+
+function legacy(f, changes = {}) {
+  const session = { ...paid, id: 'cs_legacy', payment_intent: 'pi_old', ...changes };
+  f.sessions.set(session.id, session);
+  return session;
+}
+
+test('legacy open and settling sessions, missing history or account mismatch block creation', async () => {
+  const f = fixture();
+  const old = legacy(f, { status: 'open', payment_status: 'unpaid' });
+  assert.equal((await f.open()).success, false);
+  old.status = 'complete';
+  assert.equal((await f.open()).success, false);
+  assert.equal(f.observations.get(old.id).payment_status, 'unpaid');
+  assert.equal(await f.cancel(), 409);
+  assert.equal(f.row.status, 'pending');
+  old.status = 'expired';
+  for (const accounts of [[], ['acct_wrong'], ['acct_test', 'acct_missing']]) {
+    process.env.STRIPE_DEPOSIT_ACCOUNTS = JSON.stringify({ t: accounts });
+    assert.equal((await f.open()).success, false);
+  }
+  assert.equal(f.requests.size, 0);
+});
+
+for (const local of [false, true]) {
+  test('legacy webhook without return, replay and distinct payment, local=' + local, async () => {
+    const f = fixture({ local });
+    const old = legacy(f);
+    assert.equal(await f.webhook({ session: old }), 200);
+    assert.equal(await f.webhook({ session: old }), 200);
+    assert.equal(f.row.stripe_session, old.id);
+    assert.equal(f.row.stripe_intent, 'pi_old');
+    const other = legacy(f, { id: 'cs_second', payment_intent: 'pi_other' });
+    assert.equal(await f.webhook({ session: other }), 500);
+    assert.equal(f.observations.size, 2);
+    assert.equal(f.stats().emails, 1);
+    assert.equal(f.stats().writes, 1);
+    assert.equal(await f.cancel(), 409);
+    assert.equal((await f.open()).success, false);
+  });
+}
+
+test('legacy already marked paid binds intent without sending a second receipt', async () => {
+  const f = fixture();
+  Object.assign(f.row, { status: 'confirmed', payment_status: 'paid' });
+  assert.equal(await f.webhook({ session: legacy(f) }), 200);
+  assert.equal(f.row.stripe_intent, 'pi_old');
+  assert.equal(f.stats().emails, 0);
+});
+
+test('reservation cancellation expires each open Checkout before changing status', async () => {
+  const f = fixture();
+  await f.open();
+  const session = f.current();
+  const old = legacy(f, { status: 'open', payment_status: 'unpaid' });
+  assert.equal(await f.cancel(), 200);
+  assert.equal(session.status, 'expired');
+  assert.equal(old.status, 'expired');
+  assert.equal(f.row.status, 'cancelled');
+  assert.equal((await f.open()).success, false);
+});
+
+test('provider wins cancellation race and payment is kept', async () => {
+  const f = fixture();
+  await f.open();
+  f.stripe.checkout.sessions.expire = async () => { f.pay(); throw new Error('already completed'); };
+  assert.equal(await f.cancel(), 409);
+  assert.equal(f.row.status, 'confirmed');
+  assert.equal(f.row.stripe_intent, 'pi_1');
+  assert.equal(await f.webhook(), 200);
+  assert.equal(f.stats().emails, 1);
+});
+
+test('missing URL within minimum window recovers by listing and never posts a short expiry', async () => {
+  const f = fixture({ loseResponse: true });
+  await f.open();
+  f.row.stripe_expires_at = Math.floor(Date.now() / 1000) + 60;
+  f.stripe.checkout.sessions.create = async () => assert.fail('short expiration');
+  assert.equal((await f.open()).success, true);
+  assert.equal(f.row.stripe_session, 'cs_test_1');
+  const g = fixture({ loseResponse: true });
+  await g.open();
+  g.sessions.clear();
+  g.row.stripe_expires_at = Math.floor(Date.now() / 1000) + 60;
+  assert.equal((await g.open()).success, false);
+  assert.equal(await g.cancel(), 409);
+  g.row.stripe_expires_at = Math.floor(Date.now() / 1000) - 1;
+  assert.equal((await g.open()).success, true);
+  assert.equal(g.requests.size, 2);
+});
+
+test('only signed global subscription events update billing', async () => {
+  const f = fixture();
+  const event = { type: 'customer.subscription.updated', session: {
+    id: 'sub_test', customer: 'cus_test', items: { data: [] }, status: 'active', metadata: { tenant_id: 't' },
+  }};
+  assert.equal(await f.webhook({ ...event, query: '?tenant=t', secret: localSecret }), 200);
+  assert.equal(f.subscriptions.length, 0);
+  assert.equal(await f.webhook(event), 200);
+  assert.equal(f.subscriptions[0].stripe_subscription_id, 'sub_test');
+});
+
+test('historical account payment and incomplete pagination both prevent a new session', async () => {
+  const f = fixture();
+  process.env.STRIPE_DEPOSIT_ACCOUNTS = JSON.stringify({ t: ['acct_test', 'acct_old'] });
+  process.env.STRIPE_DEPOSIT_HISTORY_KEYS = JSON.stringify({ acct_old: 'sk_test_history' });
+  f.history.checkout.sessions.list = async function* () {
+    yield { ...paid, metadata: { reservationId: 'other' } };
+    yield { ...paid, id: 'cs_history', payment_intent: 'pi_old' };
+  };
+  assert.equal((await f.open()).success, false);
+  assert.equal(f.observations.get('cs_history').account, 'acct_old');
+  assert.equal(await f.cancel(), 409);
+  f.history.checkout.sessions.list = async function* () {
+    yield { ...paid, metadata: { reservationId: 'other' } };
+    throw new Error('Stripe page unavailable');
+  };
+  assert.equal((await f.open()).success, false);
+  assert.equal(await f.cancel(), 409);
+  assert.equal(f.requests.size, 0);
+  assert.equal(f.row.status, 'pending');
+});
+
+test('a concurrent attempt invalidates a cancellation snapshot', async () => {
+  const f = fixture();
+  f.stripe.checkout.sessions.list = async function* () { f.row.stripe_attempt = 'new_attempt'; };
+  assert.equal(await f.cancel(), 409);
+  assert.equal(f.row.status, 'pending');
+  assert.equal(f.row.stripe_attempt, 'new_attempt');
 });

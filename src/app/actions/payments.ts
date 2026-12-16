@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { createHash, randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { signingSecret } from '@/lib/stripe-webhooks';
+import { approvedAccounts, inspectDeposits, recordDeposit } from '@/lib/deposit-reconciliation';
 
 // The payment URL is a bearer link. Never expose the tenant keys or contact details.
 export async function getPrepayment(id: string) {
@@ -43,7 +44,6 @@ export async function createPrepaymentSession(reservationId: string): Promise<{
           !Number.isSafeInteger(amount) || amount <= 0) return unavailable;
 
       const stripe = new Stripe(key);
-      const now = Math.floor(Date.now() / 1000);
       const compare = (values: Record<string, unknown>) => {
         let q = db.from('reservations').update(values)
           .eq('id', res.id).eq('tenant_id', res.tenant_id).eq('status', 'pending')
@@ -57,25 +57,49 @@ export async function createPrepaymentSession(reservationId: string): Promise<{
 
       if (res.stripe_attempt && res.stripe_scope !== scope(key)) return unavailable;
       if (res.stripe_session) {
+        if (approvedAccounts(res.tenant_id)[0] !== (await stripe.accounts.retrieveCurrent()).id) return unavailable;
         const session = await stripe.checkout.sessions.retrieve(res.stripe_session);
         if (session.metadata?.attempt !== res.stripe_attempt ||
             session.metadata?.reservationId !== res.id) return unavailable;
         if (session.status === 'open' && session.url) return { success: true, url: session.url };
+        if (session.payment_status === 'paid') {
+          await verifyPrepaymentSession(res.id, session.id);
+          return unavailable;
+        }
         // A completed session can still be awaiting settlement. Never replace it.
         if (session.status !== 'expired') return unavailable;
       }
+      const found = await inspectDeposits(res, stripe);
+      if (found.length) {
+        const [{ session, current }] = found;
+        if (found.length !== 1 || !current) return unavailable;
+        if (!res.stripe_session && res.stripe_attempt && session.metadata?.attempt === res.stripe_attempt) {
+          // Recover an accepted request whose response was lost, even when
+          // replaying create would now violate Stripe's minimum lifetime.
+          const recovered = await compare({ stripe_session: session.id });
+          if (recovered.error) throw recovered.error;
+          continue;
+        }
+        if (session.payment_status === 'paid') await verifyPrepaymentSession(res.id, session.id);
+        // Legacy open, settling or unmatched sessions require reconciliation.
+        return unavailable;
+      }
 
-      if (!res.stripe_attempt || res.stripe_session || now >= res.stripe_expires_at) {
+      const remaining = res.stripe_expires_at - Math.floor(Date.now() / 1000);
+      if (!res.stripe_attempt || res.stripe_session || remaining <= 0) {
         // An unpublished session cannot be paid: its URL is returned only after
         // persistence. Its fixed expiry also bounds recovery after a lost response.
         const claim = await compare({
           stripe_attempt: randomUUID(), stripe_scope: scope(key),
-          stripe_expires_at: now + 3600, stripe_session: null,
+          stripe_expires_at: Math.floor(Date.now() / 1000) + 3600, stripe_session: null,
         });
         if (claim.error) throw claim.error;
         continue;
       }
 
+      // Avoid replacing an uncertain, in-flight request. Stripe requires at
+      // least 30 minutes from creation and the network consumes some margin.
+      if (remaining < 1860) return { success: false, error: 'Intento en revisión. Vuelve a intentarlo tras su vencimiento.' };
       try {
         // Immutable parameters for retries, including a retry after a network timeout.
         const session = await stripe.checkout.sessions.create({
@@ -127,8 +151,7 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
       throw new Error('La pasarela de pago (Stripe) no está configurada.');
     }
 
-    if (!sessionId || !res.stripe_attempt || res.stripe_scope !== scope(stripeSecretKey) ||
-        res.stripe_session !== sessionId) return unavailable;
+    if (!sessionId || (res.stripe_scope && res.stripe_scope !== scope(stripeSecretKey))) return unavailable;
     const stripeInstance = new Stripe(stripeSecretKey);
     const session = await stripeInstance.checkout.sessions.retrieve(sessionId);
     
@@ -136,34 +159,42 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
       return { success: false, error: 'El pago aún no ha sido completado por la entidad bancaria.' };
     }
     
-    if (session.metadata?.reservationId !== reservationId || !res.is_prepayment ||
+    if (session.metadata?.reservationId !== reservationId || session.id !== sessionId) return unavailable;
+    await recordDeposit((await stripeInstance.accounts.retrieveCurrent()).id, reservationId, session);
+    if (!res.is_prepayment ||
         (res.payment_method ?? 'online') !== 'online' || session.currency !== 'eur' ||
         !session.amount_total || session.amount_total !== Math.round(Number(res.prepayment_amount) * 100)) {
       return { success: false, error: 'Los datos de la sesión de pago no coinciden con esta reserva.' };
     }
     
     const intent = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
-    if (!intent || session.id !== sessionId || session.metadata.attempt !== res.stripe_attempt) return unavailable;
-    if (res.payment_status === 'paid') return { success: res.stripe_intent === intent };
+    const legacy = !res.stripe_attempt && !session.metadata.attempt;
+    if (!intent || (!legacy && session.metadata.attempt !== res.stripe_attempt) ||
+        (res.stripe_session && res.stripe_session !== sessionId)) return unavailable;
+    if (res.payment_status === 'paid' && res.stripe_intent) return { success: res.stripe_intent === intent };
+    const alreadyPaid = legacy && res.payment_status === 'paid';
+    if (alreadyPaid && res.status !== 'confirmed') return unavailable;
 
     // Only the winner of the webhook/return race sends a receipt.
-    const claim = supabase
+    let claim = supabase
       .from('reservations')
       .update({
         stripe_intent: intent,
+        stripe_session: sessionId,
+        stripe_scope: scope(stripeSecretKey),
         payment_status: 'paid',
         status: 'confirmed',
         updated_at: new Date().toISOString(),
       })
       .eq('id', reservationId)
       .eq('tenant_id', res.tenant_id)
-      .eq('stripe_attempt', res.stripe_attempt)
-      .eq('stripe_session', sessionId)
       .is('stripe_intent', null)
-      .eq('status', 'pending')
-      .eq('payment_status', 'pending')
+      .eq('status', alreadyPaid ? 'confirmed' : 'pending')
+      .eq('payment_status', alreadyPaid ? 'paid' : 'pending')
       .eq('is_prepayment', true)
       .eq('prepayment_amount', res.prepayment_amount);
+    claim = legacy ? claim.is('stripe_attempt', null) : claim.eq('stripe_attempt', res.stripe_attempt);
+    claim = res.stripe_session ? claim.eq('stripe_session', sessionId) : claim.is('stripe_session', null);
     const { data: claimed, error } = await (res.payment_method == null
       ? claim.is('payment_method', null)
       : claim.eq('payment_method', 'online')).select('id').maybeSingle();
@@ -181,7 +212,7 @@ export async function verifyPrepaymentSession(reservationId: string, sessionId: 
     }
 
     // Once payment status is successfully verified, trigger the final confirmation email to the guest.
-    if (res.guest_email) {
+    if (!alreadyPaid && res.guest_email) {
       try {
         const { sendReservationConfirmationEmail } = await import('@/app/actions/emails');
         // Fetch room name if available
