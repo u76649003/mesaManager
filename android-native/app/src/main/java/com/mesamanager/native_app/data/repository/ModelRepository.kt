@@ -4,15 +4,21 @@ import android.content.Context
 import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
-import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 
 private const val TAG = "ModelRepository"
 private const val BUFFER_SIZE = 8192
@@ -43,6 +49,7 @@ class ModelRepository(private val context: Context) {
             connectTimeout = 15_000
             socketTimeout  = 60_000
         }
+        followRedirects = true
     }
 
     // ── Model file access ─────────────────────────────────────────────────────
@@ -79,47 +86,78 @@ class ModelRepository(private val context: Context) {
 
     /**
      * Downloads a GGUF model from [url] and saves it as [fileName] in the models directory.
-     * Emits [DownloadProgress] updates. Uses a .part file to prevent an incomplete download
-     * from being treated as a valid model. Always starts from the beginning (no partial resume).
+     * Emits [DownloadProgress] updates.
+     *
+     * - Writes to "<fileName>.part" and renames atomically when complete, so an
+     *   incomplete file is never treated as a model.
+     * - Resumes an interrupted download with an HTTP Range request (the .part
+     *   file is kept on network errors); falls back to a full download if the
+     *   server ignores the Range header.
+     * - Verifies GGUF magic and, when [sha256] is given, the SHA-256 digest.
      *
      * Usage:
      *   modelRepo.download(url, fileName).collect { progress -> ... }
      */
-    fun download(url: String, fileName: String, expectedSize: Long = 0): Flow<DownloadProgress> = flow {
+    fun download(
+        url: String,
+        fileName: String,
+        expectedSize: Long = 0,
+        sha256: String? = null,
+    ): Flow<DownloadProgress> = flow {
         val partFile = File(modelsDir, "$fileName.part")
         val finalFile = getModelFile(fileName)
 
-        Log.i(TAG, "Starting download: $fileName")
-
         try {
-            var totalDownloaded = 0L
+            val resumeFrom = if (partFile.exists()) partFile.length() else 0L
+            Log.i(TAG, "Starting download: $fileName (resume from $resumeFrom bytes)")
 
-            http.prepareGet(url).execute { httpResponse ->
-                val totalLength = httpResponse.headers["Content-Length"]?.toLongOrNull() ?: expectedSize
+            if (expectedSize > 0 && !hasEnoughSpace(expectedSize - resumeFrom)) {
+                emit(DownloadProgress.Failed("Espacio insuficiente para el modelo"))
+                return@flow
+            }
+
+            http.prepareGet(url) {
+                if (resumeFrom > 0) header(HttpHeaders.Range, "bytes=$resumeFrom-")
+            }.execute { httpResponse ->
+                val status = httpResponse.status
+                if (status != HttpStatusCode.OK && status != HttpStatusCode.PartialContent) {
+                    throw IllegalStateException("HTTP ${status.value}")
+                }
+                val append = status == HttpStatusCode.PartialContent && resumeFrom > 0
+                val contentLength = httpResponse.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+                val totalLength = when {
+                    contentLength != null && append -> contentLength + resumeFrom
+                    contentLength != null -> contentLength
+                    else -> expectedSize
+                }
+                var totalDownloaded = if (append) resumeFrom else 0L
                 val channel = httpResponse.bodyAsChannel()
                 val buffer = ByteArray(BUFFER_SIZE)
+                var lastEmitted = 0L
 
-                // Always write from scratch; .part file is truncated on open
-                partFile.outputStream().use { fos ->
+                FileOutputStream(partFile, append).use { fos ->
                     while (!channel.isClosedForRead) {
                         val bytesRead = channel.readAvailable(buffer)
                         if (bytesRead <= 0) break
                         fos.write(buffer, 0, bytesRead)
                         totalDownloaded += bytesRead
-                        emit(DownloadProgress.Downloading(totalDownloaded, totalLength))
+                        // Throttle UI updates to every ~1 MB
+                        if (totalDownloaded - lastEmitted >= 1_048_576L || totalDownloaded == totalLength) {
+                            lastEmitted = totalDownloaded
+                            emit(DownloadProgress.Downloading(totalDownloaded, totalLength))
+                        }
                     }
                 }
             }
 
-            // Validate minimum size and GGUF magic
             emit(DownloadProgress.Validating)
-            if (partFile.length() < MIN_VALID_SIZE_BYTES) {
-                partFile.delete()
-                emit(DownloadProgress.Failed("Archivo descargado demasiado pequeño (${partFile.length()} bytes)"))
+            val problem = withContext(Dispatchers.IO) { validateFile(partFile, expectedSize, sha256) }
+            if (problem != null) {
+                partFile.delete()   // corrupt: a retry must start from scratch
+                emit(DownloadProgress.Failed(problem))
                 return@flow
             }
 
-            // Atomic rename
             if (finalFile.exists()) finalFile.delete()
             if (partFile.renameTo(finalFile)) {
                 Log.i(TAG, "Download complete: ${finalFile.absolutePath} (${finalFile.length()} bytes)")
@@ -127,11 +165,47 @@ class ModelRepository(private val context: Context) {
             } else {
                 emit(DownloadProgress.Failed("No se pudo mover el archivo descargado"))
             }
+        } catch (e: CancellationException) {
+            throw e   // keep .part for resume
         } catch (e: Exception) {
             Log.e(TAG, "Download failed: ${e.message}", e)
-            partFile.delete()   // remove incomplete .part so a retry starts clean
-            emit(DownloadProgress.Failed("Error de descarga: ${e.message}"))
+            // Keep the .part file so the next attempt resumes with a Range request.
+            emit(DownloadProgress.Failed("Error de descarga: ${e.message}. Vuelve a intentarlo para reanudar."))
         }
+    }.flowOn(Dispatchers.IO)
+
+    /** Returns null if valid, or a user-facing reason. */
+    private fun validateFile(file: File, expectedSize: Long, sha256: String?): String? {
+        if (file.length() < MIN_VALID_SIZE_BYTES) return "Archivo descargado demasiado pequeño (${file.length()} bytes)"
+        if (expectedSize > 0 && file.length() != expectedSize) {
+            return "Tamaño inesperado: ${file.length()} de $expectedSize bytes"
+        }
+        if (!hasGgufMagic(file)) return "El archivo no es un modelo GGUF válido"
+        if (!sha256.isNullOrBlank()) {
+            val actual = sha256Of(file)
+            if (!actual.equals(sha256, ignoreCase = true)) return "Checksum SHA-256 incorrecto"
+        }
+        return null
+    }
+
+    private fun hasGgufMagic(file: File): Boolean = try {
+        val magic = ByteArray(4)
+        file.inputStream().use { it.read(magic) } == 4 &&
+            magic[0] == 0x47.toByte() && magic[1] == 0x47.toByte() &&
+            magic[2] == 0x55.toByte() && magic[3] == 0x46.toByte()
+    } catch (_: Exception) { false }
+
+    private fun sha256Of(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     // ── Delete ────────────────────────────────────────────────────────────────
@@ -147,14 +221,9 @@ class ModelRepository(private val context: Context) {
 
     suspend fun validateModel(fileName: String): Boolean = withContext(Dispatchers.IO) {
         val file = getModelFile(fileName)
-        if (!file.exists()) return@withContext false
-        if (file.length() < MIN_VALID_SIZE_BYTES) return@withContext false
-        // Check GGUF magic bytes: "GGUF" = 0x47 0x47 0x55 0x46
-        try {
-            val magic = ByteArray(4)
-            file.inputStream().use { it.read(magic) }
-            magic[0] == 0x47.toByte() && magic[1] == 0x47.toByte() &&
-            magic[2] == 0x55.toByte() && magic[3] == 0x46.toByte()
-        } catch (_: Exception) { false }
+        file.exists() && file.length() >= MIN_VALID_SIZE_BYTES && hasGgufMagic(file)
     }
+
+    /** Bytes already downloaded for an interrupted download (0 if none). */
+    fun partialBytes(fileName: String): Long = File(modelsDir, "$fileName.part").let { if (it.exists()) it.length() else 0L }
 }

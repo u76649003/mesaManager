@@ -36,8 +36,9 @@ class AISettings(context: Context) {
         get() = prefs.getString("local_model_file", DEFAULT_MODEL_FILENAME) ?: DEFAULT_MODEL_FILENAME
         set(v) = prefs.edit().putString("local_model_file", v).apply()
 
+    /** Enabled by default: the local provider is still only used once a GGUF file exists. */
     var localModelEnabled: Boolean
-        get() = prefs.getBoolean("local_model_enabled", false)
+        get() = prefs.getBoolean("local_model_enabled", true)
         set(v) = prefs.edit().putBoolean("local_model_enabled", v).apply()
 
     var localContextSize: Int
@@ -59,13 +60,9 @@ class AISettings(context: Context) {
         const val DEFAULT_OLLAMA_URL = "http://10.0.2.2:11434"
         const val DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b"
         const val DEFAULT_CONTEXT_SIZE = 2048
-        const val DEFAULT_MODEL_FILENAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
-
-        // Recommended GGUF download URL (Hugging Face)
-        const val DEFAULT_MODEL_URL =
-            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-
-        // Approximate model size in bytes (~1.1 GB)
-        const val DEFAULT_MODEL_SIZE_BYTES: Long = 1_100_000_000L
+        // Default on-device model — see LocalModelCatalog for the full list.
+        val DEFAULT_MODEL_FILENAME = LocalModelCatalog.DEFAULT.fileName
+        val DEFAULT_MODEL_URL = LocalModelCatalog.DEFAULT.url
+        val DEFAULT_MODEL_SIZE_BYTES: Long = LocalModelCatalog.DEFAULT.sizeBytes
     }
 }

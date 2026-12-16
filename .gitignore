@@ -46,3 +46,4 @@ android-native/local.properties
 android-native/**/*.apk
 android-native/.gradle/
 android-native/app/build/
+android-native/app/.cxx/

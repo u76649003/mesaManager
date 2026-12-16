@@ -12,6 +12,7 @@ import com.mesamanager.native_app.ai.AIResponse
 import com.mesamanager.native_app.ai.AISettings
 import com.mesamanager.native_app.ai.ConversationManager
 import com.mesamanager.native_app.ai.LocalLlamaProvider
+import com.mesamanager.native_app.ai.LocalPromptAdapter
 import com.mesamanager.native_app.ai.NoAIProviderAvailableException
 import com.mesamanager.native_app.ai.OllamaProvider
 import com.mesamanager.native_app.ai.PendingAction
@@ -125,9 +126,14 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try { tables = floorRepo.getAllTables() } catch (_: Exception) {}
         }
-        // Probe AI availability at startup
+        // Probe AI availability at startup and preload the on-device model so the
+        // first voice command does not pay the model load time (works offline).
         viewModelScope.launch {
             aiProviderStatus.value = detectProviderStatus()
+            if (aiProviderStatus.value == AIProviderStatus.LOCAL_LLAMA) {
+                val ok = localProvider.warmUp()
+                Log.i(TAG, "Local model warm-up: ${if (ok) "OK" else "failed"}")
+            }
         }
         // Session timeout watchdog
         viewModelScope.launch {
@@ -264,14 +270,16 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             is AIResponse.ToolCall -> {
                 val toolCall = response.call
                 Log.i(TAG, "AI tool call: ${toolCall.name}(${toolCall.arguments})")
-                conversation.addAssistantToolCall(toolCall.id, toolCall.name, toolCall.arguments.toString())
+                conversation.addAssistantToolCall(toolCall.id, toolCall.name, LocalPromptAdapter.argsToJson(toolCall.arguments))
 
                 when (val result = toolExecutor.execute(toolCall, conversation.context)) {
                     is ToolResult.Success -> {
                         conversation.addToolResult(toolCall.name, toolCall.id, result.result)
                         // Update context with results
                         updateContextFromToolResult(toolCall.name, result.result)
-                        // Ask AI to formulate the natural language response
+                        // Ask AI to formulate the natural language response. Tools stay in the
+                        // request so the local engine reuses its cached prompt prefix; if the
+                        // model chains another tool call we speak the tool result instead.
                         val followUp = conversation.buildRequest(tools = ToolRegistry.ALL)
                         when (val finalResponse = provider.chat(followUp)) {
                             is AIResponse.Text -> {
@@ -279,7 +287,10 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                                 finalResponse.content
                             }
                             else -> {
-                                val fallback = "Listo."
+                                // Speak the tool result itself rather than a meaningless "Listo."
+                                val fallback = result.result
+                                    .replace(Regex("""\s*\[id=[a-f0-9\-]{36}]"""), "")
+                                    .trim().take(300).ifBlank { "Listo." }
                                 conversation.addAssistantMessage(fallback)
                                 fallback
                             }
@@ -613,7 +624,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         super.onCleared()
-        localProvider.unloadModel()
+        localProvider.release()
         tts?.stop()
         tts?.shutdown()
     }

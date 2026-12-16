@@ -19,14 +19,23 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mesamanager.native_app.ai.AIMessage
+import com.mesamanager.native_app.ai.AIRequest
+import com.mesamanager.native_app.ai.AIResponse
 import com.mesamanager.native_app.ai.AISettings
+import com.mesamanager.native_app.ai.LlamaJni
 import com.mesamanager.native_app.ai.LocalLlamaProvider
+import com.mesamanager.native_app.ai.LocalModelCatalog
+import com.mesamanager.native_app.ai.LocalModelSpec
 import com.mesamanager.native_app.data.repository.DownloadProgress
 import com.mesamanager.native_app.data.repository.ModelRepository
 import com.mesamanager.native_app.ui.theme.Green800
 import com.mesamanager.native_app.ui.theme.Stone50
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ── ViewModel ─────────────────────────────────────────────────────────────────
 
@@ -40,19 +49,46 @@ class ModelSettingsViewModel(app: Application) : AndroidViewModel(app) {
     val isDownloading    = MutableStateFlow(false)
     val statusMessage    = MutableStateFlow("")
     val modelValid       = MutableStateFlow(false)
+    val nativeAvailable  = MutableStateFlow(false)
+    val testResult       = MutableStateFlow<String?>(null)
+    val isTesting        = MutableStateFlow(false)
 
     // Editable fields (backed by SharedPreferences)
     var ollamaUrl     by mutableStateOf(settings.ollamaUrl)
     var ollamaModel   by mutableStateOf(settings.ollamaModel)
     var ollamaEnabled by mutableStateOf(settings.ollamaEnabled)
     var localEnabled  by mutableStateOf(settings.localModelEnabled)
+    var selectedModel by mutableStateOf(
+        LocalModelCatalog.byFileName(settings.localModelFileName) ?: LocalModelCatalog.DEFAULT
+    )
+
+    private var downloadJob: Job? = null
 
     init {
         viewModelScope.launch {
-            modelValid.value = modelRepo.validateModel(settings.localModelFileName)
-            statusMessage.value = if (modelValid.value) "Modelo disponible" else
-                if (localProvider.isModelDownloaded()) "Modelo incompleto o inválido" else "Modelo no descargado"
+            nativeAvailable.value = withContext(Dispatchers.IO) { LlamaJni.tryLoad() }
+            refreshModelStatus()
         }
+    }
+
+    private suspend fun refreshModelStatus() {
+        val file = selectedModel.fileName
+        modelValid.value = modelRepo.validateModel(file)
+        val partialMb = modelRepo.partialBytes(file) / (1024 * 1024)
+        statusMessage.value = when {
+            modelValid.value -> "Modelo disponible"
+            partialMb > 0 -> "Descarga interrumpida ($partialMb MB) — se reanudará"
+            localProvider.isModelDownloaded() -> "Modelo incompleto o inválido"
+            else -> "Modelo no descargado"
+        }
+    }
+
+    fun selectModel(spec: LocalModelSpec) {
+        if (isDownloading.value) return
+        selectedModel = spec
+        settings.localModelFileName = spec.fileName
+        testResult.value = null
+        viewModelScope.launch { refreshModelStatus() }
     }
 
     fun saveOllamaSettings() {
@@ -67,37 +103,98 @@ class ModelSettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun downloadModel() {
         if (isDownloading.value) return
-        viewModelScope.launch {
+        val spec = selectedModel
+        if (!modelRepo.hasEnoughSpace(spec.sizeBytes - modelRepo.partialBytes(spec.fileName))) {
+            statusMessage.value = "Espacio insuficiente (${spec.sizeBytes / (1024 * 1024)} MB necesarios)"
+            return
+        }
+        downloadJob = viewModelScope.launch {
             isDownloading.value = true
-            modelRepo.download(
-                url = AISettings.DEFAULT_MODEL_URL,
-                fileName = settings.localModelFileName,
-                expectedSize = AISettings.DEFAULT_MODEL_SIZE_BYTES,
-            ).collect { progress ->
-                downloadProgress.value = progress
-                when (progress) {
-                    is DownloadProgress.Downloading ->
-                        statusMessage.value = "Descargando… ${progress.percent}%"
-                    is DownloadProgress.Validating ->
-                        statusMessage.value = "Validando…"
-                    is DownloadProgress.Complete -> {
-                        statusMessage.value = "Modelo listo"
-                        modelValid.value = true
-                        isDownloading.value = false
-                    }
-                    is DownloadProgress.Failed -> {
-                        statusMessage.value = "Error: ${progress.reason}"
-                        isDownloading.value = false
+            try {
+                modelRepo.download(
+                    url = spec.url,
+                    fileName = spec.fileName,
+                    expectedSize = spec.sizeBytes,
+                    sha256 = spec.sha256,
+                ).collect { progress ->
+                    downloadProgress.value = progress
+                    when (progress) {
+                        is DownloadProgress.Downloading ->
+                            statusMessage.value = "Descargando… ${progress.percent}%"
+                        is DownloadProgress.Validating ->
+                            statusMessage.value = "Verificando integridad (SHA-256)…"
+                        is DownloadProgress.Complete -> {
+                            statusMessage.value = "Modelo listo — la IA funciona sin conexión"
+                            modelValid.value = true
+                            settings.localModelEnabled = true
+                            localEnabled = true
+                        }
+                        is DownloadProgress.Failed ->
+                            statusMessage.value = "Error: ${progress.reason}"
                     }
                 }
+            } finally {
+                isDownloading.value = false
             }
         }
     }
 
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        statusMessage.value = "Descarga pausada — pulsa Descargar para reanudar"
+    }
+
     fun deleteModel() {
-        modelRepo.deleteModel(settings.localModelFileName)
-        modelValid.value = false
-        statusMessage.value = "Modelo eliminado"
+        viewModelScope.launch {
+            localProvider.unloadModel()
+            modelRepo.deleteModel(selectedModel.fileName)
+            modelValid.value = false
+            testResult.value = null
+            statusMessage.value = "Modelo eliminado"
+        }
+    }
+
+    /** Runs one short offline prompt to verify the native engine + model end-to-end. */
+    fun testModel() {
+        if (isTesting.value) return
+        viewModelScope.launch {
+            isTesting.value = true
+            testResult.value = "Cargando modelo…"
+            try {
+                val t0 = System.currentTimeMillis()
+                if (!localProvider.loadModel()) {
+                    testResult.value = "No se pudo cargar el modelo"
+                    return@launch
+                }
+                val loadMs = System.currentTimeMillis() - t0
+                val t1 = System.currentTimeMillis()
+                val response = localProvider.chat(
+                    AIRequest(
+                        messages = listOf(
+                            AIMessage("system", "Eres el asistente de un restaurante. Responde en español, en una frase."),
+                            AIMessage("user", "Saluda al camarero."),
+                        ),
+                        maxTokens = 48,
+                    )
+                )
+                val genMs = System.currentTimeMillis() - t1
+                testResult.value = when (response) {
+                    is AIResponse.Text -> "«${response.content}»\nCarga ${loadMs} ms · respuesta ${genMs} ms · ${localProvider.getMemoryUsageMb()} MB"
+                    is AIResponse.ToolCall -> "Llamada a herramienta: ${response.call.name} (${genMs} ms)"
+                    is AIResponse.Error -> "Error: ${response.message}"
+                }
+            } finally {
+                // Free RAM: the voice screen keeps its own instance loaded.
+                localProvider.unloadModel()
+                isTesting.value = false
+            }
+        }
+    }
+
+    override fun onCleared() {
+        localProvider.cancel()
+        super.onCleared()
     }
 }
 
@@ -113,6 +210,9 @@ fun ModelSettingsScreen(
     val isDownloading    by vm.isDownloading.collectAsState()
     val statusMessage    by vm.statusMessage.collectAsState()
     val modelValid       by vm.modelValid.collectAsState()
+    val nativeAvailable  by vm.nativeAvailable.collectAsState()
+    val testResult       by vm.testResult.collectAsState()
+    val isTesting        by vm.isTesting.collectAsState()
     val freeSpaceGb      = vm.modelRepo.getFreeSpaceBytes() / (1024 * 1024 * 1024)
 
     Scaffold(
@@ -157,10 +257,29 @@ fun ModelSettingsScreen(
                     Text(statusMessage, fontSize = 13.sp, color = if (modelValid) Color(0xFF16A34A) else Color(0xFF78716C))
                 }
 
+                Spacer(Modifier.height(8.dp))
+                Text("Modelo", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF44403C))
+                LocalModelCatalog.ALL.forEach { spec ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        RadioButton(
+                            selected = vm.selectedModel.id == spec.id,
+                            onClick = { vm.selectModel(spec) },
+                            enabled = !isDownloading && !isTesting,
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text("${spec.displayName} · ${spec.sizeBytes / (1024 * 1024)} MB", fontSize = 13.sp)
+                            Text(spec.notes, fontSize = 11.sp, color = Color(0xFF78716C))
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
-                Text("Modelo: ${vm.settings.localModelFileName}", fontSize = 12.sp, color = Color(0xFF78716C))
                 Text("Espacio libre: ${freeSpaceGb}GB", fontSize = 12.sp, color = Color(0xFF78716C))
-                Text("Motor: llama.cpp (NDK pendiente)", fontSize = 12.sp, color = Color(0xFF78716C))
+                Text(
+                    if (nativeAvailable) "Motor: llama.cpp (NDK) disponible"
+                    else "Motor: llama.cpp no disponible para esta CPU (${android.os.Build.SUPPORTED_ABIS.firstOrNull()})",
+                    fontSize = 12.sp,
+                    color = if (nativeAvailable) Color(0xFF16A34A) else Color(0xFFD97706),
+                )
 
                 Spacer(Modifier.height(8.dp))
 
@@ -177,6 +296,7 @@ fun ModelSettingsScreen(
                     } else {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Green800)
                     }
+                    TextButton(onClick = { vm.cancelDownload() }) { Text("Pausar descarga") }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!modelValid) {
@@ -186,22 +306,34 @@ fun ModelSettingsScreen(
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Descargar modelo (~1.1 GB)")
+                                Text("Descargar (${vm.selectedModel.sizeBytes / (1024 * 1024)} MB)")
                             }
                         } else {
-                            OutlinedButton(onClick = { vm.deleteModel() }) {
+                            Button(
+                                onClick = { vm.testModel() },
+                                enabled = nativeAvailable && !isTesting,
+                                colors = ButtonDefaults.buttonColors(containerColor = Green800),
+                            ) {
+                                Text(if (isTesting) "Probando…" else "Probar modelo")
+                            }
+                            OutlinedButton(onClick = { vm.deleteModel() }, enabled = !isTesting) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Eliminar modelo")
+                                Text("Eliminar")
                             }
                         }
                     }
                 }
 
+                testResult?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, fontSize = 12.sp, color = Color(0xFF44403C))
+                }
+
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "⚠️ La biblioteca nativa llama.cpp aún no está compilada. " +
-                    "Una vez compilada con NDK, la IA funcionará completamente sin conexión.",
+                    "La descarga se hace una sola vez (Wi-Fi recomendado). Después, la IA " +
+                    "funciona completamente sin conexión en el dispositivo.",
                     fontSize = 11.sp, color = Color(0xFF78716C),
                 )
             }
