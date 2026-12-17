@@ -89,6 +89,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     val mode             = MutableStateFlow(VoiceMode.IDLE)
     val partialText      = MutableStateFlow("")
     val messages         = MutableStateFlow<List<ChatMessage>>(emptyList())
+    internal val localStartup = LocalModelStartup()
     val aiProviderStatus = MutableStateFlow(AIProviderStatus.UNKNOWN)
 
     private var tables: List<Table> = emptyList()
@@ -173,6 +174,8 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun releaseVoice() {
+        localStartup.reset()
+        aiProviderStatus.value = AIProviderStatus.UNKNOWN
         localProvider.release()
         ollamaProvider.cancel()
         ttsReady = false
@@ -295,7 +298,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun selectProvider(): AIProvider {
         val pref = aiSettings.preferredProvider
         if (pref == "local" || pref == "auto") {
-            if (checked { localProvider.warmUp() }) {
+            if (startLocalModel()) {
                 aiProviderStatus.value = AIProviderStatus.LOCAL_LLAMA
                 return localProvider
             }
@@ -309,9 +312,17 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         throw NoAIProviderAvailableException()
     }
 
+    private suspend fun startLocalModel(): Boolean = localStartup.start(
+        fileReady = ModelProvisioner.state.value is ModelState.Ready,
+        warmUp = localProvider::warmUp,
+    )
+
     private suspend fun detectProviderStatus(): AIProviderStatus {
-        if (checked { localProvider.warmUp() }) return AIProviderStatus.LOCAL_LLAMA
-        if (checked { ollamaProvider.isAvailable() }) return AIProviderStatus.OLLAMA
+        val pref = aiSettings.preferredProvider
+        if ((pref == "local" || pref == "auto") && startLocalModel()) return AIProviderStatus.LOCAL_LLAMA
+        if ((pref == "ollama" || pref == "auto") && checked { ollamaProvider.isAvailable() }) {
+            return AIProviderStatus.OLLAMA
+        }
         return AIProviderStatus.UNAVAILABLE
     }
 
