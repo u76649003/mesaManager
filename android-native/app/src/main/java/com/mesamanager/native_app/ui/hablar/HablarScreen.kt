@@ -67,9 +67,7 @@ fun VoiceFab(
     val currentMode by vm.mode.collectAsState()
     val mode = if (hasPermission) currentMode else VoiceMode.IDLE
     val owner = LocalLifecycleOwner.current
-    var resumed by remember { mutableStateOf(false) }
-
-    val recognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
+    val session = remember(owner, vm) { VoiceSession(vm::stopVoice) }
 
     fun buildIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -80,72 +78,60 @@ fun VoiceFab(
     }
 
     fun startListening() {
-        if (resumed && hasPermission && vm.mode.value == VoiceMode.IDLE) {
-            recognizer.stopListening()   // safety: cancel any lingering session first
+        if (!hasPermission || vm.mode.value != VoiceMode.IDLE) return
+        val token = session.begin() ?: return
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }
+            .getOrElse { session.stop(); return }
+        session.closeCapture = {
+            runCatching { recognizer.cancel() }
+            runCatching { recognizer.destroy() }
+        }
+        try {
             vm.onStartListening()
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(p: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rms: Float) {}
+                override fun onBufferReceived(b: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(e: Int) {
+                    if (!session.finishCapture(token)) return
+                    if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) vm.hasMicPermission.value = false
+                    vm.onRecognitionError()
+                }
+                override fun onResults(r: Bundle?) {
+                    if (!session.finishCapture(token)) return
+                    val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                    vm.onCommandReceived(text)
+                }
+                override fun onPartialResults(r: Bundle?) {
+                    if (!session.accepts(token)) return
+                    vm.onPartialResult(r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
+                }
+                override fun onEvent(t: Int, p: Bundle?) {}
+            })
             recognizer.startListening(buildIntent())
+        } catch (_: RuntimeException) {
+            session.stop()
         }
     }
-
-    recognizer.setRecognitionListener(object : RecognitionListener {
-        override fun onReadyForSpeech(p: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rms: Float) {}
-        override fun onBufferReceived(b: ByteArray?) {}
-        override fun onEndOfSpeech() {}
-        override fun onError(e: Int) {
-            if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) vm.hasMicPermission.value = false
-            vm.onRecognitionError()
-        }
-        override fun onResults(r: Bundle?) {
-            val text = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-            vm.onCommandReceived(text)
-        }
-        override fun onPartialResults(r: Bundle?) {
-            vm.onPartialResult(r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
-        }
-        override fun onEvent(t: Int, p: Bundle?) {}
-    })
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         vm.hasMicPermission.value = granted
     }
 
-    DisposableEffect(owner, recognizer) {
+    DisposableEffect(owner, session) {
         val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> {
-                    vm.hasMicPermission.value = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                    resumed = true
-                }
-                Lifecycle.Event.ON_PAUSE -> {
-                    resumed = false
-                    recognizer.cancel()
-                    if (vm.mode.value == VoiceMode.LISTENING) vm.onRecognitionError()
-                }
-                else -> Unit
+            session.onEvent(event)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.hasMicPermission.value = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
-            recognizer.destroy()
-            if (vm.mode.value == VoiceMode.LISTENING) vm.onRecognitionError()
-        }
-    }
-
-    // Stop recognizer while processing/speaking to prevent self-listening
-    LaunchedEffect(mode, hasPermission, resumed) {
-        if (!resumed || !hasPermission) return@LaunchedEffect
-        when (mode) {
-            VoiceMode.PROCESSING, VoiceMode.SPEAKING -> recognizer.stopListening()
-            VoiceMode.IDLE -> {
-                // Brief pause before restarting so TTS audio tail doesn't get captured
-                kotlinx.coroutines.delay(600)
-                startListening()
-            }
-            VoiceMode.LISTENING -> { /* already listening */ }
+            session.pause()
         }
     }
 
@@ -295,7 +281,7 @@ fun HablarScreen(
                     item {
                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                                Text(if (hasPermission) "Habla directamente" else "Micrófono desactivado", color = Stone500, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                Text(if (hasPermission) "Pulsa el micrófono para hablar" else "Micrófono desactivado", color = Stone500, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                 Spacer(Modifier.height(4.dp))
                                 Text(if (hasPermission) "Espera a que aparezca «Escuchando»" else "Pulsa el micrófono para dar permiso", color = Stone500, fontSize = 13.sp)
                                 Spacer(Modifier.height(16.dp))
@@ -369,7 +355,7 @@ fun HablarScreen(
             ) {
                 Text(
                     text = when (mode) {
-                        VoiceMode.IDLE       -> if (hasPermission) "Preparando micrófono…" else "Sin permiso de micrófono"
+                        VoiceMode.IDLE       -> if (hasPermission) "Pulsa para hablar" else "Sin permiso de micrófono"
                         VoiceMode.LISTENING  -> "Escuchando…"
                         VoiceMode.PROCESSING -> "Procesando…"
                         VoiceMode.SPEAKING   -> "Respondiendo…"

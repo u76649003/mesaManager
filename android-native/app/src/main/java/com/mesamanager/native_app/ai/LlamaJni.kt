@@ -44,12 +44,14 @@ object LlamaJni {
 
     // ── JNI declarations (implemented in src/main/cpp/llama_jni.cpp) ──────────
 
+    external fun allocate(): Long
+
     /**
      * Loads a GGUF model and creates an inference context.
      * @param threads CPU threads (0 = auto: cores-2, clamped to 2..4)
      * @return opaque handle (!= 0 on success, 0 on failure)
      */
-    external fun init(modelPath: String, contextSize: Int, threads: Int): Long
+    external fun init(handle: Long, modelPath: String, contextSize: Int, threads: Int): Long
 
     /**
      * Formats the conversation with the model's built-in chat template and
