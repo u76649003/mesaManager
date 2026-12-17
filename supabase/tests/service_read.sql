@@ -170,6 +170,13 @@ BEGIN
       OR NOT EXISTS (SELECT FROM tables WHERE id = fixture.desk AND status = 'cleaning') THEN
       RAISE EXCEPTION 'Unsafe release';
     END IF;
+    -- Agenda does not assign a desk when seating a confirmed reservation.
+    created := ui_create_reservation(payload - 'table_id');
+    target := (created->>'id')::uuid;
+    PERFORM pg_temp.expect_rejection(target, 'seated');
+    IF NOT EXISTS (SELECT FROM reservations WHERE id = target AND status = 'confirmed') THEN
+      RAISE EXCEPTION 'Unexpected state after seating without a desk';
+    END IF;
     RESET ROLE;
   END LOOP;
 END $$;

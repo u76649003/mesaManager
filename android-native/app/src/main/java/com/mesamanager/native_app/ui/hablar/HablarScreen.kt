@@ -206,6 +206,7 @@ fun HablarScreen(
     val partialText    by vm.partialText.collectAsState()
     val messages       by vm.messages.collectAsState()
     val aiStatus       by vm.aiProviderStatus.collectAsState()
+    val startupNotice by vm.localStartup.notice.collectAsState()
     val listState      = rememberLazyListState()
     val scope          = rememberCoroutineScope()
 
@@ -218,7 +219,7 @@ fun HablarScreen(
         "OLLAMA"         -> "Ollama"
         "FALLBACK_REGEX" -> "Básico"
         "UNAVAILABLE"    -> "Sin IA"
-        else             -> "..."
+        else             -> if (mode == VoiceMode.IDLE) "En espera" else "Iniciando…"
     }
     val chipColor = providerColor[aiStatus.name] ?: Color(0xFF9CA3AF)
 
@@ -269,6 +270,15 @@ fun HablarScreen(
                 .padding(innerPadding),
         ) {
             (modelState as? ModelState.Unavailable)?.let { AssistantUnavailableBanner(it) }
+            if (modelState is ModelState.Ready) {
+                startupNotice?.let { message ->
+                    Text(
+                        message,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
             // Chat history
             LazyColumn(
                 state = listState,

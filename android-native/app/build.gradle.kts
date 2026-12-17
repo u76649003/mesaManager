@@ -67,6 +67,17 @@ android {
             buildConfigField("String", "MODEL_DELIVERY", "\"pad\"")
         }
         create("direct") {
+            // Explicit USB mode for disposable local Supabase via adb reverse.
+            // Never redirect a hosted project's credentials to a local listener.
+            if (providers.gradleProperty("direct.adbReverse").orNull == "true") {
+                val url = localProps.getProperty("supabase.url", "").trim()
+                require(Regex("""http://(10\.0\.2\.2|127\.0\.0\.1|localhost):[0-9]{1,5}/?""").matches(url)
+                    && url.trimEnd('/').substringAfterLast(':').toInt() in 1..65535) {
+                    "direct.adbReverse requires an explicit local Supabase HTTP URL and port"
+                }
+                val port = url.trimEnd('/').substringAfterLast(':')
+                buildConfigField("String", "SUPABASE_URL", "\"http://127.0.0.1:$port\"")
+            }
             dimension = "distribution"
             buildConfigField("String", "MODEL_DELIVERY", "\"bundled\"")
         }

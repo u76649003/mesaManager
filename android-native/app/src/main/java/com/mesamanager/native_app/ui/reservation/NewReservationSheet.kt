@@ -181,22 +181,13 @@ fun NewReservationSheet(
                         }
                     }
 
-                    // Time picker
-                    OutlinedTextField(
-                        value = selectedTime.take(5),
-                        onValueChange = {},
-                        label = { Text("Hora") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { showTimePicker = true },
-                        readOnly = true,
-                        enabled = false,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            disabledTextColor = MaterialTheme.colorScheme.onSurface,
-                            disabledBorderColor = MaterialTheme.colorScheme.outline,
-                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
+                    OutlinedButton(
+                        onClick = { showTimePicker = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Text(selectedTime.take(5).ifEmpty { "Elegir hora" })
+                    }
 
                     // Room dropdown
                     Box(modifier = Modifier.weight(1f)) {
@@ -223,7 +214,7 @@ fun NewReservationSheet(
                                 DropdownMenuItem(
                                     text = { Text(room.name) },
                                     onClick = {
-                                        viewModel.selectedRoomId.value = room.id
+                                        viewModel.selectRoom(room.id)
                                         showRoomDropdown = false
                                     },
                                 )
@@ -236,7 +227,7 @@ fun NewReservationSheet(
 
                 // 3. Compact floor canvas
                 Text(
-                    "Mesas disponibles",
+                    "Mesas · estado actual. La disponibilidad se comprueba al guardar.",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(bottom = 8.dp),
@@ -322,7 +313,7 @@ fun NewReservationSheet(
                 // 6. Summary
                 if (guestName.isNotBlank() || selectedTableIds.isNotEmpty()) {
                     val selectedTables = roomTables.filter { it.id in selectedTableIds }
-                    val totalCap = selectedTables.sumOf { it.capacity ?: 0 }
+                    val totalCap = selectedTables.sumOf { it.places }
                     val tableLabel = when {
                         selectedTables.isEmpty() -> "Sin mesa asignada"
                         selectedTables.size == 1 -> "Mesa ${selectedTables[0].label}"
@@ -353,7 +344,7 @@ fun NewReservationSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    enabled = uiState !is ReservationUiState.Saving,
+                    enabled = uiState !is ReservationUiState.Saving && guestName.isNotBlank() && selectedTime.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = Green800),
                 ) {
                     if (uiState is ReservationUiState.Saving) {
@@ -473,8 +464,8 @@ fun CompactFloorCanvas(
                 .pointerInput(tables, selectedTableIds) {
                     detectTapGestures { tap ->
                         tables.forEach { table ->
-                            if (table.status == "occupied") return@forEach
-                            val (twRaw, thRaw) = tableDim(table.capacity ?: 2)
+                            if (table.status == "occupied" && table.id !in selectedTableIds) return@forEach
+                            val (twRaw, thRaw) = tableDim(table.places)
                             val tw = twRaw * scale; val th = thRaw * scale
                             val cx = table.position_x * scale + offsetX + tw / 2f
                             val cy = table.position_y * scale + offsetY + th / 2f
@@ -482,14 +473,14 @@ fun CompactFloorCanvas(
                             val dx = tap.x - cx; val dy = tap.y - cy
                             if (kotlin.math.sqrt(dx * dx + dy * dy) <= hitR) {
                                 onTableClick(table.id)
-                                return@forEach
+                                return@detectTapGestures
                             }
                         }
                     }
                 },
         ) {
             tables.forEach { table ->
-                val cap = table.capacity ?: 2
+                val cap = table.places
                 val (twRaw, thRaw) = tableDim(cap)
                 val tw = twRaw * scale; val th = thRaw * scale
                 val isCircle = table.shape != "square" && table.shape != "rectangle"
@@ -497,7 +488,7 @@ fun CompactFloorCanvas(
                 val cx = table.position_x * scale + offsetX + tw / 2f
                 val cy = table.position_y * scale + offsetY + th / 2f
                 val colors = tableColors(table.status ?: "available", isSelected)
-                drawTableFull(table, cx, cy, tw, th, isCircle, isSelected, colors[0], colors[1], colors[2], colors[3], textPaint, subPaint)
+                drawTableFull(table.copy(capacity = cap), cx, cy, tw, th, isCircle, isSelected, colors[0], colors[1], colors[2], colors[3], textPaint, subPaint)
             }
         }
     }
