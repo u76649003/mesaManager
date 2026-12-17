@@ -36,8 +36,6 @@ import com.mesamanager.native_app.ui.floor.buildChairs
 import com.mesamanager.native_app.ui.floor.drawTableFull
 import com.mesamanager.native_app.ui.floor.tableDim
 import com.mesamanager.native_app.ui.floor.tableColors
-import com.mesamanager.native_app.ui.hablar.HablarViewModel
-import com.mesamanager.native_app.ui.hablar.VoiceFab
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
@@ -47,7 +45,7 @@ import kotlin.math.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarViewModel = viewModel()) {
+fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
     val rooms by viewModel.rooms.collectAsState()
     val tables by viewModel.tables.collectAsState()
     val shifts by viewModel.shifts.collectAsState()
@@ -102,20 +100,15 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel(), voiceVm: HablarView
                 },
             )
         },
+        // The voice assistant is opened from the global mic FAB (AppNavigation, AND-006).
         floatingActionButton = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                VoiceFab(vm = voiceVm, size = 52.dp)
-                ExtendedFloatingActionButton(
-                    onClick = { viewModel.openNewReservation() },
-                    containerColor = Green800,
-                    contentColor = Color.White,
-                    icon = { Icon(Icons.Default.Add, "Nueva reserva") },
-                    text = { Text("Nueva reserva") },
-                )
-            }
+            ExtendedFloatingActionButton(
+                onClick = { viewModel.openNewReservation() },
+                containerColor = Green800,
+                contentColor = Color.White,
+                icon = { Icon(Icons.Default.Add, "Nueva reserva") },
+                text = { Text("Nueva reserva") },
+            )
         },
     ) { innerPadding ->
         Column(

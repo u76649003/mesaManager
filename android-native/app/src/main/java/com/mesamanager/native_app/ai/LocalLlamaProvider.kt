@@ -1,6 +1,5 @@
 package com.mesamanager.native_app.ai
 
-import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,20 +15,18 @@ private const val MAX_NEW_TOKENS = 256
 
 /**
  * On-device inference provider: llama.cpp via JNI (libllama_jni.so).
- * Works 100% offline once a GGUF model is in filesDir/models/.
+ * Works 100% offline: the GGUF ships with the install (see [ModelProvisioner]).
  *
  * isAvailable() is true when:
- *   - the user enabled the local model (AISettings.localModelEnabled),
- *   - libllama_jni.so exists for this device ABI, and
- *   - the selected GGUF file exists.
+ *   - libllama_jni.so exists for this device ABI (and the CPU is supported), and
+ *   - [ModelProvisioner] has the model file ready.
  *
  * The model is loaded lazily on first use (or eagerly via [loadModel] /
- * [warmUp]) and kept in memory until [unloadModel]. Only one model is loaded
- * at a time; if the user selects another file, the old one is released.
+ * [warmUp]) and kept in memory until [unloadModel].
  */
 class LocalLlamaProvider(
-    private val context: Context,
-    private val settings: AISettings,
+    private val modelFileProvider: () -> File? = { ModelProvisioner.currentModelFile() },
+    private val contextSize: Int = AssistantModel.CONTEXT_SIZE,
 ) : AIProvider {
 
     override val name = "LocalLlamaProvider"
@@ -44,18 +41,13 @@ class LocalLlamaProvider(
     // ── Availability ──────────────────────────────────────────────────────────
 
     override suspend fun isAvailable(): Boolean {
-        if (!settings.localModelEnabled) return false
         if (!LlamaJni.tryLoad()) return false
-        return isModelDownloaded()
+        return isModelPresent()
     }
 
-    fun getModelFile(): File? {
-        val name = settings.localModelFileName
-        if (name.isBlank()) return null
-        return File(context.filesDir, "models/$name")
-    }
+    fun getModelFile(): File? = modelFileProvider()
 
-    fun isModelDownloaded(): Boolean = getModelFile()?.let { it.exists() && it.length() > 0 } == true
+    fun isModelPresent(): Boolean = getModelFile()?.let { it.exists() && it.length() > 0 } == true
 
     fun isModelLoaded(): Boolean = modelHandle != 0L
 
@@ -66,12 +58,12 @@ class LocalLlamaProvider(
     private fun loadLocked(): Boolean {
         val modelFile = getModelFile() ?: return false
         if (modelHandle != 0L && loadedFileName == modelFile.name) return true
-        if (modelHandle != 0L) freeLocked()  // model selection changed
+        if (modelHandle != 0L) freeLocked()  // model file moved (e.g. copy → asset pack)
         if (!modelFile.exists()) return false
         if (!LlamaJni.tryLoad()) return false
 
         val t0 = System.currentTimeMillis()
-        val handle = LlamaJni.init(modelFile.absolutePath, settings.localContextSize, 0)
+        val handle = LlamaJni.init(modelFile.absolutePath, contextSize, 0)
         return if (handle != 0L) {
             modelHandle = handle
             loadedFileName = modelFile.name

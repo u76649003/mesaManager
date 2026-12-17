@@ -15,39 +15,32 @@ import java.io.File
 /**
  * End-to-end test of the NDK llama.cpp engine with a real GGUF model, fully offline.
  *
- * Setup (model is NOT bundled in the APK):
- *   adb push qwen2.5-0.5b-instruct-q4_k_m.gguf /data/local/tmp/
+ * Setup (debug builds do not bundle the model):
+ *   adb push tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf /data/local/tmp/
  *   ./gradlew -Pllama.abis=x86_64 :app:connectedDebugAndroidTest   (emulator)
  *   ./gradlew :app:connectedDebugAndroidTest                         (arm device)
  *
- * The test copies the model into the app's filesDir/models (same place the
- * in-app downloader writes to) and drives LocalLlamaProvider exactly like
+ * The test copies the model into noBackupFilesDir/models (same place ModelProvisioner
+ * installs it for the direct APK) and drives LocalLlamaProvider exactly like
  * HablarViewModel does. Skipped (not failed) when no model was pushed.
  */
 @RunWith(AndroidJUnit4::class)
 class LocalLlamaInstrumentedTest {
 
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-    private val spec = LocalModelCatalog.QWEN25_05B
-    private lateinit var settings: AISettings
     private lateinit var provider: LocalLlamaProvider
 
     @Before
     fun setUp() {
         assumeTrue("libllama_jni.so not available for this ABI", LlamaJni.tryLoad())
-        val modelsDir = File(ctx.filesDir, "models").apply { mkdirs() }
-        val target = File(modelsDir, spec.fileName)
-        if (!target.exists()) {
-            val pushed = File("/data/local/tmp/${spec.fileName}")
-            assumeTrue("Push ${spec.fileName} to /data/local/tmp first", pushed.canRead())
-            pushed.copyTo(target)
+        val target = File(ctx.noBackupFilesDir, AssistantModel.ASSET_PATH)
+        if (!AssistantModel.isValidModelFile(target)) {
+            val pushed = File("/data/local/tmp/${AssistantModel.FILE_NAME}")
+            assumeTrue("Push ${AssistantModel.FILE_NAME} to /data/local/tmp first", pushed.canRead())
+            target.parentFile?.mkdirs()
+            pushed.copyTo(target, overwrite = true)
         }
-        settings = AISettings(ctx).apply {
-            localModelEnabled = true
-            localModelFileName = spec.fileName
-            localContextSize = 2048
-        }
-        provider = LocalLlamaProvider(ctx, settings)
+        provider = LocalLlamaProvider({ target })
         Log.i(TAG, "systemInfo: ${LlamaJni.systemInfo()}")
     }
 

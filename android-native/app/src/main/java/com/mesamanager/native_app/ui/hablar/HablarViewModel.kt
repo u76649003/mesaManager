@@ -12,6 +12,8 @@ import com.mesamanager.native_app.ai.AIResponse
 import com.mesamanager.native_app.ai.AISettings
 import com.mesamanager.native_app.ai.ConversationManager
 import com.mesamanager.native_app.ai.LocalLlamaProvider
+import com.mesamanager.native_app.ai.ModelProvisioner
+import com.mesamanager.native_app.ai.ModelState
 import com.mesamanager.native_app.ai.LocalPromptAdapter
 import com.mesamanager.native_app.ai.NoAIProviderAvailableException
 import com.mesamanager.native_app.ai.OllamaProvider
@@ -29,6 +31,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.datetime.Clock
@@ -72,7 +76,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ── AI layer ──────────────────────────────────────────────────────────────
     private val aiSettings      = AISettings(app.applicationContext)
     private val ollamaProvider  = OllamaProvider(aiSettings)
-    private val localProvider   = LocalLlamaProvider(app.applicationContext, aiSettings)
+    private val localProvider   = LocalLlamaProvider()
     private val conversation    = ConversationManager()
     private val toolExecutor    = ToolExecutor(floorRepo, reservationRepo)
 
@@ -129,12 +133,19 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Probe AI availability at startup and preload the on-device model so the
         // first voice command does not pay the model load time (works offline).
+        // The model may still be arriving (Play Asset Delivery / first-run copy):
+        // re-probe every time ModelProvisioner reports a new ready file.
         viewModelScope.launch {
-            aiProviderStatus.value = detectProviderStatus()
-            if (aiProviderStatus.value == AIProviderStatus.LOCAL_LLAMA) {
-                val ok = localProvider.warmUp()
-                Log.i(TAG, "Local model warm-up: ${if (ok) "OK" else "failed"}")
-            }
+            ModelProvisioner.state
+                .map { (it as? ModelState.Ready)?.file }
+                .distinctUntilChanged()
+                .collect {
+                    aiProviderStatus.value = detectProviderStatus()
+                    if (aiProviderStatus.value == AIProviderStatus.LOCAL_LLAMA) {
+                        val ok = localProvider.warmUp()
+                        Log.i(TAG, "Local model warm-up: ${if (ok) "OK" else "failed"}")
+                    }
+                }
         }
         // Session timeout watchdog
         viewModelScope.launch {

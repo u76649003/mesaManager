@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Settings
@@ -36,6 +37,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mesamanager.native_app.ai.ModelProvisioner
+import com.mesamanager.native_app.ai.ModelState
 import com.mesamanager.native_app.ui.theme.Green800
 import com.mesamanager.native_app.ui.theme.Stone50
 import com.mesamanager.native_app.ui.theme.Stone500
@@ -208,7 +211,9 @@ fun VoiceFab(
 fun HablarScreen(
     vm: HablarViewModel = viewModel(),
     onOpenSettings: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
 ) {
+    val modelState by ModelProvisioner.state.collectAsState()
     val hasPermission by vm.hasMicPermission.collectAsState()
     val currentMode by vm.mode.collectAsState()
     val mode = if (hasPermission) currentMode else VoiceMode.IDLE
@@ -235,6 +240,13 @@ fun HablarScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Asistente de voz", fontWeight = FontWeight.Bold, color = Color.White) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = Color.White)
+                        }
+                    }
+                },
                 actions = {
                     // AI provider status chip
                     Surface(
@@ -252,7 +264,7 @@ fun HablarScreen(
                     }
                     if (onOpenSettings != null) {
                         IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = "Config IA", tint = Color.White)
+                            Icon(Icons.Default.Settings, contentDescription = "Ajustes del asistente", tint = Color.White)
                         }
                     }
                 },
@@ -261,11 +273,16 @@ fun HablarScreen(
         },
         containerColor = Stone50,
     ) { innerPadding ->
+        if (modelState.isPreparing()) {
+            AssistantPreparing(modelState, Modifier.fillMaxSize().padding(innerPadding))
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            (modelState as? ModelState.Unavailable)?.let { AssistantUnavailableBanner(it) }
             // Chat history
             LazyColumn(
                 state = listState,
@@ -368,6 +385,91 @@ fun HablarScreen(
                 )
                 Spacer(Modifier.height(16.dp))
                 VoiceFab(vm = vm, size = 72.dp)
+            }
+        }
+    }
+}
+
+// ── Model preparation (AND-006) ───────────────────────────────────────────────
+
+private fun ModelState.isPreparing() =
+    this is ModelState.Checking || this is ModelState.Preparing || this is ModelState.NeedsConfirmation
+
+/** "Preparando el asistente… X%" while the asset pack / first-run copy is not finished. */
+@Composable
+fun AssistantPreparing(state: ModelState, modifier: Modifier = Modifier) {
+    val confirmLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { ModelProvisioner.retry() }
+    val percent = (state as? ModelState.Preparing)?.percent
+    Column(
+        modifier = modifier.padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            if (percent != null) "Preparando el asistente… $percent%" else "Preparando el asistente…",
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            color = Green800,
+        )
+        Spacer(Modifier.height(16.dp))
+        if (percent != null) {
+            LinearProgressIndicator(
+                progress = { percent / 100f },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = Green800,
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = Green800,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            when (state) {
+                is ModelState.Preparing -> state.detail
+                is ModelState.NeedsConfirmation -> state.detail
+                else -> "Comprobando el modelo de voz"
+            },
+            color = Stone500,
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Solo ocurre una vez. Después el asistente funciona sin conexión.",
+            color = Stone500,
+            fontSize = 12.sp,
+        )
+        if (state is ModelState.NeedsConfirmation) {
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = { ModelProvisioner.showConfirmation(confirmLauncher) },
+                colors = ButtonDefaults.buttonColors(containerColor = Green800),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Continuar descarga") }
+        }
+    }
+}
+
+@Composable
+private fun AssistantUnavailableBanner(state: ModelState.Unavailable) {
+    Surface(color = Color(0xFFFEF3C7), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "${state.reason} Mientras tanto funcionan los comandos básicos.",
+                color = Color(0xFF92400E),
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.canRetry) {
+                TextButton(onClick = { ModelProvisioner.retry() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Reintentar")
+                }
             }
         }
     }

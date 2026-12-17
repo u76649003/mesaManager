@@ -5,7 +5,8 @@ import android.content.SharedPreferences
 
 /**
  * Persistent AI configuration stored in SharedPreferences.
- * Avoids hardcoding Ollama URL or model names.
+ * Avoids hardcoding Ollama URL or model names. The on-device model is fixed
+ * (see AssistantModel) and has no user-facing settings.
  */
 class AISettings(context: Context) {
 
@@ -30,21 +31,6 @@ class AISettings(context: Context) {
         get() = prefs.getBoolean("ollama_enabled", true)
         set(v) = prefs.edit().putBoolean("ollama_enabled", v).apply()
 
-    // ── Local llama.cpp ───────────────────────────────────────────────────────
-
-    var localModelFileName: String
-        get() = prefs.getString("local_model_file", DEFAULT_MODEL_FILENAME) ?: DEFAULT_MODEL_FILENAME
-        set(v) = prefs.edit().putString("local_model_file", v).apply()
-
-    /** Enabled by default: the local provider is still only used once a GGUF file exists. */
-    var localModelEnabled: Boolean
-        get() = prefs.getBoolean("local_model_enabled", true)
-        set(v) = prefs.edit().putBoolean("local_model_enabled", v).apply()
-
-    var localContextSize: Int
-        get() = prefs.getInt("local_context_size", DEFAULT_CONTEXT_SIZE)
-        set(v) = prefs.edit().putInt("local_context_size", v).apply()
-
     // ── Provider preference ───────────────────────────────────────────────────
 
     /**
@@ -60,9 +46,5 @@ class AISettings(context: Context) {
         const val DEFAULT_OLLAMA_URL = "http://10.0.2.2:11434"
         const val DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b"
         const val DEFAULT_CONTEXT_SIZE = 2048
-        // Default on-device model — see LocalModelCatalog for the full list.
-        val DEFAULT_MODEL_FILENAME = LocalModelCatalog.DEFAULT.fileName
-        val DEFAULT_MODEL_URL = LocalModelCatalog.DEFAULT.url
-        val DEFAULT_MODEL_SIZE_BYTES: Long = LocalModelCatalog.DEFAULT.sizeBytes
     }
 }

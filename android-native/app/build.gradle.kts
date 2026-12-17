@@ -55,6 +55,31 @@ android {
         }
     }
 
+    // AND-006: distribution channels for the on-device assistant model.
+    //  - play:   .aab for Play Store; model in the "ai_model" asset pack (fast-follow).
+    //            ./gradlew :app:bundlePlayRelease
+    //  - direct: .apk outside Play Store; model packaged inside the APK assets.
+    //            ./gradlew :app:assembleDirectRelease
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("String", "MODEL_DELIVERY", "\"pad\"")
+        }
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("String", "MODEL_DELIVERY", "\"bundled\"")
+        }
+    }
+    assetPacks += ":ai_model"
+    sourceSets {
+        getByName("direct") { assets.srcDir("../ai_model/src/main/assets") }
+    }
+    androidResources {
+        // GGUF is already quantised: storing it uncompressed makes the first-run copy a plain stream.
+        noCompress += "gguf"
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -115,6 +140,9 @@ dependencies {
 
     implementation("io.ktor:ktor-client-android:3.0.3")
 
+    // Play Asset Delivery: fast-follow pack with the assistant model (flavor "play").
+    implementation("com.google.android.play:asset-delivery:2.2.2")
+
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
@@ -125,4 +153,11 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+}
+
+// Release artefacts must ship the model: fetch + verify it before building them.
+tasks.configureEach {
+    if (name == "prePlayReleaseBuild" || name == "preDirectReleaseBuild") {
+        dependsOn(":ai_model:fetchAiModel")
+    }
 }

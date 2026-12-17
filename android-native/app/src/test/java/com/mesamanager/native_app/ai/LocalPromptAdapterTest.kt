@@ -146,11 +146,10 @@ class LocalPromptAdapterTest {
     }
 
     @Test
-    fun `catalog default is consistent with settings`() {
-        assertEquals(LocalModelCatalog.DEFAULT.fileName, AISettings.DEFAULT_MODEL_FILENAME)
-        LocalModelCatalog.ALL.forEach {
-            assertEquals(64, it.sha256.length)
-            assertTrue(it.url.endsWith(it.fileName))
-        }
+    fun `assistant model metadata is consistent`() {
+        assertEquals(64, AssistantModel.SHA256.length)
+        assertTrue(AssistantModel.FILE_NAME.endsWith(".gguf"))
+        assertTrue(AssistantModel.ASSET_PATH.endsWith(AssistantModel.FILE_NAME))
+        assertTrue(AssistantModel.FILE_NAME.contains(AssistantModel.QUANTIZATION))
     }
 }
