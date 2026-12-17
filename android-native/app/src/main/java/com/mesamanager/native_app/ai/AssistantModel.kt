@@ -11,11 +11,11 @@ import java.io.RandomAccessFile
  * Keep [FILE_NAME], [SIZE_BYTES] and [SHA256] in sync with ai_model/build.gradle.kts.
  */
 object AssistantModel {
-    const val DISPLAY_NAME = "TinyLlama 1.1B Chat v1.0"
+    const val DISPLAY_NAME = "Qwen2.5 0.5B Instruct"
     const val QUANTIZATION = "Q4_K_M"
-    const val FILE_NAME = "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"
-    const val SIZE_BYTES = 668_788_096L
-    const val SHA256 = "9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0"
+    const val FILE_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    const val SIZE_BYTES = 491_400_032L
+    const val SHA256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
     const val CONTEXT_SIZE = 2048
 
     /** Asset pack name (ai_model/build.gradle.kts) and path of the GGUF inside its assets. */

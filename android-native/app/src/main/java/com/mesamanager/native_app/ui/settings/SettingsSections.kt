@@ -1,21 +1,25 @@
 package com.mesamanager.native_app.ui.settings
 
 /**
- * Sections of the Ajustes tab (AND-006), in the order approved by the founder.
- * Content mirrors the web settings page (src/app/dashboard/settings/page.tsx),
- * grouped by the area of the app each setting affects.
+ * Configuration sections (AND-006). Content mirrors the web settings page
+ * (src/app/dashboard/settings/page.tsx), grouped by the area of the app it affects.
+ * Reservas and Plano are their own bottom-bar tabs (founder decision); the rest are
+ * listed inside Ajustes, in this order.
  */
-enum class SettingsSection(val key: String, val title: String, val subtitle: String) {
+enum class SettingsSection(val key: String, val title: String, val subtitle: String, val inAjustes: Boolean = true) {
     SERVICIO("servicio", "Servicio", "Tiempo de cortesía de las mesas"),
     AGENDA("agenda", "Agenda", "Turnos y horarios"),
-    RESERVAS("reservas", "Reservas", "Anticipos, Bizum, Stripe y correo"),
-    PLANO("plano", "Plano", "Salas y tipos de mesa"),
+    RESERVAS("reservas", "Reservas", "Anticipos, Bizum, Stripe y correo", inAjustes = false),
+    PLANO("plano", "Plano", "Salas y tipos de mesa", inAjustes = false),
     EQUIPO("equipo", "Equipo", "Tu cuenta y camareros"),
     ASISTENTE("asistente", "Asistente de voz", "Nombre y modelo en el dispositivo"),
     GENERAL("general", "Ajustes", "Restaurante, sesión y versión");
 
     companion object {
-        fun fromKey(key: String?): SettingsSection? = entries.firstOrNull { it.key == key }
+        /** Sections listed in the Ajustes tab. */
+        val AJUSTES: List<SettingsSection> = entries.filter { it.inAjustes }
+
+        fun fromKey(key: String?): SettingsSection? = AJUSTES.firstOrNull { it.key == key }
     }
 }
 

@@ -2,6 +2,7 @@ package com.mesamanager.native_app.ui.navigation
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,6 +31,7 @@ import com.mesamanager.native_app.ui.hablar.HablarScreen
 import com.mesamanager.native_app.ui.service.ServiceScreen
 import com.mesamanager.native_app.ui.settings.SettingsScreen
 import com.mesamanager.native_app.ui.settings.SettingsSection
+import com.mesamanager.native_app.ui.settings.SettingsTabScreen
 import com.mesamanager.native_app.ui.theme.Green800
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -38,6 +40,8 @@ sealed class Screen(val route: String, val label: String, val icon: ImageVector)
     object Login : Screen("login", "Login", Icons.Default.Lock)
     object Service : Screen("service", "Servicio", Icons.Default.TableRestaurant)
     object Agenda : Screen("agenda", "Agenda", Icons.Default.CalendarMonth)
+    object Reservas : Screen("reservas", "Reservas", Icons.AutoMirrored.Filled.EventNote)
+    object Plano : Screen("plano", "Plano", Icons.Default.GridView)
     object Equipo : Screen("equipo", "Equipo", Icons.Default.Group)
     object Ajustes : Screen("ajustes?section={section}", "Ajustes", Icons.Default.Settings) {
         fun withSection(section: SettingsSection) = "ajustes?section=${section.key}"
@@ -48,8 +52,8 @@ sealed class Screen(val route: String, val label: String, val icon: ImageVector)
     object Hablar : Screen("hablar", "Asistente", Icons.Default.Mic)
 }
 
-/** Bottom bar / rail tabs. Hablar is reached through [AssistantFab], not from here. */
-private val mainNavItems = listOf(Screen.Service, Screen.Agenda, Screen.Equipo, Screen.Ajustes)
+/** Bottom bar / rail tabs, in the founder's order. Hablar is reached through [AssistantFab]. */
+private val mainNavItems = listOf(Screen.Service, Screen.Agenda, Screen.Reservas, Screen.Plano, Screen.Equipo, Screen.Ajustes)
 
 private fun Screen.tabRoute() = if (this == Screen.Ajustes) Screen.Ajustes.TAB else route
 
@@ -121,7 +125,8 @@ fun AppNavigation() {
                         mainNavItems.forEach { screen ->
                             NavigationBarItem(
                                 icon = { Icon(screen.icon, contentDescription = screen.label) },
-                                label = { Text(screen.label) },
+                                // Six tabs: keep every label on one line on narrow phones.
+                                label = { Text(screen.label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                                 selected = currentDestination.isOn(screen),
                                 onClick = { navController.openTab(screen.tabRoute()) },
                             )
@@ -180,6 +185,8 @@ private fun AppNavHost(navController: NavHostController, isLoggedIn: Boolean, mo
                 }
             })
         }
+        composable(Screen.Reservas.route) { SettingsTabScreen(SettingsSection.RESERVAS) }
+        composable(Screen.Plano.route) { SettingsTabScreen(SettingsSection.PLANO) }
         composable(Screen.Equipo.route) { EquipoScreen() }
         composable(
             Screen.Ajustes.route,

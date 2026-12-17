@@ -16,7 +16,7 @@ import java.io.File
  * End-to-end test of the NDK llama.cpp engine with a real GGUF model, fully offline.
  *
  * Setup (debug builds do not bundle the model):
- *   adb push tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf /data/local/tmp/
+ *   adb push qwen2.5-0.5b-instruct-q4_k_m.gguf /data/local/tmp/
  *   ./gradlew -Pllama.abis=x86_64 :app:connectedDebugAndroidTest   (emulator)
  *   ./gradlew :app:connectedDebugAndroidTest                         (arm device)
  *

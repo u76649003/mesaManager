@@ -2,13 +2,13 @@ import java.net.URI
 import java.security.MessageDigest
 
 /*
- * Play Asset Delivery pack with the on-device assistant model (TinyLlama 1.1B Chat, GGUF Q4_K_M).
+ * Play Asset Delivery pack with the on-device assistant model (Qwen2.5 0.5B Instruct, GGUF Q4_K_M).
  *
  * - Play Store (flavor "play", .aab): this pack is delivered as fast-follow right after install.
  *   The app reads it from AssetPackManager.getPackLocation("ai_model").assetsPath().
  * - Direct APK (flavor "direct"): the app module adds this same assets dir to the APK.
  *
- * The 638 MB GGUF is not committed: `:ai_model:fetchAiModel` downloads it and verifies the
+ * The 469 MB GGUF is not committed: `:ai_model:fetchAiModel` downloads it and verifies the
  * SHA-256. Release builds depend on that task (see app/build.gradle.kts).
  */
 plugins {
@@ -23,10 +23,10 @@ assetPack {
 }
 
 // Keep in sync with AssistantModel.kt
-val modelFileName = "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"
-val modelUrl = "https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/$modelFileName"
-val modelSha256 = "9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0"
-val modelSize = 668_788_096L
+val modelFileName = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+val modelUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/$modelFileName"
+val modelSha256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+val modelSize = 491_400_032L
 
 tasks.register("fetchAiModel") {
     group = "mesamanager"

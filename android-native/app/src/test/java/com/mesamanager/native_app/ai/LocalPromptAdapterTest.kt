@@ -150,6 +150,6 @@ class LocalPromptAdapterTest {
         assertEquals(64, AssistantModel.SHA256.length)
         assertTrue(AssistantModel.FILE_NAME.endsWith(".gguf"))
         assertTrue(AssistantModel.ASSET_PATH.endsWith(AssistantModel.FILE_NAME))
-        assertTrue(AssistantModel.FILE_NAME.contains(AssistantModel.QUANTIZATION))
+        assertTrue(AssistantModel.FILE_NAME.contains(AssistantModel.QUANTIZATION, ignoreCase = true))
     }
 }

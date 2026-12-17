@@ -12,10 +12,13 @@ class SettingsValidationTest {
     @Test
     fun `sections follow the approved order`() {
         assertEquals(
-            listOf("Servicio", "Agenda", "Reservas", "Plano", "Equipo", "Asistente de voz", "Ajustes"),
-            SettingsSection.entries.map { it.title },
+            listOf("Servicio", "Agenda", "Equipo", "Asistente de voz", "Ajustes"),
+            SettingsSection.AJUSTES.map { it.title },
         )
         assertEquals(SettingsSection.ASISTENTE, SettingsSection.fromKey("asistente"))
+        // Reservas and Plano are bottom-bar tabs, not Ajustes sections.
+        assertNull(SettingsSection.fromKey("reservas"))
+        assertNull(SettingsSection.fromKey("plano"))
         assertNull(SettingsSection.fromKey("nope"))
         assertNull(SettingsSection.fromKey(null))
     }

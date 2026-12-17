@@ -26,10 +26,10 @@ Hay dos sabores de distribución (AND-006):
 | Sabor | Para | Modelo del asistente | Comando |
 |---|---|---|---|
 | `play` | Google Play (.aab) | paquete Play Asset Delivery `ai_model`, *fast-follow* | `./gradlew :app:bundlePlayRelease` |
-| `direct` | APK fuera de Play | dentro de los assets del APK (~640 MB más) | `./gradlew :app:assembleDirectRelease` |
+| `direct` | APK fuera de Play | dentro de los assets del APK (~470 MB más) | `./gradlew :app:assembleDirectRelease` |
 
 Las builds *release* ejecutan antes `:ai_model:fetchAiModel`, que descarga
-`tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf` (638 MB) en `ai_model/src/main/assets/models/`
+`qwen2.5-0.5b-instruct-q4_k_m.gguf` (469 MB) en `ai_model/src/main/assets/models/`
 y comprueba su SHA-256. El GGUF nunca se commitea (está en `.gitignore`).
 
 APK de prueba (sin modelo salvo que se haya ejecutado `fetchAiModel`):
@@ -77,7 +77,7 @@ la app detecta la falta de soporte y usa Ollama / NLP regex sin cerrarse.
 ### Tests
 ```bash
 ./gradlew :app:testPlayDebugUnitTest                   # JVM: prompts, modelo, ajustes
-adb push tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf /data/local/tmp/
+adb push qwen2.5-0.5b-instruct-q4_k_m.gguf /data/local/tmp/
 ./gradlew -Pllama.abis=x86_64 :app:connectedDirectDebugAndroidTest   # inferencia real en emulador
 ```
 

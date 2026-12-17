@@ -79,7 +79,7 @@ fun SettingsScreen(
         mutableStateOf(initialSection ?: if (isTablet) SettingsSection.SERVICIO.key else null)
     }
     val selected = SettingsSection.fromKey(selectedKey)
-        ?: if (isTablet) SettingsSection.SERVICIO else null
+        ?: if (isTablet) SettingsSection.AJUSTES.first() else null
 
     val settings by vm.settings.collectAsState()
     val isLoading by vm.isLoading.collectAsState()
@@ -138,6 +138,37 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * Reservas and Plano bottom-bar tabs (AND-006): same content and permissions as the
+ * web settings for those areas, shown as a full screen instead of inside Ajustes.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsTabScreen(section: SettingsSection, vm: SettingsViewModel = viewModel()) {
+    val settings by vm.settings.collectAsState()
+    val isLoading by vm.isLoading.collectAsState()
+    val error by vm.errorMessage.collectAsState()
+    val info by vm.infoMessage.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(info) { info?.let { snackbar.showSnackbar(it); vm.infoMessage.value = null } }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(section.title, fontWeight = FontWeight.Bold, color = Color.White) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = FAB_CLEARANCE)) },
+        containerColor = Stone50,
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (isLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Green800)
+            error?.let { ErrorBanner(it, onRetry = vm::load) }
+            SectionDetail(section, settings, vm, onOpenEquipo = {})
+        }
+    }
+}
+
 @Composable
 private fun ErrorBanner(message: String, onRetry: () -> Unit) {
     Surface(color = Color(0xFFFEE2E2), modifier = Modifier.fillMaxWidth()) {
@@ -151,7 +182,7 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit) {
 @Composable
 private fun SectionList(selected: SettingsSection?, onSelect: (SettingsSection) -> Unit, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
-        items(SettingsSection.entries) { section ->
+        items(SettingsSection.AJUSTES) { section ->
             val isSelected = section == selected
             Row(
                 modifier = Modifier

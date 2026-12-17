@@ -10,6 +10,7 @@ import com.mesamanager.native_app.ai.AIMessage
 import com.mesamanager.native_app.ai.AIProvider
 import com.mesamanager.native_app.ai.AIResponse
 import com.mesamanager.native_app.ai.AISettings
+import com.mesamanager.native_app.ai.DataQueryGuard
 import com.mesamanager.native_app.ai.ConversationManager
 import com.mesamanager.native_app.ai.LocalLlamaProvider
 import com.mesamanager.native_app.ai.ModelProvisioner
@@ -234,6 +235,10 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             return handleConfirmationVoice(command, pending)
         }
 
+        // A booking proposed by the rule-based NLP (e.g. via DataQueryGuard) is
+        // confirmed there too, not by the model.
+        if (pendingReservation != null) return processWithLegacyNLP(command)
+
         // Try AI pipeline
         return try {
             val provider = selectProvider()
@@ -279,7 +284,15 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         conversation.addUserMessage(command)
         val request = conversation.buildRequest(tools = ToolRegistry.ALL)
 
-        return when (val response = provider.chat(request)) {
+        val response = provider.chat(request)
+        if (response is AIResponse.Text && provider === localProvider && DataQueryGuard.isDataQuery(command)) {
+            // Untrusted: the on-device model answered a data request without a tool.
+            Log.i(TAG, "Local model answered a data request without tools — using rule-based NLP")
+            val answer = processWithLegacyNLP(command)
+            conversation.addAssistantMessage(answer)
+            return answer
+        }
+        return when (response) {
             is AIResponse.Text -> {
                 conversation.addAssistantMessage(response.content)
                 response.content

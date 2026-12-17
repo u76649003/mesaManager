@@ -32,6 +32,6 @@ class AssistantModelTest {
 
     @Test
     fun `formats size in MB`() {
-        assertEquals("638 MB", AssistantModel.formatSize())
+        assertEquals("469 MB", AssistantModel.formatSize())
     }
 }
