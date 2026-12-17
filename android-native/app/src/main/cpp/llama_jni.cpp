@@ -200,8 +200,13 @@ int decodeTokens(LlamaSession& s, llama_batch_ext* batch, const std::vector<llam
 extern "C" {
 
 JNIEXPORT jlong JNICALL
+Java_com_mesamanager_native_1app_ai_LlamaJni_allocate(JNIEnv*, jobject) {
+    return reinterpret_cast<jlong>(new LlamaSession());
+}
+
+JNIEXPORT jlong JNICALL
 Java_com_mesamanager_native_1app_ai_LlamaJni_init(
-    JNIEnv* env, jobject /*this*/, jstring jModelPath, jint contextSize, jint threads) {
+    JNIEnv* env, jobject /*this*/, jlong handle, jstring jModelPath, jint contextSize, jint threads) {
     if (!cpuSupported()) {
         LOGE("CPU lacks dotprod/fp16 required by this build — refusing to load");
         return 0;
@@ -210,7 +215,10 @@ Java_com_mesamanager_native_1app_ai_LlamaJni_init(
     const std::string path = jstringToStd(env, jModelPath);
     LOGI("init: model=%s ctx=%d threads=%d", path.c_str(), (int) contextSize, (int) threads);
 
+    auto* s = reinterpret_cast<LlamaSession*>(handle);
     llama_model_params mparams = llama_model_default_params();
+    mparams.progress_callback = [](float, void* data) { return !abortCallback(data); };
+    mparams.progress_callback_user_data = s;
     mparams.n_gpu_layers = 0;  // CPU only on Android
     llama_model* model = llama_model_load_from_file(path.c_str(), mparams);
     if (!model) {
@@ -218,7 +226,7 @@ Java_com_mesamanager_native_1app_ai_LlamaJni_init(
         return 0;
     }
 
-    auto* s = new LlamaSession();
+
     s->model = model;
     s->vocab = llama_model_get_vocab(model);
 
@@ -236,8 +244,7 @@ Java_com_mesamanager_native_1app_ai_LlamaJni_init(
     s->ctx = llama_init_from_model(model, cparams);
     if (!s->ctx) {
         LOGE("llama_init_from_model failed");
-        llama_model_free(model);
-        delete s;
+        // Caller owns the session even on failure.
         return 0;
     }
     s->n_ctx   = static_cast<int>(llama_n_ctx(s->ctx));
@@ -264,7 +271,7 @@ Java_com_mesamanager_native_1app_ai_LlamaJni_generate(
     jint maxNewTokens, jfloat temperature, jint seed) {
     auto* s = reinterpret_cast<LlamaSession*>(handle);
     if (!s || !s->ctx) { throwIllegalState(env, "Model not loaded"); return nullptr; }
-    s->cancel.store(false);
+    if (s->cancel.load()) { throwIllegalState(env, "Cancelled"); return nullptr; }
 
     const jsize n = env->GetArrayLength(jRoles);
     if (n != env->GetArrayLength(jContents) || n == 0) {

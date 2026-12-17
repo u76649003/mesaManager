@@ -1,0 +1,32 @@
+# AND-006 · Hablar en primer plano
+
+Probar Direct y Play con el modelo disponible en un dispositivo Android 11 o posterior.
+Conservar el reconocedor y sintetizador predeterminados del sistema. Anotar versión,
+ABI, proveedor de voz, hora del evento y estado de la pantalla. Usar datos ficticios.
+
+1. Comprobar los servicios predeterminados con `adb shell settings get secure voice_recognition_service`
+   y `adb shell settings get secure tts_default_synth`. Verificar dictado y respuesta audible
+   en español desde la app y ausencia de bloqueos AppsFilter para esos servicios en logcat.
+   El manifiesto declara las consultas por acción. Una consulta no instala un motor ausente.
+2. Denegar y conceder el micrófono. La concesión y el retorno a Hablar deben quedar en reposo.
+   Pulsar el micrófono para cada turno.
+3. Repetir cada fila con Inicio, bloqueo físico y cambio de pestaña. Volver de inmediato
+   y repetir esperando 30 segundos antes de volver.
+
+| Fase al interrumpir | Cómo provocarla | Comprobación tras salir |
+| --- | --- | --- |
+| Escucha | Pulsar y mantener silencio o dictar parcialmente | Se cierra la grabación y se descarta el parcial |
+| Carga | Primera pulsación en frío antes de init OK | La carga se cancela y la sesión asignada se libera |
+| Inferencia | Preguntar por mesas libres y esperar generate en logcat | Cesa la decodificación, sin respuesta ni ejecución tardía |
+| Respuesta | Interrumpir una frase larga audible | Se corta la locución y no se reactiva la escucha |
+
+4. Contrastar el reloj del evento con dumpsys audio, appops RECORD_AUDIO de la app **y del motor**,
+   y logcat LlamaJni. Distinguir grabaciones activas de entradas históricas. Comprobar
+   `free: session released` para cada sesión asignada cuando termine la llamada nativa.
+   Repetir diez veces con retorno rápido para detectar bloqueos, ANR o cierres.
+5. Tras volver, observar 30 segundos sin tocar. No debe haber escucha, calentamiento,
+   nueva respuesta ni audio. Una pulsación nueva debe admitir una consulta completa.
+   Confirmar que no se conservan acciones pendientes tras salir.
+
+La cancelación nativa es cooperativa. La liberación espera fuera del hilo principal a que
+llama.cpp devuelva el control. Una operación remota ya aceptada no se revierte al cancelar.

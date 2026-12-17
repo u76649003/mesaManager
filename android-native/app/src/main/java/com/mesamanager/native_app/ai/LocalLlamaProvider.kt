@@ -35,14 +35,18 @@ class LocalLlamaProvider(
     @Volatile private var loadedFileName: String? = null
     @Volatile private var cancelRequested = false
 
+    // Only pointer publication, detachment and atomic abort use this monitor.
+    private val gate = Any()
+    private var activeHandle = 0L
+    private var released = false
+
     /** Serialises load / generate / unload: one native call per handle at a time. */
     private val lock = Mutex()
 
     // ── Availability ──────────────────────────────────────────────────────────
 
-    override suspend fun isAvailable(): Boolean {
-        if (!LlamaJni.tryLoad()) return false
-        return isModelPresent()
+    override suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
+        LlamaJni.tryLoad() && isModelPresent()
     }
 
     fun getModelFile(): File? = modelFileProvider()
@@ -56,6 +60,11 @@ class LocalLlamaProvider(
     suspend fun loadModel(): Boolean = withContext(Dispatchers.IO) { lock.withLock { loadLocked() } }
 
     private fun loadLocked(): Boolean {
+        val discard = synchronized(gate) {
+            if (released) return false
+            cancelRequested.also { cancelRequested = false }
+        }
+        if (discard) freeLocked()
         val modelFile = getModelFile() ?: return false
         if (modelHandle != 0L && loadedFileName == modelFile.name) return true
         if (modelHandle != 0L) freeLocked()  // model file moved (e.g. copy → asset pack)
@@ -63,13 +72,25 @@ class LocalLlamaProvider(
         if (!LlamaJni.tryLoad()) return false
 
         val t0 = System.currentTimeMillis()
-        val handle = LlamaJni.init(modelFile.absolutePath, contextSize, 0)
-        return if (handle != 0L) {
+        val allocated = LlamaJni.allocate()
+        synchronized(gate) {
+            activeHandle = allocated
+            if (released || cancelRequested) {
+                activeHandle = 0L
+            }
+        }
+        if (activeHandle == 0L) {
+            LlamaJni.free(allocated)
+            return false
+        }
+        val handle = LlamaJni.init(allocated, modelFile.absolutePath, contextSize, 0)
+        return if (handle != 0L && !cancelRequested) {
             modelHandle = handle
             loadedFileName = modelFile.name
             Log.i(TAG, "Model loaded: ${modelFile.name} in ${System.currentTimeMillis() - t0} ms")
             true
         } else {
+            freeLocked()
             Log.e(TAG, "LlamaJni.init failed for ${modelFile.name}")
             false
         }
@@ -78,8 +99,12 @@ class LocalLlamaProvider(
     suspend fun unloadModel() = withContext(Dispatchers.IO) { lock.withLock { freeLocked() } }
 
     private fun freeLocked() {
-        if (modelHandle != 0L) {
-            LlamaJni.free(modelHandle)
+        val detached = synchronized(gate) {
+            modelHandle = 0L
+            activeHandle.also { activeHandle = 0L }
+        }
+        if (detached != 0L) {
+            LlamaJni.free(detached)
             Log.i(TAG, "Model unloaded: $loadedFileName")
         }
         modelHandle = 0L
@@ -91,6 +116,7 @@ class LocalLlamaProvider(
      * model once the in-flight native call returns (never frees under a running call).
      */
     fun release() {
+        synchronized(gate) { released = true }
         cancel()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { unloadModel() }
     }
@@ -100,14 +126,13 @@ class LocalLlamaProvider(
 
     // ── Inference ─────────────────────────────────────────────────────────────
 
-    override fun cancel() {
+    override fun cancel() = synchronized(gate) {
         cancelRequested = true
-        val h = modelHandle
+        val h = activeHandle
         if (h != 0L) LlamaJni.cancel(h)
     }
 
     override suspend fun chat(request: AIRequest): AIResponse = withContext(Dispatchers.IO) {
-        cancelRequested = false
         lock.withLock {
             if (!loadLocked()) return@withLock AIResponse.Error("Local model not loaded")
 
@@ -135,5 +160,7 @@ class LocalLlamaProvider(
 
     // ── Diagnostics ───────────────────────────────────────────────────────────
 
-    fun getMemoryUsageMb(): Int = modelHandle.let { if (it != 0L) LlamaJni.getMemoryUsageMb(it) else 0 }
+    fun getMemoryUsageMb(): Int = synchronized(gate) {
+        if (modelHandle != 0L) LlamaJni.getMemoryUsageMb(modelHandle) else 0
+    }
 }

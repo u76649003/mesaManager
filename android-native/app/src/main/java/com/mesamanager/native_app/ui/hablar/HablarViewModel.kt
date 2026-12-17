@@ -28,6 +28,9 @@ import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationPayload
 import com.mesamanager.native_app.data.repository.ReservationRepository
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,7 +80,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ── AI layer ──────────────────────────────────────────────────────────────
     private val aiSettings      = AISettings(app.applicationContext)
     private val ollamaProvider  = OllamaProvider(aiSettings)
-    private val localProvider   = LocalLlamaProvider()
+    private lateinit var localProvider: LocalLlamaProvider
     private val conversation    = ConversationManager()
     private val toolExecutor    = ToolExecutor(floorRepo, reservationRepo)
 
@@ -91,7 +94,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private var tables: List<Table> = emptyList()
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var sessionJob: Job? = null
+    private var work: VoiceWork? = null
 
     // Legacy pending reservation — used as fallback when AI is unavailable
     private var pendingReservation: PendingReservation? = null
@@ -121,27 +124,31 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     init {
-        tts = TextToSpeech(app.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("es", "ES")
-                tts?.setSpeechRate(0.9f)
-                tts?.setPitch(1.0f)
-                ttsReady = true
-            }
-        }
         viewModelScope.launch {
             try { tables = floorRepo.getAllTables() } catch (_: Exception) {}
         }
-        // Probe AI availability at startup and preload the on-device model so the
-        // first voice command does not pay the model load time (works offline).
-        // The model may still be arriving (Play Asset Delivery / first-run copy):
-        // re-probe every time ModelProvisioner reports a new ready file.
-        viewModelScope.launch {
+    }
+
+    private fun startVoice() {
+        val session = VoiceWork(viewModelScope.coroutineContext[Job], ::releaseVoice)
+        work = session
+        localProvider = LocalLlamaProvider()
+        val scope = viewModelScope + session.job
+        tts = TextToSpeech(getApplication<Application>()) { status ->
+            scope.launch {
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale("es", "ES")
+                    tts?.setSpeechRate(0.9f)
+                    ttsReady = true
+                }
+            }
+        }
+        scope.launch {
             ModelProvisioner.state
                 .map { (it as? ModelState.Ready)?.file }
                 .distinctUntilChanged()
                 .collect {
-                    aiProviderStatus.value = detectProviderStatus()
+                    aiProviderStatus.value = checked { detectProviderStatus() }
                     if (aiProviderStatus.value == AIProviderStatus.LOCAL_LLAMA) {
                         val ok = localProvider.warmUp()
                         Log.i(TAG, "Local model warm-up: ${if (ok) "OK" else "failed"}")
@@ -149,7 +156,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
         // Session timeout watchdog
-        viewModelScope.launch {
+        scope.launch {
             while (true) {
                 delay(15_000)
                 if (conversation.isSessionTimedOut()) {
@@ -162,7 +169,28 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
+    fun stopVoice() {
+        val session = work ?: return
+        work = null
+        session.stop()
+    }
+
+    private fun releaseVoice() {
+        localProvider.release()
+        ollamaProvider.cancel()
+        ttsReady = false
+        val engine = tts
+        tts = null
+        runCatching { engine?.stop() }
+        runCatching { engine?.shutdown() }
+        conversation.endSession()
+        pendingReservation = null
+        partialText.value = ""
+        mode.value = VoiceMode.IDLE
+    }
+
     fun onStartListening() {
+        if (work == null) startVoice()
         mode.value = VoiceMode.LISTENING
     }
 
@@ -175,6 +203,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
      * Routes to AI pipeline first; falls back to legacy regex NLP on failure.
      */
     fun onCommandReceived(raw: String) {
+        val scope = viewModelScope + (work?.job ?: return)
         partialText.value = ""
         val text = raw.trim().lowercase()
         if (text.isBlank()) { mode.value = VoiceMode.IDLE; return }
@@ -185,7 +214,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
         // If only the wake word was spoken (command is empty after strip), start session and greet
         if (command.isBlank()) {
-            viewModelScope.launch {
+            scope.launch {
                 if (!conversation.context.sessionActive) conversation.startSession()
                 val greeting = "Dime."
                 messages.value = messages.value + ChatMessage(greeting, isUser = false)
@@ -196,7 +225,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
-        viewModelScope.launch {
+        scope.launch {
             val response = try {
                 routeCommand(command)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -204,6 +233,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 "No pude completar la operación."
             }
+            currentCoroutineContext().ensureActive()
             messages.value = messages.value + ChatMessage(response, isUser = false)
             mode.value = VoiceMode.SPEAKING
             speakAndWait(response)
@@ -214,6 +244,14 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     fun getAISettings(): AISettings = aiSettings
 
     // ── Route command: AI first, regex fallback ───────────────────────────────
+
+    // Some repository and provider adapters convert cancellation to error values.
+    private suspend fun <T> checked(block: suspend () -> T): T {
+        currentCoroutineContext().ensureActive()
+        val result = block()
+        currentCoroutineContext().ensureActive()
+        return result
+    }
 
     private suspend fun routeCommand(command: String): String {
         // Session management
@@ -237,7 +275,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
         // A booking proposed by the rule-based NLP (e.g. via DataQueryGuard) is
         // confirmed there too, not by the model.
-        if (pendingReservation != null) return processWithLegacyNLP(command)
+        if (pendingReservation != null) return checked { processWithLegacyNLP(command) }
 
         // Try AI pipeline
         return try {
@@ -245,11 +283,13 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             processWithAI(command, provider)
         } catch (e: NoAIProviderAvailableException) {
             Log.i(TAG, "No AI provider — using legacy regex NLP")
+            currentCoroutineContext().ensureActive()
             aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
-            processWithLegacyNLP(command)
+            checked { processWithLegacyNLP(command) }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             aiProviderStatus.value = AIProviderStatus.FALLBACK_REGEX
-            processWithLegacyNLP(command)
+            checked { processWithLegacyNLP(command) }
         }
     }
 
@@ -264,7 +304,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (pref == "ollama" || pref == "auto") {
-            if (ollamaProvider.isAvailable()) {
+            if (checked { ollamaProvider.isAvailable() }) {
                 aiProviderStatus.value = AIProviderStatus.OLLAMA
                 return ollamaProvider
             }
@@ -274,7 +314,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun detectProviderStatus(): AIProviderStatus {
         if (localProvider.isAvailable()) return AIProviderStatus.LOCAL_LLAMA
-        if (ollamaProvider.isAvailable()) return AIProviderStatus.OLLAMA
+        if (checked { ollamaProvider.isAvailable() }) return AIProviderStatus.OLLAMA
         return AIProviderStatus.UNAVAILABLE
     }
 
@@ -285,10 +325,11 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         val request = conversation.buildRequest(tools = ToolRegistry.ALL)
 
         val response = provider.chat(request)
+        currentCoroutineContext().ensureActive()
         if (response is AIResponse.Text && provider === localProvider && DataQueryGuard.isDataQuery(command)) {
             // Untrusted: the on-device model answered a data request without a tool.
             Log.i(TAG, "Local model answered a data request without tools — using rule-based NLP")
-            val answer = processWithLegacyNLP(command)
+            val answer = checked { processWithLegacyNLP(command) }
             conversation.addAssistantMessage(answer)
             return answer
         }
@@ -301,7 +342,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 val toolCall = response.call
                 conversation.addAssistantToolCall(toolCall.id, toolCall.name, LocalPromptAdapter.argsToJson(toolCall.arguments))
 
-                when (val result = toolExecutor.execute(toolCall, conversation.context)) {
+                when (val result = checked { toolExecutor.execute(toolCall, conversation.context) }) {
                     is ToolResult.Success -> {
                         conversation.addToolResult(toolCall.name, toolCall.id, result.result)
                         // Update context with results
@@ -310,7 +351,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                         // request so the local engine reuses its cached prompt prefix; if the
                         // model chains another tool call we speak the tool result instead.
                         val followUp = conversation.buildRequest(tools = ToolRegistry.ALL)
-                        when (val finalResponse = provider.chat(followUp)) {
+                        when (val finalResponse = checked { provider.chat(followUp) }) {
                             is AIResponse.Text -> {
                                 conversation.addAssistantMessage(finalResponse.content)
                                 finalResponse.content
@@ -357,7 +398,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         return when {
             isYes -> {
                 conversation.updateContext { clearPending() }
-                when (val result = toolExecutor.executePendingAction(pending)) {
+                when (val result = checked { toolExecutor.executePendingAction(pending) }) {
                     is ToolResult.Success -> {
                         val msg = "Hecho."
                         conversation.addUserMessage(command)
@@ -415,16 +456,22 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         suspendCancellableCoroutine<Unit> { cont ->
-            val utteranceId = "utt_${System.currentTimeMillis()}"
-            tts!!.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            val utteranceId = java.util.UUID.randomUUID().toString()
+            val engine = tts!!
+            val completed = java.util.concurrent.atomic.AtomicBoolean()
+            fun finish(id: String?) {
+                if (id == utteranceId && completed.compareAndSet(false, true)) cont.resume(Unit)
+            }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { if (cont.isActive) cont.resume(Unit) }
+                override fun onDone(id: String?) = finish(id)
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { if (cont.isActive) cont.resume(Unit) }
-                override fun onError(utteranceId: String?, errorCode: Int) { if (cont.isActive) cont.resume(Unit) }
+                override fun onError(id: String?) = finish(id)
+                override fun onError(id: String?, errorCode: Int) = finish(id)
             })
-            tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-            cont.invokeOnCancellation { tts?.stop() }
+            if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) == TextToSpeech.ERROR) {
+                finish(utteranceId)
+            }
         }
     }
 
@@ -651,9 +698,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        stopVoice()
         super.onCleared()
-        localProvider.release()
-        tts?.stop()
-        tts?.shutdown()
     }
 }
