@@ -132,6 +132,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private fun startVoice() {
         val session = VoiceWork(viewModelScope.coroutineContext[Job], ::releaseVoice)
         work = session
+        aiProviderStatus.value = AIProviderStatus.UNKNOWN
         localProvider = LocalLlamaProvider()
         val scope = viewModelScope + session.job
         tts = TextToSpeech(getApplication<Application>()) { status ->
@@ -149,10 +150,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 .distinctUntilChanged()
                 .collect {
                     aiProviderStatus.value = checked { detectProviderStatus() }
-                    if (aiProviderStatus.value == AIProviderStatus.LOCAL_LLAMA) {
-                        val ok = localProvider.warmUp()
-                        Log.i(TAG, "Local model warm-up: ${if (ok) "OK" else "failed"}")
-                    }
                 }
         }
         // Session timeout watchdog
@@ -298,7 +295,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun selectProvider(): AIProvider {
         val pref = aiSettings.preferredProvider
         if (pref == "local" || pref == "auto") {
-            if (localProvider.isAvailable()) {
+            if (checked { localProvider.warmUp() }) {
                 aiProviderStatus.value = AIProviderStatus.LOCAL_LLAMA
                 return localProvider
             }
@@ -313,7 +310,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun detectProviderStatus(): AIProviderStatus {
-        if (localProvider.isAvailable()) return AIProviderStatus.LOCAL_LLAMA
+        if (checked { localProvider.warmUp() }) return AIProviderStatus.LOCAL_LLAMA
         if (checked { ollamaProvider.isAvailable() }) return AIProviderStatus.OLLAMA
         return AIProviderStatus.UNAVAILABLE
     }

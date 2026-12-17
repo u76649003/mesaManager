@@ -1,4 +1,32 @@
-# AND-006 · Hablar en primer plano
+# AND-006 · Direct físico con datos ficticios
+
+Usar un proyecto local desechable y sus credenciales locales. Para probar
+por USB, configurar en local.properties la URL local del emulador
+`http://10.0.2.2:54321`, ejecutar `adb reverse tcp:54321 tcp:54321` y compilar
+`./gradlew -Pdirect.adbReverse=true :app:assembleDirectDebug`. El puerto es
+un ejemplo. Comprobar en el BuildConfig generado solo la línea SUPABASE_URL.
+Direct debe usar 127.0.0.1 con el mismo puerto. Play conserva su URL. El modo
+USB rechaza URL alojadas. Sin el parámetro ambas variantes conservan la URL
+configurada. Retirar el túnel de prueba con `adb reverse --remove tcp:54321`.
+
+1. Con las migraciones locales hasta 20261217010000, comprobar que el personal
+   activo lee el nombre en Ajustes y solo owner y manager pueden modificarlo.
+   Probar el reintento sin red y al recuperar la conexión. Un fallo de catálogos
+   se distingue del de ui_get_settings. La descarga del modelo es independiente.
+2. En Agenda, elegir el 17 de diciembre de 2026 y preparar en Terraza una mesa
+   con etiqueta 6 y tres plazas. Al tocarla comprobar que Personas pasa de 2 a 3.
+   Bajar a 1 y elegir hora. Debe mantenerse en 1. Deseleccionar y elegir otra
+   mesa, verificar las plazas y cambiar de zona. No debe quedar la mesa anterior.
+   Probar también el acceso con mesa preseleccionada desde Servicio.
+3. Para varias mesas usar un grupo activo exacto. Sin grupo debe avisar antes
+   del alta. El color representa el estado actual. Probar una mesa con una
+   reserva solapada, verificar el rechazo y repetir a otra hora. No enviar el
+   alta dos veces si se pierde la respuesta. Recargar Agenda y verificar filas.
+4. Sin mesa ni grupo no debe aparecer Sentar habilitado. Con mesa disponible,
+   confirmar, sentar y completar. Repetir con mesa bloqueada. Reintentar debe
+   releer la semana sin repetir la escritura. Comprobar los filtros y el día.
+
+## Hablar en primer plano
 
 Probar Direct y Play con el modelo disponible en un dispositivo Android 11 o posterior.
 Conservar el reconocedor y sintetizador predeterminados del sistema. Anotar versión,

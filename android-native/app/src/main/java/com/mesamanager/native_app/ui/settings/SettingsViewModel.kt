@@ -40,8 +40,13 @@ class SettingsViewModel : ViewModel() {
         loadJob = viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
-            reportFailure({ errorMessage.value = "No se pudieron cargar los ajustes. Comprueba la conexión." }) {
+            settings.value = null
+            reportFailure({ errorMessage.value = "No se pudo leer la configuración del restaurante. Revisa la sesión y el acceso a Ajustes." }) {
                 settings.value = repo.getSettings()
+            }
+            reportFailure({
+                if (settings.value != null) errorMessage.value = "No se pudieron cargar los turnos, salas o tipos de mesa."
+            }) {
                 shifts.value = repo.getShifts()
                 rooms.value = repo.getRooms()
                 tableTypes.value = repo.getTableTypes()

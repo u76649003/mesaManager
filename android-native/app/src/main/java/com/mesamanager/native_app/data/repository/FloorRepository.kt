@@ -7,6 +7,7 @@ import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.model.TableGroup
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
+import io.github.jan.supabase.postgrest.query.Columns
 
 class FloorRepository {
     private val db = SupabaseClient.client.postgrest
@@ -24,7 +25,20 @@ class FloorRepository {
 
     suspend fun getAllTables(): List<Table> =
         db["tables"].select {
+            filter { eq("is_active", true) }
+        }.decodeList()
+
+    suspend fun getReservationTables(): List<Table> =
+        db["tables"].select(Columns.raw("*,table_type:table_types(capacity)")) {
             filter {
+                eq("is_active", true)
+            }
+        }.decodeList()
+
+    suspend fun reservationGroups(roomId: String): List<ReservationGroup> =
+        db["table_groups"].select(Columns.raw("id,table_group_members(table_id)")) {
+            filter {
+                eq("room_id", roomId)
                 eq("is_active", true)
             }
         }.decodeList()
@@ -47,4 +61,12 @@ class FloorRepository {
         ).decodeAs<String>()
         check(changedId == tableId) { "Table transition not confirmed" }
     }
+}
+
+@kotlinx.serialization.Serializable
+data class ReservationGroup(val id: String, val table_group_members: List<Member>) {
+    @kotlinx.serialization.Serializable
+    data class Member(val table_id: String)
+
+    fun matches(ids: List<String>) = table_group_members.map { it.table_id }.toSet() == ids.toSet()
 }
