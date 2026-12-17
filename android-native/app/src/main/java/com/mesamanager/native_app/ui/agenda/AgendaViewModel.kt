@@ -19,6 +19,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
 
+internal fun Reservation.canSeat() = table_id != null || group_id != null
+
 class AgendaViewModel : ViewModel() {
     private val reservationRepo = ReservationRepository()
     private val floorRepo = FloorRepository()
@@ -88,13 +90,20 @@ class AgendaViewModel : ViewModel() {
 
     fun cancelReservation(id: String) = updateStatus(id, "cancelled")
 
+    private val pendingUpdates = mutableSetOf<String>()
+
     fun updateStatus(id: String, status: String) {
+        if (!pendingUpdates.add(id)) return
         viewModelScope.launch {
             try {
-                reservationRepo.updateReservationStatus(id, status)
-                retry()
-            } catch (_: Exception) {
-                errorMessage.value = "No se pudo actualizar la reserva."
+                reportFailure({
+                    errorMessage.value = "No se confirmó el cambio. Recarga la agenda y comprueba el estado y la mesa."
+                }) {
+                    reservationRepo.updateReservationStatus(id, status)
+                    retry()
+                }
+            } finally {
+                pendingUpdates.remove(id)
             }
         }
     }

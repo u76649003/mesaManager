@@ -15,4 +15,8 @@ data class Table(
     val shape: String = "circle",     // circle | square | rectangle
     val is_active: Boolean = true,
     val current_reservation_id: String? = null,
+    val table_type: TableCapacity? = null,
 )
+
+@Serializable
+data class TableCapacity(val capacity: Int? = null)
