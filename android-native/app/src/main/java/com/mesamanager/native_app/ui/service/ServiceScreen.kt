@@ -43,6 +43,9 @@ import java.time.format.DateTimeFormatter
 import java.util.*
 import kotlin.math.*
 
+/** Bottom space so no FAB covers the end of the scrollable content (QA AND-006). */
+private val FAB_CLEARANCE = 88.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
@@ -116,7 +119,10 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(Stone50)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // Inside the scroll: the last content can always scroll clear of the
+                // "Nueva reserva" FAB and the global assistant FAB (56dp + 16dp margin).
+                .padding(bottom = FAB_CLEARANCE),
         ) {
             // Turnos activos del local
             LazyRow(
@@ -249,8 +255,6 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                         reservations = upcomingReservations,
                         onMarkArrived = { viewModel.markArrived(it) },
                     )
-
-                    Spacer(modifier = Modifier.height(80.dp))
                 }
             }
         }

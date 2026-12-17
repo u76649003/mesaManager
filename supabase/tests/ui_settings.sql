@@ -82,7 +82,11 @@ BEGIN
   SET LOCAL ROLE authenticated;
   PERFORM public.ui_update_tenant_settings(15, ' Mara ', '600000000', 'Casa');
   PERFORM pg_temp.expect_error('SELECT public.ui_update_tenant_settings(-1, ''Mara'', '''', '''')', '22023');
-  PERFORM pg_temp.expect_error('SELECT public.ui_update_tenant_settings(NULL, ''Mara'', '''', '''')', '22023');
+  PERFORM pg_temp.expect_error('SELECT public.ui_update_tenant_settings(NULL, NULL, NULL, NULL)', '22023');
+  -- QA C7: each section writes only its own fields (NULL keeps the stored value).
+  PERFORM public.ui_update_tenant_settings(p_bizum_phone => '699888777', p_bizum_name => 'Casa');
+  PERFORM public.ui_update_tenant_settings(p_grace_period_minutes => 15);
+  PERFORM public.ui_update_tenant_settings(p_assistant_name => ' Mara ');
   PERFORM pg_temp.expect_error('SELECT public.ui_upsert_shift(NULL, ''T'', ''13:00'', ''16:00'', ''{8}'', true)', '22023');
   PERFORM pg_temp.expect_error('SELECT public.ui_upsert_shift(NULL, ''T'', ''13:00'', ''16:00'', ''{}'', true)', '22023');
   PERFORM pg_temp.expect_error('SELECT public.ui_upsert_room(NULL, ''S'', '''', NULL, 800, ''#000000'')', '22023');
@@ -105,7 +109,7 @@ BEGIN
   RESET ROLE;
 
   IF (got->>'grace_period_minutes')::int <> 15 OR got->>'assistant_name' <> 'Mara'
-     OR got->>'bizum_phone' <> '600000000' OR NOT (got->>'can_edit')::boolean THEN
+     OR got->>'bizum_phone' <> '699888777' OR got->>'bizum_name' <> 'Casa' OR NOT (got->>'can_edit')::boolean THEN
     RAISE EXCEPTION 'Tenant update not applied: %', got;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM shifts WHERE tenant_id = t1 AND name = 'Comidas' AND start_time = '13:30' AND NOT is_active)

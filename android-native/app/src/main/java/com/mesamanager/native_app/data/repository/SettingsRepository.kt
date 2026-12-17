@@ -10,6 +10,7 @@ import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -25,21 +26,14 @@ class SettingsRepository {
     suspend fun getSettings(): TenantSettings =
         db.rpc("ui_get_settings").decodeAs()
 
-    suspend fun updateTenantSettings(
-        gracePeriodMinutes: Int,
-        assistantName: String,
-        bizumPhone: String,
-        bizumName: String,
-    ) {
-        db.rpc(
-            "ui_update_tenant_settings",
-            buildJsonObject {
-                put("p_grace_period_minutes", gracePeriodMinutes)
-                put("p_assistant_name", assistantName)
-                put("p_bizum_phone", bizumPhone)
-                put("p_bizum_name", bizumName)
-            },
-        )
+    /**
+     * Partial write: only non-null fields are changed (NULL keeps the stored value, see
+     * 20261217010000_ui_tenant_settings_partial.sql). Each Ajustes section sends only its
+     * own fields, so a stale copy of another section can never overwrite it (QA C7).
+     */
+    suspend fun updateTenantSettings(update: TenantSettingsUpdate) {
+        require(!update.isEmpty()) { "Nothing to update" }
+        db.rpc("ui_update_tenant_settings", update.toRpcParams())
     }
 
     suspend fun getShifts(): List<ShiftSetting> =
@@ -112,5 +106,23 @@ class SettingsRepository {
 
     suspend fun deleteTableType(id: String) {
         db.rpc("ui_delete_table_type", buildJsonObject { put("p_id", id) })
+    }
+}
+
+/** Fields of one Ajustes section; null means "do not touch". */
+data class TenantSettingsUpdate(
+    val gracePeriodMinutes: Int? = null,
+    val assistantName: String? = null,
+    val bizumPhone: String? = null,
+    val bizumName: String? = null,
+) {
+    fun isEmpty() = gracePeriodMinutes == null && assistantName == null &&
+        bizumPhone == null && bizumName == null
+
+    fun toRpcParams(): JsonObject = buildJsonObject {
+        put("p_grace_period_minutes", gracePeriodMinutes)
+        put("p_assistant_name", assistantName)
+        put("p_bizum_phone", bizumPhone)
+        put("p_bizum_name", bizumName)
     }
 }

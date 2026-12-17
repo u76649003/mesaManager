@@ -8,6 +8,7 @@ import com.mesamanager.native_app.data.model.TableTypeSetting
 import com.mesamanager.native_app.data.model.TenantSettings
 import com.mesamanager.native_app.data.repository.AuthRepository
 import com.mesamanager.native_app.data.repository.SettingsRepository
+import com.mesamanager.native_app.data.repository.TenantSettingsUpdate
 import com.mesamanager.native_app.ui.reportFailure
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +55,11 @@ class SettingsViewModel : ViewModel() {
         infoMessage.value = null
     }
 
-    /** Tenant-wide fields are saved together (ui_update_tenant_settings), like the web form. */
+    /**
+     * Saves only the fields of the calling section (QA C7). Fields left null are not sent
+     * as values, so the server keeps whatever another screen (e.g. Bizum in Reservas)
+     * stored meanwhile.
+     */
     fun saveTenant(
         gracePeriodMinutes: Int? = null,
         assistantName: String? = null,
@@ -62,14 +67,10 @@ class SettingsViewModel : ViewModel() {
         bizumName: String? = null,
         onDone: () -> Unit = {},
     ) {
-        val current = settings.value ?: return
+        val update = TenantSettingsUpdate(gracePeriodMinutes, assistantName, bizumPhone, bizumName)
+        if (update.isEmpty()) return
         mutate("Ajustes guardados", onDone) {
-            repo.updateTenantSettings(
-                gracePeriodMinutes = gracePeriodMinutes ?: current.grace_period_minutes,
-                assistantName = assistantName ?: current.assistant_name.orEmpty(),
-                bizumPhone = bizumPhone ?: current.bizum_phone.orEmpty(),
-                bizumName = bizumName ?: current.bizum_name.orEmpty(),
-            )
+            repo.updateTenantSettings(update)
             settings.value = repo.getSettings()
         }
     }
