@@ -32,6 +32,15 @@ Probar Direct y Play con el modelo disponible en un dispositivo Android 11 o pos
 Conservar el reconocedor y sintetizador predeterminados del sistema. Anotar versión,
 ABI, proveedor de voz, hora del evento y estado de la pantalla. Usar datos ficticios.
 
+Con el proveedor automático y el GGUF verificado, Ajustes debe indicar que el archivo
+está disponible. Abrir Hablar sin pulsar el micrófono debe mantener «En espera»
+y no iniciar JNI. Tras conceder permiso, pulsar el micrófono y comprobar «IA local»
+solo después de que termine la carga. Para verificar el fallo en un dispositivo
+de pruebas con CPU incompatible, comprobar que el archivo sigue disponible y
+aparece «El archivo está disponible, pero el modelo local no pudo iniciarse.»
+incluso si pasa a Básico u Ollama. Salir de Hablar debe limpiar el aviso.
+En JVM, LocalModelStartupTest simula carga fallida, error de enlace y cancelación.
+
 1. Comprobar los servicios predeterminados con `adb shell settings get secure voice_recognition_service`
    y `adb shell settings get secure tts_default_synth`. Verificar dictado y respuesta audible
    en español desde la app y ausencia de bloqueos AppsFilter para esos servicios en logcat.

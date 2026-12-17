@@ -565,7 +565,7 @@ private fun AsistenteSection(settings: TenantSettings?, canEdit: Boolean, vm: Se
         InfoRow("Versión GGUF", (modelState as? ModelState.Ready)?.ggufVersion?.let { "v$it" } ?: "—")
         InfoRow("Tamaño", AssistantModel.formatSize())
         InfoRow("Estado", when (val s = modelState) {
-            is ModelState.Ready -> "Archivo disponible · se inicia al abrir Hablar"
+            is ModelState.Ready -> "Archivo disponible · el modelo local intenta arrancar al pulsar el micrófono en Hablar"
             is ModelState.Preparing -> "Preparando… ${s.percent}%"
             is ModelState.NeedsConfirmation -> "Pendiente de confirmar descarga"
             is ModelState.Unavailable -> "No disponible"
