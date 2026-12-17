@@ -17,7 +17,7 @@ class LoginViewModel : ViewModel() {
                 repo.signIn(email, password)
                 uiState.value = LoginUiState.Success
             } catch (e: Exception) {
-                uiState.value = LoginUiState.Error(e.message ?: "Error al iniciar sesión")
+                uiState.value = LoginUiState.Error("Error al iniciar sesión")
             }
         }
     }

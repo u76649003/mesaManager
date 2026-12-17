@@ -45,6 +45,7 @@ fun NewReservationSheet(
     onReservationCreated: () -> Unit,
     viewModel: ReservationViewModel = viewModel(),
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val rooms by viewModel.rooms.collectAsState()
     val tables by viewModel.tables.collectAsState()
     val guestName by viewModel.guestName.collectAsState()
@@ -73,7 +74,11 @@ fun NewReservationSheet(
 
     LaunchedEffect(uiState) {
         when (uiState) {
-            is ReservationUiState.Success -> onReservationCreated()
+            is ReservationUiState.Success -> {
+                viewModel.resetState()
+                android.widget.Toast.makeText(context, "Reserva creada", android.widget.Toast.LENGTH_SHORT).show()
+                onReservationCreated()
+            }
             is ReservationUiState.Error -> {
                 snackbarHostState.showSnackbar((uiState as ReservationUiState.Error).message)
                 viewModel.resetState()

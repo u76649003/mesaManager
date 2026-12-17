@@ -136,7 +136,7 @@ class LocalLlamaProvider(
             }
             if (cancelRequested) return@withLock AIResponse.Error("Cancelled")
 
-            Log.d(TAG, "← LocalLlama (${System.currentTimeMillis() - t0} ms): ${raw.take(300)}")
+            Log.d(TAG, "← LocalLlama (${System.currentTimeMillis() - t0} ms), ${raw.length} chars")
             LocalPromptAdapter.parseModelOutput(raw, request.tools)
         }
     }

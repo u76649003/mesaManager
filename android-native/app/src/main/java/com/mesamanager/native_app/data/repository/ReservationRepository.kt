@@ -14,7 +14,7 @@ class ReservationRepository {
             filter {
                 eq("date", date)
                 neq("status", "cancelled")
-                neq("status", "no_show")
+                and { neq("status", "no_show") }
             }
         }.decodeList()
 
@@ -22,15 +22,20 @@ class ReservationRepository {
         db["reservations"].select {
             filter {
                 gte("date", startDate)
-                lte("date", endDate)
                 neq("status", "cancelled")
+                // PostgREST-Kt 3.0.3 only sends the first value per query key.
+                and {
+                    lte("date", endDate)
+                    neq("status", "no_show")
+                }
             }
         }.decodeList()
 
-    suspend fun updateReservationStatus(id: String, status: String) {
-        db["reservations"].update(mapOf("status" to status)) {
-            filter { eq("id", id) }
-        }
+    suspend fun updateReservationStatus(id: String, status: String, tableId: String? = null) {
+        val params = mutableMapOf("p_id" to id, "p_status" to status)
+        if (tableId != null) params["p_table_id"] = tableId
+        val changedId = db.rpc("ui_transition_reservation", params).decodeAs<String>()
+        check(changedId == id) { "Reservation transition not confirmed" }
     }
 
     suspend fun cancelReservation(id: String) {
@@ -53,7 +58,7 @@ class ReservationRepository {
 
     suspend fun createReservation(payload: ReservationPayload): Reservation {
         return db.rpc("ui_create_reservation", mapOf("p_data" to payload))
-            .decodeSingle()
+            .decodeAs<Reservation>()
     }
 }
 
