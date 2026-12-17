@@ -49,6 +49,9 @@ import com.mesamanager.native_app.ui.theme.Stone50
 import com.mesamanager.native_app.ui.theme.Stone500
 import com.mesamanager.native_app.ui.theme.Stone900
 
+/** Space reserved at the bottom for the global assistant FAB (56dp + 2×16dp margins). */
+private val FAB_CLEARANCE = 88.dp
+
 private val SettingsSection.icon: ImageVector
     get() = when (this) {
         SettingsSection.SERVICIO -> Icons.Default.TableRestaurant
@@ -107,7 +110,8 @@ fun SettingsScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        // Lifted above the global assistant FAB (bottom-start, 56dp + 16dp margins).
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = FAB_CLEARANCE)) },
         containerColor = Stone50,
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -146,7 +150,7 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit) {
 
 @Composable
 private fun SectionList(selected: SettingsSection?, onSelect: (SettingsSection) -> Unit, modifier: Modifier) {
-    LazyColumn(modifier) {
+    LazyColumn(modifier, contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
         items(SettingsSection.entries) { section ->
             val isSelected = section == selected
             Row(
@@ -185,7 +189,9 @@ private fun SectionDetail(
 ) {
     val canEdit = settings?.can_edit == true
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        // Bottom padding keeps the last row clear of the global assistant FAB.
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = FAB_CLEARANCE),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (settings != null && !canEdit && section in EDITABLE) {
