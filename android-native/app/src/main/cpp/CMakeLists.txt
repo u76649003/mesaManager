@@ -1,85 +1,82 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(llama_jni)
+project(llama_jni LANGUAGES C CXX)
 
 # ═════════════════════════════════════════════════════════════════════════════
-# MesaManager — llama.cpp NDK bridge
+# MesaManager — llama.cpp NDK bridge (libllama_jni.so)
 #
-# HOW TO ENABLE (one-time setup):
+# llama.cpp is a git submodule at ./llama.cpp (pinned tag, see .gitmodules).
+#   git submodule update --init android-native/app/src/main/cpp/llama.cpp
+# On Windows enable long paths first:  git config --global core.longpaths true
 #
-# 1. Install Android NDK in Android Studio:
-#    SDK Manager → SDK Tools → NDK (Side by side) → 27.x.x + CMake
-#
-# 2. Download llama.cpp source into app/src/main/cpp/llama.cpp/:
-#    git clone https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
-#    OR download a prebuilt arm64 .so from GitHub releases.
-#
-# 3. Uncomment the externalNativeBuild block in app/build.gradle.kts:
-#    externalNativeBuild {
-#        cmake {
-#            path = "src/main/cpp/CMakeLists.txt"
-#            version = "3.22.1"
-#        }
-#    }
-#    defaultConfig {
-#        ndk { abiFilters += listOf("arm64-v8a") }
-#        externalNativeBuild {
-#            cmake {
-#                arguments += listOf(
-#                    "-DANDROID_STL=c++_shared",
-#                    "-DLLAMA_METAL=OFF",
-#                    "-DLLAMA_CUDA=OFF",
-#                    "-DLLAMA_BUILD_TESTS=OFF",
-#                    "-DLLAMA_BUILD_EXAMPLES=OFF",
-#                )
-#            }
-#        }
-#    }
-#
-# 4. Build: ./gradlew :app:assembleDebug
-#    The first build takes 10-20 minutes (compiles llama.cpp from source).
-#
-# TARGET DEVICE: arm64-v8a (all modern Android phones/tablets 2017+)
-# RECOMMENDED MODEL: Qwen2.5-1.5B-Instruct-GGUF Q4_K_M (~1.1 GB, ~1.5 GB RAM)
+# Everything (ggml + llama + JNI bridge) is linked statically into ONE shared
+# library, libllama_jni.so, per ABI. Only the CPU backend is built.
 # ═════════════════════════════════════════════════════════════════════════════
 
-# ── llama.cpp source directory ────────────────────────────────────────────────
-# If using source build, set this to the path of the cloned llama.cpp repo
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 set(LLAMA_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp")
+if(NOT EXISTS "${LLAMA_CPP_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "llama.cpp submodule missing at ${LLAMA_CPP_DIR}.\n"
+        "Run: git submodule update --init android-native/app/src/main/cpp/llama.cpp")
+endif()
 
-# ── Option A: Source build (recommended) ─────────────────────────────────────
-# if(EXISTS "${LLAMA_CPP_DIR}/CMakeLists.txt")
-#     add_subdirectory(${LLAMA_CPP_DIR} llama_build EXCLUDE_FROM_ALL)
-#     set(LLAMA_LIBRARIES llama ggml)
-#     set(LLAMA_INCLUDE_DIRS ${LLAMA_CPP_DIR}/include ${LLAMA_CPP_DIR}/ggml/include)
-# endif()
+# ── llama.cpp / ggml build options ────────────────────────────────────────────
+set(BUILD_SHARED_LIBS        OFF CACHE BOOL "" FORCE)  # static ggml/llama inside our .so
+set(LLAMA_BUILD_COMMON       OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS        OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS        OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES     OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER       OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_APP          OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_UI           OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL            OFF CACHE BOOL "" FORCE)
+set(LLAMA_ALL_WARNINGS       OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE              OFF CACHE BOOL "" FORCE)  # cross-compiling: never -march=native
+set(GGML_BACKEND_DL          OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP              OFF CACHE BOOL "" FORCE)  # ggml threadpool; avoids shipping libomp.so
+set(GGML_VULKAN              OFF CACHE BOOL "" FORCE)
+set(GGML_OPENCL              OFF CACHE BOOL "" FORCE)
 
-# ── Option B: Prebuilt .so ────────────────────────────────────────────────────
-# add_library(llama SHARED IMPORTED)
-# set_target_properties(llama PROPERTIES
-#     IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/${ANDROID_ABI}/libllama.so"
-# )
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    # dotprod + fp16 arithmetic: present on every ARMv8.2+ core (2018+ phones).
+    # Older ARMv8.0 devices should use armeabi-v7a or a lower-arch build.
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+    set(GGML_LLAMAFILE    ON  CACHE BOOL "" FORCE)
+elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+    # 32-bit ARM: NEON is mandatory on Android armeabi-v7a, but there are no fp16
+    # vector intrinsics (vld1q_f16), which llamafile's sgemm needs. KleidiAI is arm64-only.
+    set(GGML_LLAMAFILE    OFF CACHE BOOL "" FORCE)
+    set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+else()
+    set(GGML_LLAMAFILE    ON  CACHE BOOL "" FORCE)
+endif()
+
+add_subdirectory(${LLAMA_CPP_DIR} llama_build EXCLUDE_FROM_ALL)
 
 # ── JNI bridge library ────────────────────────────────────────────────────────
-add_library(
-    llama_jni
-    SHARED
-    llama_jni.cpp
-)
+add_library(llama_jni SHARED llama_jni.cpp)
 
 target_include_directories(llama_jni PRIVATE
-    ${LLAMA_INCLUDE_DIRS}
+    ${LLAMA_CPP_DIR}/include
+    ${LLAMA_CPP_DIR}/ggml/include
 )
 
 find_library(log-lib log)
 
-target_link_libraries(llama_jni
-    ${LLAMA_LIBRARIES}
+target_link_libraries(llama_jni PRIVATE
+    llama
+    ggml
     ${log-lib}
     android
 )
 
-target_compile_options(llama_jni PRIVATE
-    -O3
-    -ffast-math
-    -march=armv8-a+fp+simd
-)
+target_compile_options(llama_jni PRIVATE -O3 -fvisibility=hidden)
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    # llama_jni.cpp checks HWCAPs at runtime and refuses to run on ARMv8.0 cores.
+    target_compile_definitions(llama_jni PRIVATE MM_REQUIRE_DOTPROD_FP16=1)
+endif()
+# Strip unused sections; keeps the .so a few MB per ABI.
+target_link_options(llama_jni PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)

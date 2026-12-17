@@ -1,3 +1,7 @@
 [submodule "android/app/src/main/cpp/llama.cpp"]
 	path = android/app/src/main/cpp/llama.cpp
 	url = https://github.com/ggml-org/llama.cpp
+[submodule "android-native/app/src/main/cpp/llama.cpp"]
+	path = android-native/app/src/main/cpp/llama.cpp
+	url = https://github.com/ggml-org/llama.cpp
+	shallow = true

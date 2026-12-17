@@ -1,169 +1,139 @@
 package com.mesamanager.native_app.ai
 
-import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import java.io.File
 
 private const val TAG = "LocalLlamaProvider"
-private const val MAX_NEW_TOKENS = 400
+private const val MAX_NEW_TOKENS = 256
 
 /**
- * On-device inference provider using llama.cpp via JNI.
+ * On-device inference provider: llama.cpp via JNI (libllama_jni.so).
+ * Works 100% offline: the GGUF ships with the install (see [ModelProvisioner]).
  *
- * Status: Native library NOT yet compiled.
- * isAvailable() returns false until:
- *   1. The JNI library is compiled (see LlamaJni.kt for instructions)
- *   2. A GGUF model file has been downloaded to the app's files directory
+ * isAvailable() is true when:
+ *   - libllama_jni.so exists for this device ABI (and the CPU is supported), and
+ *   - [ModelProvisioner] has the model file ready.
  *
- * When unavailable, the pipeline falls back to OllamaProvider or regex NLP.
- * No crashes or exceptions are propagated to the user.
+ * The model is loaded lazily on first use (or eagerly via [loadModel] /
+ * [warmUp]) and kept in memory until [unloadModel].
  */
 class LocalLlamaProvider(
-    private val context: Context,
-    private val settings: AISettings,
+    private val modelFileProvider: () -> File? = { ModelProvisioner.currentModelFile() },
+    private val contextSize: Int = AssistantModel.CONTEXT_SIZE,
 ) : AIProvider {
 
     override val name = "LocalLlamaProvider"
 
-    private var modelHandle: Long = 0L
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-
+    @Volatile private var modelHandle: Long = 0L
+    @Volatile private var loadedFileName: String? = null
     @Volatile private var cancelRequested = false
 
-    // ── Availability check ────────────────────────────────────────────────────
+    /** Serialises load / generate / unload: one native call per handle at a time. */
+    private val lock = Mutex()
+
+    // ── Availability ──────────────────────────────────────────────────────────
 
     override suspend fun isAvailable(): Boolean {
-        if (!settings.localModelEnabled) return false
         if (!LlamaJni.tryLoad()) return false
-        return getModelFile()?.exists() == true
+        return isModelPresent()
     }
 
-    fun getModelFile(): File? {
-        val name = settings.localModelFileName
-        if (name.isBlank()) return null
-        return File(context.filesDir, "models/$name")
-    }
+    fun getModelFile(): File? = modelFileProvider()
 
-    fun isModelDownloaded(): Boolean = getModelFile()?.exists() == true
+    fun isModelPresent(): Boolean = getModelFile()?.let { it.exists() && it.length() > 0 } == true
+
+    fun isModelLoaded(): Boolean = modelHandle != 0L
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-    suspend fun loadModel(): Boolean = withContext(Dispatchers.IO) {
-        if (modelHandle != 0L) return@withContext true  // already loaded
-        val modelFile = getModelFile() ?: return@withContext false
-        if (!modelFile.exists()) return@withContext false
-        if (!LlamaJni.isLoaded() && !LlamaJni.tryLoad()) return@withContext false
+    suspend fun loadModel(): Boolean = withContext(Dispatchers.IO) { lock.withLock { loadLocked() } }
 
-        val handle = LlamaJni.init(
-            modelPath = modelFile.absolutePath,
-            contextSize = settings.localContextSize,
-            threads = 0,
-        )
-        return@withContext if (handle > 0) {
+    private fun loadLocked(): Boolean {
+        val modelFile = getModelFile() ?: return false
+        if (modelHandle != 0L && loadedFileName == modelFile.name) return true
+        if (modelHandle != 0L) freeLocked()  // model file moved (e.g. copy → asset pack)
+        if (!modelFile.exists()) return false
+        if (!LlamaJni.tryLoad()) return false
+
+        val t0 = System.currentTimeMillis()
+        val handle = LlamaJni.init(modelFile.absolutePath, contextSize, 0)
+        return if (handle != 0L) {
             modelHandle = handle
+            loadedFileName = modelFile.name
+            Log.i(TAG, "Model loaded: ${modelFile.name} in ${System.currentTimeMillis() - t0} ms")
             true
         } else {
-            Log.e(TAG, "LlamaJni.init returned 0 — model load failed")
+            Log.e(TAG, "LlamaJni.init failed for ${modelFile.name}")
             false
         }
     }
 
-    fun unloadModel() {
+    suspend fun unloadModel() = withContext(Dispatchers.IO) { lock.withLock { freeLocked() } }
+
+    private fun freeLocked() {
         if (modelHandle != 0L) {
             LlamaJni.free(modelHandle)
-            modelHandle = 0L
-            Log.i(TAG, "Model unloaded")
+            Log.i(TAG, "Model unloaded: $loadedFileName")
         }
+        modelHandle = 0L
+        loadedFileName = null
     }
+
+    /**
+     * Non-suspending release for onCleared(): cancels any generation and frees the
+     * model once the in-flight native call returns (never frees under a running call).
+     */
+    fun release() {
+        cancel()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { unloadModel() }
+    }
+
+    /** Loads the model in the background so the first voice command is fast. */
+    suspend fun warmUp(): Boolean = if (isAvailable()) loadModel() else false
 
     // ── Inference ─────────────────────────────────────────────────────────────
 
-    override fun cancel() { cancelRequested = true; if (modelHandle != 0L) LlamaJni.cancel(modelHandle) }
+    override fun cancel() {
+        cancelRequested = true
+        val h = modelHandle
+        if (h != 0L) LlamaJni.cancel(h)
+    }
 
     override suspend fun chat(request: AIRequest): AIResponse = withContext(Dispatchers.IO) {
         cancelRequested = false
+        lock.withLock {
+            if (!loadLocked()) return@withLock AIResponse.Error("Local model not loaded")
 
-        if (modelHandle == 0L) {
-            if (!loadModel()) return@withContext AIResponse.Error("Local model not loaded")
-        }
+            val native = LocalPromptAdapter.toNativeMessages(request)
+            val roles = native.map { it.role }.toTypedArray()
+            val contents = native.map { it.content.toByteArray(Charsets.UTF_8) }.toTypedArray()
+            val maxNew = request.maxTokens.coerceIn(16, MAX_NEW_TOKENS)
 
-        val promptJson = buildPromptJson(request)
-
-        val rawResult = try {
-            LlamaJni.chat(modelHandle, promptJson, MAX_NEW_TOKENS)
-        } catch (e: Exception) {
-            return@withContext AIResponse.Error("Native inference error", e)
-        }
-
-        if (cancelRequested) return@withContext AIResponse.Error("Cancelled")
-        parseJniResponse(rawResult)
-    }
-
-    // ── Build prompt JSON for JNI ─────────────────────────────────────────────
-
-    private fun buildPromptJson(request: AIRequest): String {
-        val arr = buildJsonArray {
-            request.messages.forEach { msg ->
-                add(buildJsonObject {
-                    put("role", msg.role)
-                    put("content", msg.content)
-                })
+            val t0 = System.currentTimeMillis()
+            val raw = try {
+                String(
+                    LlamaJni.generate(modelHandle, roles, contents, maxNew, request.temperature, -1),
+                    Charsets.UTF_8,
+                )
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "Native generate failed: ${e.message}")
+                return@withLock AIResponse.Error("Local inference error: ${e.message}", e)
             }
-        }
-        return arr.toString()
-    }
+            if (cancelRequested) return@withLock AIResponse.Error("Cancelled")
 
-    // ── Parse JNI response ────────────────────────────────────────────────────
-
-    /**
-     * JNI is expected to return JSON:
-     *   {"content": "text response"} — plain answer
-     *   {"tool_call": {"name": "...", "arguments": {...}}} — tool invocation
-     *   {"error": "..."} — inference error
-     */
-    private fun parseJniResponse(raw: String): AIResponse {
-        return try {
-            val obj = json.parseToJsonElement(raw).jsonObject
-            when {
-                obj.containsKey("error") -> {
-                    val msg = obj["error"]?.jsonPrimitive?.contentOrNull ?: "Unknown JNI error"
-                    AIResponse.Error(msg)
-                }
-                obj.containsKey("tool_call") -> {
-                    val tc = obj["tool_call"]!!.jsonObject
-                    val name = tc["name"]?.jsonPrimitive?.contentOrNull
-                        ?: return AIResponse.Error("tool_call missing name")
-                    if (!ToolRegistry.byName.containsKey(name)) {
-                        return AIResponse.Text(obj["content"]?.jsonPrimitive?.contentOrNull ?: "")
-                    }
-                    val argsElement = tc["arguments"]
-                    val args: Map<String, Any?> = if (argsElement is JsonObject) {
-                        argsElement.entries.associate { (k, v) -> k to v.jsonPrimitive.contentOrNull }
-                    } else emptyMap()
-                    AIResponse.ToolCall(AIToolCall(name = name, arguments = args))
-                }
-                else -> {
-                    val content = obj["content"]?.jsonPrimitive?.contentOrNull ?: raw
-                    AIResponse.Text(content)
-                }
-            }
-        } catch (_: Exception) {
-            // JNI returned plain text, not JSON
-            AIResponse.Text(raw.trim())
+            Log.d(TAG, "← LocalLlama (${System.currentTimeMillis() - t0} ms), ${raw.length} chars")
+            LocalPromptAdapter.parseModelOutput(raw, request.tools)
         }
     }
 
-    // ── Memory info ───────────────────────────────────────────────────────────
+    // ── Diagnostics ───────────────────────────────────────────────────────────
 
-    fun getMemoryUsageMb(): Int = if (modelHandle != 0L) LlamaJni.getMemoryUsageMb(modelHandle) else 0
+    fun getMemoryUsageMb(): Int = modelHandle.let { if (it != 0L) LlamaJni.getMemoryUsageMb(it) else 0 }
 }

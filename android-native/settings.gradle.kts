@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MesaManagerNative"
 include(":app")
+include(":ai_model")
