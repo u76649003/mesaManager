@@ -695,10 +695,11 @@ fun ReservationDetailSheet(
                 when (reservation.status) {
                     "confirmed" -> {
                         Button(
+                            enabled = reservation.canSeat(),
                             onClick = { onUpdateStatus(reservation.id, "seated") },
                             colors = ButtonDefaults.buttonColors(containerColor = Green800),
                             modifier = Modifier.weight(1f),
-                        ) { Text("Sentar") }
+                        ) { Text(if (reservation.canSeat()) "Sentar" else "Sin mesa") }
                         OutlinedButton(
                             onClick = { onCancel(reservation.id) },
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
