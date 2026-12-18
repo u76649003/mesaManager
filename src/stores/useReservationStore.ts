@@ -208,12 +208,13 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
       sanitized.waiter_id = (reservation as any).waiter_id || null;
     }
 
-    const request = await pendingReservation(profile.tenant_id, userData.user.id, 'store', sanitized);
+    const request = await pendingReservation(profile.tenant_id, userData.user.id, 'store');
     const { data, error } = await supabase.rpc('ui_create_reservation', {
       p_data: { ...sanitized, request_id: request.id },
     });
 
     if (error) {
+      if (error.message === 'key_reused') request.resolveConflict();
       console.error('Error adding reservation:', error.message, error.details, error.hint);
       const { toast } = await import('sonner');
       toast.error('Error al guardar la reserva: ' + (error.message || 'Error desconocido'));

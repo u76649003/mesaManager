@@ -7,14 +7,12 @@ import io.github.jan.supabase.postgrest.rpc
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.security.MessageDigest
 import java.util.UUID
 
 class ReservationRepository {
@@ -74,7 +72,7 @@ class ReservationRepository {
             pending = context.getSharedPreferences("reservation_requests", Context.MODE_PRIVATE)
         }
 
-        // Persist before sending. Store only a digest and UUID, never guest details.
+        // Persist before sending. Keep one unconfirmed request per entry point, independent of edits.
         @Synchronized
         private fun claim(slot: String): String {
             pending.getString(slot, null)?.let { return it }
@@ -89,15 +87,26 @@ class ReservationRepository {
         }
     }
 
-    suspend fun createReservation(payload: ReservationPayload): Reservation = withContext(Dispatchers.IO) {
+    // A changed retry can refer to an already committed booking. Only an
+    // explicit dismissal of that intent may release its key.
+    val conflict = MutableStateFlow<(() -> Unit)?>(null)
+
+    suspend fun createReservation(payload: ReservationPayload, voice: Boolean = false): Reservation = withContext(Dispatchers.IO) {
         require(payload.duration_minutes in 15..720 && payload.party_size > 0)
         val actor = requireNotNull(SupabaseClient.client.auth.currentUserOrNull()).id
         val tenant = db.rpc("current_tenant_id").decodeAs<String>()
-        val bytes = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(payload).toByteArray())
-        val slot = "$tenant:$actor:" + bytes.joinToString("") { "%02x".format(it) }
+        val channel = if (voice) "voice" else "form"
+        val slot = "v2:$tenant:$actor:$channel"
         val key = claim(slot)
-        val row = db.rpc("ui_create_reservation", mapOf("p_data" to payload.copy(request_id = key)))
-            .decodeAs<Reservation>()
+        val row = try {
+            db.rpc("ui_create_reservation", mapOf("p_data" to payload.copy(request_id = key)))
+                .decodeAs<Reservation>()
+        } catch (failure: Exception) {
+            if (failure.message?.contains("key_reused") == true) {
+                conflict.value = { acknowledge(slot, key) }
+            }
+            throw failure
+        }
         check(row.id.isNotBlank() && row.tenant_id == tenant)
         acknowledge(slot, key)
         row

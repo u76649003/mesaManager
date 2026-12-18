@@ -34,11 +34,12 @@ export async function executeAssistantOperation(operation: AssistantOperation) {
     const { data: { user } } = await supabase.auth.getUser();
     const { data: tenant } = await supabase.rpc('current_tenant_id');
     if (!user || !tenant) throw new Error('Sin perfil activo');
-    request = await pendingReservation(tenant, user.id, 'voice', operation);
+    request = await pendingReservation(tenant, user.id, 'voice');
   }
   const { data, error } = await supabase.rpc('assistant_execute_reservation', {
     p_operation: request ? { ...operation, request_id: request.id } : operation,
   });
+  if (error?.message === 'key_reused') request?.resolveConflict();
   if (!error && data?.id) request?.acknowledge();
   if (error) throw new Error(error.message);
   return data as { id: string; reservation_number: string; status: string; table_id?: string; group_id?: string };

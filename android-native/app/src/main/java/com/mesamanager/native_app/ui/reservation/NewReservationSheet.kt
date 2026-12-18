@@ -57,6 +57,7 @@ fun NewReservationSheet(
     val selectedRoomId by viewModel.selectedRoomId.collectAsState()
     val selectedTableIds by viewModel.selectedTableIds.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    ReservationConflictDialog(viewModel.reservationConflict)
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -510,5 +511,23 @@ private fun formatDateDisplay(date: String): String {
         d.format(formatter).replaceFirstChar { it.uppercase() }
     } catch (e: Exception) {
         date
+    }
+}
+
+@Composable
+internal fun ReservationConflictDialog(conflict: kotlinx.coroutines.flow.MutableStateFlow<(() -> Unit)?>) {
+    val action by conflict.collectAsState()
+    action?.let { finish ->
+        AlertDialog(
+            onDismissRequest = { conflict.value = null },
+            title = { Text("Ya existe una reserva con los datos anteriores") },
+            text = { Text("Comprueba la agenda. Cerrar este reintento permite iniciar otra alta sin enviar nada ahora.") },
+            confirmButton = {
+                TextButton(onClick = { finish(); conflict.value = null }) { Text("Cerrar reintento") }
+            },
+            dismissButton = {
+                TextButton(onClick = { conflict.value = null }) { Text("Conservar reintento") }
+            },
+        )
     }
 }

@@ -1467,12 +1467,15 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
 
   // ── confirm ───────────────────────────────────────────────────────────────
   /** Execute the pending proposal. Uses proposalRef to avoid stale closures. */
+  const confirming = useRef(false);
   const confirm = useCallback(async () => {
     const p = proposalRef.current;
-    if (!p) return;
+    if (!p || confirming.current) return;
+    confirming.current = true;
     setWorking(true);
     try {
       const result = await executeAssistantOperation(p.operation);
+      setProposal(null);
       await fetchReservations();
       let message = `Listo, reserva ${result.reservation_number} confirmada.`;
       if (p.paymentRequest) {
@@ -1490,7 +1493,7 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
       reply(message);
     } catch (error) {
       reply(error instanceof Error ? `No se realizó la operación: ${error.message}` : 'No se realizó la operación.');
-    } finally { setWorking(false); }
+    } finally { confirming.current = false; setWorking(false); }
   }, [fetchReservations, reply]);
   useEffect(() => { confirmRef.current = confirm; }, [confirm]);
 

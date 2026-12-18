@@ -17,6 +17,7 @@ import kotlinx.datetime.todayIn
 
 class ReservationViewModel : ViewModel() {
     private val repo = ReservationRepository()
+    val reservationConflict = repo.conflict
     private val floorRepo = FloorRepository()
 
     val rooms = MutableStateFlow<List<Room>>(emptyList())
