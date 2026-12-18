@@ -26,6 +26,7 @@ class ReservationViewModel : ViewModel() {
     val guestName = MutableStateFlow("")
     val guestPhone = MutableStateFlow("")
     val notes = MutableStateFlow("")
+    val duration = MutableStateFlow("90")
     val partySize = MutableStateFlow(2)
     val selectedDate = MutableStateFlow(
         Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
@@ -92,9 +93,15 @@ class ReservationViewModel : ViewModel() {
             }
             uiState.value = ReservationUiState.Saving
             try {
+                val minutes = duration.value.toIntOrNull() ?: 0
+                if (minutes !in 15..720) {
+                    uiState.value = ReservationUiState.Error("Indica entre 15 y 720 minutos.")
+                    return@launch
+                }
                 val ids = selectedTableIds.value
                 val payload = ReservationPayload(
                     guest_name = guestName.value,
+                    duration_minutes = minutes,
                     guest_phone = guestPhone.value.ifBlank { null },
                     party_size = partySize.value,
                     date = selectedDate.value,
@@ -110,7 +117,7 @@ class ReservationViewModel : ViewModel() {
                             return@launch
                         }
                 } else null
-                repo.createReservation(payload.copy(group_id = group?.id))
+                repo.createReservation(payload.copy(group_id = group?.id, expected_table_ids = ids.sorted()))
                 guestName.value = ""
                 guestPhone.value = ""
                 notes.value = ""
@@ -121,6 +128,8 @@ class ReservationViewModel : ViewModel() {
                 val msg = when {
                     e.message?.contains("table_conflict") == true ->
                         "Mesa ya reservada en ese intervalo. Elige otra mesa."
+                    e.message?.contains("allocation_changed") == true -> "El grupo ha cambiado. Recarga el plano."
+                    e.message?.contains("capacity") == true -> "No hay plazas suficientes. Recarga las mesas."
                     else -> "No se pudo confirmar el alta. Consulta la agenda antes de repetirla."
                 }
                 uiState.value = ReservationUiState.Error(msg)

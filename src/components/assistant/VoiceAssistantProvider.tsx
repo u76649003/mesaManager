@@ -79,10 +79,13 @@ const WakeWord = registerPlugin<WakeWordPluginApi>('WakeWord');
 const capacity = (table: Table) => table.capacity ?? table.table_type?.capacity ?? 0;
 function overlaps(table: Table, reservations: Reservation[], date: string, time: string | null) {
   if (!time) return table.status !== 'available';
-  const target = time.split(':').map(Number).reduce((h, m) => h * 60 + m);
-  return reservations.some((r) => r.table_id === table.id && r.date === date && !['cancelled', 'no_show', 'completed'].includes(r.status)
-    && target >= r.time.slice(0, 5).split(':').map(Number).reduce((h, m) => h * 60 + m)
-    && target < r.time.slice(0, 5).split(':').map(Number).reduce((h, m) => h * 60 + m) + (r.duration_minutes || 90));
+  const target = Date.parse(date + 'T' + time.slice(0, 5) + ':00Z');
+  return reservations.some(r => {
+    if (r.table_id !== table.id && !r.assigned_tables?.includes(table.id)) return false;
+    if (['cancelled', 'no_show', 'completed'].includes(r.status)) return false;
+    const start = Date.parse(r.date + 'T' + r.time.slice(0, 5) + ':00Z');
+    return target < start + r.duration_minutes * 60000 && start < target + 90 * 60000;
+  });
 }
 
 function evaluateOptimalRoomAndTable(
@@ -574,8 +577,8 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
     // update_reservation
     const changes = [intent.date ? `fecha ${intent.date}` : '', intent.time ? `hora ${intent.time}` : '', intent.partySize ? `${intent.partySize} personas` : ''].filter(Boolean).join(', ');
     return {
-      summary: `Modificar la reserva de ${who}: ${changes}. La asignación de mesa se recalculará.`,
-      operation: { action: intent.action, reservation_id: reservation.id, date: intent.date, time: intent.time, party_size: intent.partySize },
+      summary: `Modificar la reserva de ${who}: ${changes}. Se conserva la mesa.`,
+      operation: { action: intent.action, reservation_id: reservation.id, seen: reservation.updated_at, date: intent.date, time: intent.time, party_size: intent.partySize },
     };
   }, []);
 
@@ -931,7 +934,7 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
 
     // ── overflow_confirm: mesa con capacidad insuficiente → el usuario decide ──
     if (conversationRef.current?.kind === 'overflow_confirm') {
-      const { draft, tableId, tableLabel, tableCap } = conversationRef.current;
+      const { draft } = conversationRef.current;
       const norm = command.toLocaleLowerCase('es-ES').trim();
 
       // Cancelar
@@ -943,7 +946,7 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
 
       // Buscar mesa más grande
       const wantsBigger = /\b(m[aá]s\s+grande|otra|busca|distinta|diferente|mejor|otra\s+mesa|buscar)\b/i.test(norm)
-        || /\b(no|prefiero\s+buscar|no\s+quiero\s+esa)\b/i.test(norm);
+        || /\b(s[i\u00ed]|prefiero\s+buscar|no\s+quiero\s+esa)\b/i.test(norm);
       if (wantsBigger) {
         conversationRef.current = null;
         const optimal = evaluateOptimalRoomAndTable(draft.partySize!, rooms, tables, reservations, draft.date!, draft.time!);
@@ -958,40 +961,7 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
         return;
       }
 
-      // Confirmar reserva igualmente (party_size original, mesa con capacidad menor)
-      const wantsAnyway = /\b(s[íi]|igualmente|de\s+todas\s+formas?|ponla|hazla|confirma|adelante|vale|ok|dale|venga)\b/i.test(norm);
-      if (wantsAnyway) {
-        conversationRef.current = null;
-        setWorking(true);
-        try {
-          const table = tables.find((t) => t.id === tableId)!;
-          const noteStr = draft.notes ? ` (Nota: ${draft.notes})` : '';
-          const contactStr = draft.phone ? ` · Tel: ${draft.phone}` : draft.email ? ` · Email: ${draft.email}` : '';
-          const summary = `Reservar la mesa ${tableLabel} (cap. ${tableCap}p) para ${draft.guestName}, ${draft.partySize} personas, el ${draft.date} a las ${draft.time}${noteStr}${contactStr}.`;
-          const next: PendingProposal = {
-            summary,
-            operation: {
-              action: 'create_reservation' as const,
-              guest_name: draft.guestName,
-              party_size: draft.partySize,
-              date: draft.date,
-              time: draft.time,
-              duration_minutes: 90,
-              table_id: table.id,
-              notes: draft.notes,
-              ...(draft.phone ? { guest_phone: draft.phone } : {}),
-              ...(draft.email ? { guest_email: draft.email } : {}),
-            },
-          };
-          setDraftProgress(null);
-          setProposal(next); reply(next.summary + ' ' + confirmQ(styleRef.current));
-        } catch { reply('No he podido preparar la reserva ahora mismo.'); }
-        finally { setWorking(false); }
-        return;
-      }
-
-      // Respuesta ambigua: volver a preguntar
-      reply(`¿Reservo la mesa ${tableLabel} para ${draft.partySize} personas igualmente, o prefieres una mesa más grande?`);
+      reply('La mesa no tiene plazas suficientes. Puedo buscar una mayor o cancelar.');
       return;
     }
 
@@ -1151,12 +1121,7 @@ export function VoiceAssistantProvider({ children }: { children: React.ReactNode
             tableLabel: table.label,
             tableCap,
           };
-          reply(
-            `La mesa ${table.label} tiene capacidad para ${tableCap} persona${tableCap !== 1 ? 's' : ''}, ` +
-            `pero me pides ${draft.partySize!}. ` +
-            `¿Quieres que la reserve igualmente para ${draft.partySize!} siendo de ${tableCap}, ` +
-            `o prefieres buscar una mesa más grande?`
-          );
+          reply(`La mesa ${table.label} tiene ${tableCap} plazas. \u00bfBusco una mesa mayor?`);
           return;
         }
 

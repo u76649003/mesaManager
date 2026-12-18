@@ -203,15 +203,15 @@ export function FloorCanvas({ room, onTableClick, onRoomChange }: FloorCanvasPro
   const activeTime = selectedTime || `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
 
   const isReservationActive = (res: Reservation) => {
-    if (res.date !== selectedDate) return false;
+    if (res.status === 'completed') return false;
     if (res.status === 'cancelled' || res.status === 'no_show') return false;
-    if (res.is_prepayment && res.payment_status === 'pending') return false;
     
+
     const [resH, resM] = res.time.split(':').map(Number);
     const [selH, selM] = activeTime.split(':').map(Number);
     
-    const resStart = resH * 60 + resM;
-    const sel = selH * 60 + selM;
+    const resStart = Date.parse(res.date + 'T00:00:00Z') / 60000 + resH * 60 + resM;
+    const sel = Date.parse(selectedDate + 'T00:00:00Z') / 60000 + selH * 60 + selM;
     const resEnd = resStart + (res.duration_minutes || 90);
     
     return sel >= resStart && sel < resEnd;
@@ -230,7 +230,7 @@ export function FloorCanvas({ room, onTableClick, onRoomChange }: FloorCanvasPro
         if (r.table_id === table.id) return true;
         if (r.group_id) {
           const group = tableGroups.find((g: TableGroup) => g.id === r.group_id);
-          return group?.member_table_ids.includes(table.id);
+          return (r.assigned_tables ?? group?.member_table_ids)?.includes(table.id);
         }
         return false;
       });
@@ -261,7 +261,11 @@ export function FloorCanvas({ room, onTableClick, onRoomChange }: FloorCanvasPro
     });
 
   // Filtrado temporal dinámico de grupos de mesas
-  const roomTableGroups = tableGroups.filter((group: TableGroup) => {
+  const roomTableGroups = tableGroups.map(group => {
+    if (mode === 'edit') return group;
+    const booking = reservations.find(r => r.group_id === group.id && isReservationActive(r));
+    return booking?.assigned_tables ? { ...group, member_table_ids: booking.assigned_tables } : group;
+  }).filter((group: TableGroup) => {
     if (mode === 'edit') return group.is_active && group.member_table_ids.length > 1;
 
     const hasActiveRes = reservations.some((r: Reservation) => r.group_id === group.id && isReservationActive(r));

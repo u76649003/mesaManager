@@ -1,5 +1,6 @@
 'use client';
 
+import { pendingReservation } from '@/lib/reservationRequest';
 import { create } from 'zustand';
 import type { Reservation, Shift } from '@/types';
 import { format } from 'date-fns';
@@ -207,46 +208,10 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
       sanitized.waiter_id = (reservation as any).waiter_id || null;
     }
 
-    // Insert to database - trigger sets reservation_number automatically
-    let data: any = null;
-    let error: any = null;
-
-    const result = await supabase
-      .from('reservations')
-      .insert(sanitized)
-      .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-      .single();
-
-    data = result.data;
-    error = result.error;
-
-    if (error && (
-      error.message.includes('is_prepayment') ||
-      error.message.includes('prepayment') ||
-      error.message.includes('payment_status') ||
-      error.message.includes('bizum') ||
-      error.message.includes('schema cache') ||
-      error.message.includes('column')
-    )) {
-      console.warn('Falling back store insert without prepayment columns...');
-      const fallbackSanitized = { ...sanitized };
-      delete fallbackSanitized.is_prepayment;
-      delete fallbackSanitized.prepayment_amount;
-      delete fallbackSanitized.prepayment_reason;
-      delete fallbackSanitized.payment_status;
-      delete fallbackSanitized.payment_method;
-      delete fallbackSanitized.bizum_phone;
-      delete fallbackSanitized.bizum_name;
-      delete fallbackSanitized.send_email;
-
-      const retryResult = await supabase
-        .from('reservations')
-        .insert(fallbackSanitized)
-        .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-        .single();
-      data = retryResult.data;
-      error = retryResult.error;
-    }
+    const request = await pendingReservation(profile.tenant_id, userData.user.id, 'store', sanitized);
+    const { data, error } = await supabase.rpc('ui_create_reservation', {
+      p_data: { ...sanitized, request_id: request.id },
+    });
 
     if (error) {
       console.error('Error adding reservation:', error.message, error.details, error.hint);
@@ -255,10 +220,24 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
       return;
     }
 
-    set((state) => ({ reservations: [data, ...state.reservations] }));
+    if (!data?.id) throw new Error('Alta sin confirmar');
+    request.acknowledge();
+    set((state) => ({ reservations: [data, ...state.reservations.filter(r => r.id !== data.id)] }));
   },
 
   updateReservation: async (id, updates) => {
+    if (updates.status && Object.keys(updates).length === 1) {
+      // The server seats/releases exactly the stored physical allocation atomically.
+      const { data, error } = await createClient().rpc('ui_transition_reservation', {
+        p_id: id, p_status: updates.status,
+      });
+      if (error || data !== id) {
+        const { toast } = await import('sonner');
+        toast.error('No se pudo confirmar el cambio de estado.');
+      }
+      await get().fetchReservations();
+      return;
+    }
     // Optimistic update
     set((state) => ({
       reservations: state.reservations.map((r) =>

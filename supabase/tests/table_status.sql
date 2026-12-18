@@ -44,7 +44,8 @@ BEGIN
     INSERT INTO tenants(id, name, slug) VALUES (t, 'Fixture', t::text);
     INSERT INTO user_profiles(id, tenant_id, full_name, role) VALUES (u, t, 'QA', roles[i]);
     INSERT INTO rooms(id, tenant_id, name) VALUES (r, t, 'QA');
-    INSERT INTO tables(id, room_id, label) VALUES (m, r, 'M1');
+    INSERT INTO table_types(id,tenant_id,name,shape,capacity) VALUES (m,t,'Fixture','square',4);
+    INSERT INTO tables(id, room_id, label, table_type_id) VALUES (m, r, 'M1', m);
     INSERT INTO qa_ids VALUES (t, u, r, m);
   END LOOP;
 

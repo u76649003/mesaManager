@@ -40,7 +40,8 @@ BEGIN
     INSERT INTO tenants(id, name, slug) VALUES (t, 'Fixture', t::text);
     INSERT INTO user_profiles(id, tenant_id, full_name, role) VALUES (u, t, 'QA', CASE WHEN i = 1 THEN 'waiter' ELSE 'manager' END);
     INSERT INTO rooms(id, tenant_id, name) VALUES (r, t, 'QA');
-    INSERT INTO tables(id, room_id, label) VALUES (m, r, 'M1');
+    INSERT INTO table_types(id,tenant_id,name,shape,capacity) VALUES (m,t,'Fixture','square',4);
+    INSERT INTO tables(id, room_id, label, table_type_id) VALUES (m, r, 'M1', m);
     INSERT INTO shifts(id, tenant_id, name, start_time, end_time) VALUES (s, t, 'Lunch', '12:00', '16:00');
     INSERT INTO qa_ids VALUES (t, u, r, m, s);
   END LOOP;
@@ -115,11 +116,12 @@ BEGIN
       RESET ROLE;
     END LOOP;
     UPDATE tables SET status = 'available' WHERE id = fixture.desk;
-    UPDATE reservations SET table_id = other_desk, room_id = NULL WHERE id = target;
-    SET LOCAL ROLE authenticated;
-    PERFORM pg_temp.expect_rejection(target, 'seated');
-    RESET ROLE;
-    UPDATE reservations SET table_id = fixture.desk, room_id = fixture.room WHERE id = target;
+    BEGIN
+      UPDATE reservations SET table_id = other_desk, room_id = NULL WHERE id = target;
+      RAISE EXCEPTION 'Reassignment accepted';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM <> 'immutable_allocation' THEN RAISE; END IF;
+    END;
     SET LOCAL ROLE authenticated;
     IF ui_transition_reservation(target, 'seated', fixture.desk) IS DISTINCT FROM target
       THEN RAISE EXCEPTION 'Seating not confirmed'; END IF;
@@ -142,7 +144,7 @@ BEGIN
     -- A partial group must never leave the first desk occupied.
     second_desk := gen_random_uuid();
     group_key := gen_random_uuid();
-    INSERT INTO tables(id, room_id, label, status) VALUES (second_desk, fixture.room, 'M2', 'blocked');
+    INSERT INTO tables(id, room_id, label, table_type_id) VALUES (second_desk, fixture.room, 'M2', fixture.desk);
     INSERT INTO table_groups(id, room_id) VALUES (group_key, fixture.room);
     INSERT INTO table_group_members(group_id, table_id)
       VALUES (group_key, fixture.desk), (group_key, second_desk);
@@ -150,6 +152,9 @@ BEGIN
     SET LOCAL ROLE authenticated;
     created := ui_create_reservation((payload - 'table_id') || jsonb_build_object('group_id', group_key));
     target := (created->>'id')::uuid;
+    RESET ROLE;
+    UPDATE tables SET status='blocked' WHERE id=second_desk;
+    SET LOCAL ROLE authenticated;
     PERFORM pg_temp.expect_rejection(target, 'seated');
     IF NOT EXISTS (SELECT FROM tables WHERE id = fixture.desk AND status = 'available')
       OR NOT EXISTS (SELECT FROM reservations WHERE id = target AND status = 'confirmed') THEN

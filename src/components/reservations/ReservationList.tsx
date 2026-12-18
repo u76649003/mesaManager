@@ -325,9 +325,9 @@ function ReservationCard({
   onClick: () => void;
   nowTime: Date;
 }) {
-  const { reservations, updateReservation, removeReservation, openModal, selectedDate } = useReservationStore();
+  const { updateReservation, openModal, selectedDate } = useReservationStore();
   const statusColor = getStatusColor(reservation.status);
-  const { seatTable, clearTable, tableGroups } = useFloorStore();
+  const { tableGroups } = useFloorStore();
   const [isNotesExpanded, setIsNotesExpanded] = useState(false);
 
   const todayStr = format(nowTime, 'yyyy-MM-dd');
@@ -354,7 +354,7 @@ function ReservationCard({
     if (reservation.table_id) return reservation.table_id;
     if (reservation.group_id) {
       const group = tableGroups.find((g) => g.id === reservation.group_id);
-      return group?.member_table_ids[0] || '';
+      return reservation.assigned_tables?.[0] || group?.member_table_ids[0] || '';
     }
     return '';
   };
@@ -364,71 +364,20 @@ function ReservationCard({
   const handleSeatClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
 
-    // Auto-completar reservas anteriores 'seated' en la misma mesa
-    const targetTableIds = reservation.table_id 
-      ? [reservation.table_id] 
-      : reservation.group_id 
-        ? tableGroups.find((g) => g.id === reservation.group_id)?.member_table_ids || []
-        : [];
-
-    if (targetTableIds.length > 0) {
-      const activeResOnTables = reservations.filter(
-        (r) => r.id !== reservation.id && 
-               r.status === 'seated' && 
-               ((r.table_id && targetTableIds.includes(r.table_id)) || 
-                (r.group_id && tableGroups.find((g) => g.id === r.group_id)?.member_table_ids.some(tid => targetTableIds.includes(tid))))
-      );
-
-      for (const oldRes of activeResOnTables) {
-        await updateReservation(oldRes.id, { status: 'completed' });
-      }
-    }
-
-    if (reservation.table_id) {
-      await seatTable(reservation.table_id, reservation.id);
-    } else if (reservation.group_id) {
-      const group = tableGroups.find((g) => g.id === reservation.group_id);
-      if (group) {
-        for (const tableId of group.member_table_ids) {
-          await seatTable(tableId, reservation.id);
-        }
-      }
-    }
     await updateReservation(reservation.id, { status: 'seated' });
   };
 
   const handleCancelClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('¿Estás seguro de que quieres cancelar y eliminar esta reserva?')) {
-      await removeReservation(reservation.id);
-      if (reservation.table_id) {
-        await clearTable(reservation.table_id);
-      } else if (reservation.group_id) {
-        const group = tableGroups.find((g) => g.id === reservation.group_id);
-        if (group) {
-          for (const tableId of group.member_table_ids) {
-            await clearTable(tableId);
-          }
-        }
-      }
+    if (confirm('\u00bfCancelar esta reserva?')) {
+      await updateReservation(reservation.id, { status: 'cancelled' });
     }
   };
 
   const handleCompleteClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     await updateReservation(reservation.id, { status: 'completed' });
-    if (reservation.table_id) {
-      await clearTable(reservation.table_id);
-    } else if (reservation.group_id) {
-      const group = tableGroups.find((g) => g.id === reservation.group_id);
-      if (group) {
-        for (const tableId of group.member_table_ids) {
-          await clearTable(tableId);
-        }
-      }
-    }
   };
-
 
   const cardBorderColor = isPendingPayment 
     ? 'border-amber-300 bg-amber-50/10 border-l-4 border-l-amber-500' 
