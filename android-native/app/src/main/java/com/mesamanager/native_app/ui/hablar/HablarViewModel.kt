@@ -76,6 +76,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     // ── Repositories ─────────────────────────────────────────────────────────
     private val floorRepo       = FloorRepository()
     private val reservationRepo = ReservationRepository()
+    val reservationConflict = reservationRepo.conflict
 
     // ── AI layer ──────────────────────────────────────────────────────────────
     private val aiSettings      = AISettings(app.applicationContext)
@@ -583,7 +584,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                         party_size = pending.size,
                         date = pending.date,
                         time = pending.time,
-                    ))
+                    ), voice = true)
                     "Hecho. Reserva para ${pending.name}, ${pending.size} personas a las ${pending.time} guardada"
                 } catch (e: Exception) {
                     "No pude guardar la reserva"

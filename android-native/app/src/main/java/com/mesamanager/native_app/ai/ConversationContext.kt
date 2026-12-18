@@ -22,6 +22,7 @@ sealed class PendingAction {
     ) : PendingAction()
 
     data class ModifyReservation(
+        val seen: String,
         val reservationId: String,
         val newDate: String? = null,
         val newTime: String? = null,

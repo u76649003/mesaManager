@@ -50,12 +50,14 @@ fun NewReservationSheet(
     val tables by viewModel.tables.collectAsState()
     val guestName by viewModel.guestName.collectAsState()
     val guestPhone by viewModel.guestPhone.collectAsState()
+    val duration by viewModel.duration.collectAsState()
     val partySize by viewModel.partySize.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
     val selectedTime by viewModel.selectedTime.collectAsState()
     val selectedRoomId by viewModel.selectedRoomId.collectAsState()
     val selectedTableIds by viewModel.selectedTableIds.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    ReservationConflictDialog(viewModel.reservationConflict)
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -257,6 +259,14 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(16.dp))
 
+                OutlinedTextField(
+                    value = duration,
+                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) viewModel.duration.value = it },
+                    label = { Text("Minutos (15 a 720)") },
+                    isError = (duration.toIntOrNull() ?: 0) !in 15..720,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
                 // 4. Guest name
                 OutlinedTextField(
                     value = guestName,
@@ -501,5 +511,23 @@ private fun formatDateDisplay(date: String): String {
         d.format(formatter).replaceFirstChar { it.uppercase() }
     } catch (e: Exception) {
         date
+    }
+}
+
+@Composable
+internal fun ReservationConflictDialog(conflict: kotlinx.coroutines.flow.MutableStateFlow<(() -> Unit)?>) {
+    val action by conflict.collectAsState()
+    action?.let { finish ->
+        AlertDialog(
+            onDismissRequest = { conflict.value = null },
+            title = { Text("Ya existe una reserva con los datos anteriores") },
+            text = { Text("Comprueba la agenda. Cerrar este reintento permite iniciar otra alta sin enviar nada ahora.") },
+            confirmButton = {
+                TextButton(onClick = { finish(); conflict.value = null }) { Text("Cerrar reintento") }
+            },
+            dismissButton = {
+                TextButton(onClick = { conflict.value = null }) { Text("Conservar reintento") }
+            },
+        )
     }
 }

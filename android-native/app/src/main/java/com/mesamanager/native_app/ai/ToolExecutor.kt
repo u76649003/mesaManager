@@ -58,7 +58,7 @@ class ToolExecutor(
         return when (action) {
             is PendingAction.CreateReservation -> {
                 try {
-                    val res = reservationRepo.createReservation(action.payload)
+                    val res = reservationRepo.createReservation(action.payload, voice = true)
                     ToolResult.Success("Reserva creada. Número: ${res.reservation_number}. ${action.description}")
                 } catch (e: Exception) {
                     ToolResult.Failure("No se pudo crear la reserva")
@@ -74,12 +74,7 @@ class ToolExecutor(
             }
             is PendingAction.ModifyReservation -> {
                 try {
-                    val updates = mutableMapOf<String, String>()
-                    action.newDate?.let { updates["date"] = it }
-                    action.newTime?.let { updates["time"] = it }
-                    action.newPartySize?.let { updates["party_size"] = it.toString() }
-                    // Note: Supabase update with arbitrary fields
-                    reservationRepo.updateReservationFields(action.reservationId, updates)
+                    reservationRepo.updateParty(action.reservationId, requireNotNull(action.newPartySize), action.seen)
                     ToolResult.Success("Reserva modificada. ${action.description}")
                 } catch (e: Exception) {
                     ToolResult.Failure("No se pudo modificar la reserva")
@@ -225,7 +220,10 @@ class ToolExecutor(
         val notes = args["notes"] as? String
         val displayDate = if (date == todayStr) "hoy" else date
 
+        val minutes = (args["duration_minutes"] as? Number)?.toInt() ?: 90
+        if (minutes !in 15..720) return ToolResult.Failure("Indica entre 15 y 720 minutos.")
         val payload = ReservationPayload(
+            duration_minutes = minutes,
             guest_name = name,
             party_size = size,
             date = date,
@@ -235,11 +233,11 @@ class ToolExecutor(
         )
         val action = PendingAction.CreateReservation(
             payload = payload,
-            description = "$name, $size personas $displayDate a las $time",
+            description = "$name, $size personas $displayDate a las $time, $minutes minutos",
         )
         return ToolResult.NeedsConfirmation(
             action = action,
-            confirmationQuestion = "¿Confirmo reserva de $name para $size personas $displayDate a las $time?",
+            confirmationQuestion = "¿Confirmo reserva de $name para $size personas $displayDate a las $time, $minutes minutos?",
         )
     }
 
@@ -263,7 +261,11 @@ class ToolExecutor(
             newPartySize?.let { "personas a $it" },
         ).joinToString(", ")
 
+        if (newDate != null || newTime != null || newPartySize == null || newPartySize < 1) {
+            return ToolResult.Failure("Solo puedo modificar el n\u00famero de personas.")
+        }
         val action = PendingAction.ModifyReservation(
+            seen = reservationRepo.version(reservationId),
             reservationId = reservationId,
             newDate = newDate,
             newTime = newTime,

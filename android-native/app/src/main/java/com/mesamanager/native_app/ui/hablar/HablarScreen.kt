@@ -199,6 +199,7 @@ fun HablarScreen(
     onOpenSettings: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
 ) {
+    com.mesamanager.native_app.ui.reservation.ReservationConflictDialog(vm.reservationConflict)
     val modelState by ModelProvisioner.state.collectAsState()
     val hasPermission by vm.hasMicPermission.collectAsState()
     val currentMode by vm.mode.collectAsState()

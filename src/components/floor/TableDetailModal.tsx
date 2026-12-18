@@ -36,7 +36,7 @@ export function TableDetailModal({ table, onClose }: TableDetailModalProps) {
 
     if (r.group_id) {
       const group = tableGroups.find((g) => g.id === r.group_id);
-      return group?.member_table_ids.includes(table.id) ?? false;
+      return (r.assigned_tables ?? group?.member_table_ids)?.includes(table.id) ?? false;
     }
 
     return false;
@@ -49,21 +49,7 @@ export function TableDetailModal({ table, onClose }: TableDetailModalProps) {
   const statusColor = getStatusColor(table.status);
 
   const handleSeat = async () => {
-    const targetTableIds = [table.id];
-
-    // Find and complete any other seated reservations on this table
-    const activeResOnTables = reservations.filter(
-      (r) => r.status === 'seated' && 
-             ((r.table_id && targetTableIds.includes(r.table_id)) || 
-              (r.group_id && tableGroups.find((g) => g.id === r.group_id)?.member_table_ids.some(tid => targetTableIds.includes(tid))))
-    );
-
-    for (const oldRes of activeResOnTables) {
-      await updateReservation(oldRes.id, { status: 'completed' });
-    }
-
     if (table.current_reservation) {
-      await seatTable(table.id, table.current_reservation.id);
       await updateReservation(table.current_reservation.id, { status: 'seated' });
     } else {
       await seatTable(table.id);
@@ -72,7 +58,11 @@ export function TableDetailModal({ table, onClose }: TableDetailModalProps) {
   };
 
   const handleClear = () => {
-    clearTable(table.id);
+    if (table.current_reservation?.status === 'seated') {
+      void updateReservation(table.current_reservation.id, { status: 'completed' });
+    } else {
+      clearTable(table.id);
+    }
     onClose();
   };
 

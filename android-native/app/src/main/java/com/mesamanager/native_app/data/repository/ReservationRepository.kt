@@ -4,7 +4,16 @@ import com.mesamanager.native_app.data.SupabaseClient
 import com.mesamanager.native_app.data.model.Reservation
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
 
 class ReservationRepository {
     private val db = SupabaseClient.client.postgrest
@@ -42,28 +51,72 @@ class ReservationRepository {
         updateReservationStatus(id, "cancelled")
     }
 
-    suspend fun updateReservationFields(id: String, fields: Map<String, String>) {
-        if (fields.isEmpty()) return
-        // Build a map of Any? for the update
-        val updates: Map<String, Any?> = fields.entries.associate { (k, v) ->
-            k to when (k) {
-                "party_size" -> v.toIntOrNull() ?: v
-                else -> v
-            }
+    suspend fun version(id: String): String = db["reservations"].select {
+        filter { eq("id", id) }
+    }.decodeSingle<Reservation>().updated_at.also { check(it.isNotBlank()) }
+
+    suspend fun updateParty(id: String, size: Int, seen: String) {
+        require(size > 0)
+        val changed = db.rpc("ui_update_party_size", buildJsonObject {
+            put("p_id", id)
+            put("p_size", size)
+            put("p_seen", seen)
+        }).decodeAs<String>()
+        check(changed == id)
+    }
+
+    companion object {
+        private lateinit var pending: SharedPreferences
+
+        fun init(context: Context) {
+            pending = context.getSharedPreferences("reservation_requests", Context.MODE_PRIVATE)
         }
-        db["reservations"].update(updates) {
-            filter { eq("id", id) }
+
+        // Persist before sending. Keep one unconfirmed request per entry point, independent of edits.
+        @Synchronized
+        private fun claim(slot: String): String {
+            pending.getString(slot, null)?.let { return it }
+            val key = UUID.randomUUID().toString()
+            check(pending.edit().putString(slot, key).commit())
+            return key
+        }
+
+        @Synchronized
+        private fun acknowledge(slot: String, key: String) {
+            if (pending.getString(slot, null) == key) check(pending.edit().remove(slot).commit())
         }
     }
 
-    suspend fun createReservation(payload: ReservationPayload): Reservation {
-        return db.rpc("ui_create_reservation", mapOf("p_data" to payload))
-            .decodeAs<Reservation>()
+    // A changed retry can refer to an already committed booking. Only an
+    // explicit dismissal of that intent may release its key.
+    val conflict = MutableStateFlow<(() -> Unit)?>(null)
+
+    suspend fun createReservation(payload: ReservationPayload, voice: Boolean = false): Reservation = withContext(Dispatchers.IO) {
+        require(payload.duration_minutes in 15..720 && payload.party_size > 0)
+        val actor = requireNotNull(SupabaseClient.client.auth.currentUserOrNull()).id
+        val tenant = db.rpc("current_tenant_id").decodeAs<String>()
+        val channel = if (voice) "voice" else "form"
+        val slot = "v2:$tenant:$actor:$channel"
+        val key = claim(slot)
+        val row = try {
+            db.rpc("ui_create_reservation", mapOf("p_data" to payload.copy(request_id = key)))
+                .decodeAs<Reservation>()
+        } catch (failure: Exception) {
+            if (failure.message?.contains("key_reused") == true) {
+                conflict.value = { acknowledge(slot, key) }
+            }
+            throw failure
+        }
+        check(row.id.isNotBlank() && row.tenant_id == tenant)
+        acknowledge(slot, key)
+        row
     }
 }
 
 @Serializable
 data class ReservationPayload(
+    val request_id: String? = null,
+    val expected_table_ids: List<String>? = null,
     val guest_name: String,
     val guest_phone: String? = null,
     val guest_email: String? = null,

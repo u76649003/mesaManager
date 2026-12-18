@@ -13,6 +13,7 @@ class MesaManagerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         SupabaseClient.init()
+        com.mesamanager.native_app.data.repository.ReservationRepository.init(this)
         // AND-006: locate / install the on-device assistant model in the background.
         ModelProvisioner.start(this)
     }
