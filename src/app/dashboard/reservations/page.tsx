@@ -728,7 +728,7 @@ function DayCalendarView({
           } else if (r.group_id) {
             const group = tableGroups.find((g) => g.id === r.group_id);
             if (group) {
-              group.member_table_ids.forEach((id) => {
+              (r.assigned_tables ?? group.member_table_ids).forEach((id) => {
                 const t = roomTables.find((table) => table.id === id);
                 if (t) occupiedTableIds.add(id);
               });

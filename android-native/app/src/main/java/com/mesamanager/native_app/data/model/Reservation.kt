@@ -21,5 +21,8 @@ data class Reservation(
     val payment_method: String? = null,
     val payment_status: String? = null,
     val is_prepayment: Boolean? = null,
+    val updated_at: String = "",
+    val assigned_tables: List<String> = emptyList(),
+    val assigned_capacity: Int? = null,
     val tenant_id: String? = null,
 )

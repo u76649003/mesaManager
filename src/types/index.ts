@@ -131,6 +131,8 @@ export interface Shift {
 // Reservation
 // -------
 export interface Reservation {
+  assigned_tables?: string[];
+  assigned_capacity?: number | null;
   id: string;
   tenant_id: string;
   room_id?: string;

@@ -121,6 +121,7 @@ object ToolRegistry {
             ToolParam("guest_name", "Nombre del cliente"),
             ToolParam("party_size", "Número de personas", ParamType.IntType),
             ToolParam("date", "Fecha en formato YYYY-MM-DD"),
+            ToolParam("duration_minutes", "Minutos entre 15 y 720", ParamType.IntType, required = false),
             ToolParam("time", "Hora en formato HH:MM"),
             ToolParam("table_id", "ID de la mesa (opcional, si ya se seleccionó una)", required = false),
             ToolParam("notes", "Notas adicionales (opcional)", required = false),
@@ -131,12 +132,10 @@ object ToolRegistry {
 
     val MODIFICAR_RESERVA = ToolDefinition(
         name = "modificar_reserva",
-        description = "Modifica la hora o fecha de una reserva existente. Requiere confirmación.",
+        description = "Modifica solo las personas de una reserva. Requiere confirmar.",
         params = listOf(
             ToolParam("reservation_id", "ID de la reserva a modificar"),
-            ToolParam("new_date", "Nueva fecha YYYY-MM-DD (opcional)", required = false),
-            ToolParam("new_time", "Nueva hora HH:MM (opcional)", required = false),
-            ToolParam("new_party_size", "Nuevo número de personas (opcional)", required = false),
+            ToolParam("new_party_size", "Personas", ParamType.IntType),
         ),
         requiresConfirmation = true,
         isMutation = true,

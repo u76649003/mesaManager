@@ -294,6 +294,10 @@ fun AgendaScreen(
                 viewModel.updateStatus(id, status)
                 viewModel.dismissDetail()
             },
+            onParty = { people ->
+                viewModel.updateParty(reservation, people)
+                viewModel.dismissDetail()
+            },
             onCancel = { id ->
                 viewModel.cancelReservation(id)
                 viewModel.dismissDetail()
@@ -599,6 +603,7 @@ fun ReservationDetailSheet(
     reservation: Reservation,
     onDismiss: () -> Unit,
     onUpdateStatus: (String, String) -> Unit,
+    onParty: (Int) -> Unit,
     onCancel: (String) -> Unit,
 ) {
     val statusColor = statusColor(reservation.status)
@@ -674,6 +679,23 @@ fun ReservationDetailSheet(
 
             HorizontalDivider(color = Stone200, modifier = Modifier.padding(vertical = 4.dp))
 
+            if (reservation.status in listOf("confirmed", "pending")) {
+                var people by remember(reservation.id) { mutableStateOf(reservation.party_size.toString()) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = people,
+                        onValueChange = { if (it.all(Char::isDigit)) people = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("Personas") }, singleLine = true,
+                    )
+                    val number = people.toIntOrNull() ?: 0
+                    TextButton(
+                        enabled = number > 0 && number != reservation.party_size &&
+                            number <= (reservation.assigned_capacity ?: Int.MAX_VALUE),
+                        onClick = { onParty(number) },
+                    ) { Text("Guardar") }
+                }
+            }
             val awaitingCheckout = reservation.is_prepayment == true &&
                 (reservation.payment_method ?: "online") == "online" &&
                 reservation.payment_status == "pending" && reservation.status == "pending"

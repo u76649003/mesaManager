@@ -92,6 +92,22 @@ class AgendaViewModel : ViewModel() {
 
     private val pendingUpdates = mutableSetOf<String>()
 
+    fun updateParty(row: Reservation, people: Int) {
+        if (!pendingUpdates.add(row.id)) return
+        viewModelScope.launch {
+            try {
+                reportFailure({
+                    errorMessage.value = "No se pudo editar. Comprueba permisos, plazas y cambios recientes."
+                }) {
+                    reservationRepo.updateParty(row.id, people, row.updated_at)
+                    retry()
+                }
+            } finally {
+                pendingUpdates.remove(row.id)
+            }
+        }
+    }
+
     fun updateStatus(id: String, status: String) {
         if (!pendingUpdates.add(id)) return
         viewModelScope.launch {

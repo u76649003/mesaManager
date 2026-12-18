@@ -50,6 +50,7 @@ fun NewReservationSheet(
     val tables by viewModel.tables.collectAsState()
     val guestName by viewModel.guestName.collectAsState()
     val guestPhone by viewModel.guestPhone.collectAsState()
+    val duration by viewModel.duration.collectAsState()
     val partySize by viewModel.partySize.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
     val selectedTime by viewModel.selectedTime.collectAsState()
@@ -257,6 +258,14 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(16.dp))
 
+                OutlinedTextField(
+                    value = duration,
+                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) viewModel.duration.value = it },
+                    label = { Text("Minutos (15 a 720)") },
+                    isError = (duration.toIntOrNull() ?: 0) !in 15..720,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
                 // 4. Guest name
                 OutlinedTextField(
                     value = guestName,
