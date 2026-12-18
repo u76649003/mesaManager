@@ -14,7 +14,7 @@ import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Waiter } from '@/types';
+import type { Reservation, Waiter } from '@/types';
 import { createClient } from '@/lib/supabase/client';
 import { sendReservationConfirmationEmail, sendPaymentRequestEmail } from '@/app/actions/emails';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -50,7 +50,6 @@ export function ReservationModal() {
     shifts,
     reservations,
     closeModal,
-    addReservation,
     updateReservation,
   } = useReservationStore();
 
@@ -61,6 +60,8 @@ export function ReservationModal() {
   const [selectedTables, setSelectedTables]           = useState<string[]>([]);
   const [waiters, setWaiters]                         = useState<Waiter[]>([]);
   const [createdPrepaymentRes, setCreatedPrepaymentRes] = useState<any>(null);
+  const pickedGroup = useRef<string | null>(null);
+  const initialRoom = useRef('');
   const [activeRoomId, setActiveRoomId]               = useState<string>('');
   const [showContactDetails, setShowContactDetails]   = useState(false);
   const [showAdvanced, setShowAdvanced]               = useState(false);
@@ -120,7 +121,7 @@ export function ReservationModal() {
         guest_email: editingReservation.guest_email ?? '',
         party_size: editingReservation.party_size,
         date: editingReservation.date,
-        time: editingReservation.time,
+        time: editingReservation.time.slice(0,5),
         duration_minutes: editingReservation.duration_minutes,
         shift_id: editingReservation.shift_id ?? '',
         waiter_id: editingReservation.waiter_id ?? '',
@@ -130,8 +131,8 @@ export function ReservationModal() {
         prepayment_amount: editingReservation.prepayment_amount ?? 20,
         prepayment_reason: editingReservation.prepayment_reason ?? '',
         payment_method: editingReservation.payment_method ?? 'online',
-        bizum_phone: editingReservation.bizum_phone ?? '600000000',
-        bizum_name: editingReservation.bizum_name ?? 'La Terrazza Restaurant',
+        bizum_phone: editingReservation.bizum_phone ?? '',
+        bizum_name: editingReservation.bizum_name ?? '',
         custom_message: '',
       });
       if (editingReservation.group_id) {
@@ -154,6 +155,7 @@ export function ReservationModal() {
       initialTables = prefillTableIds ?? [];
     }
 
+    pickedGroup.current = null;
     setSelectedTables(initialTables);
 
     let defaultRoomId = '';
@@ -161,9 +163,11 @@ export function ReservationModal() {
       const t = tables.find((tab) => tab.id === initialTables[0]);
       if (t) defaultRoomId = t.room_id;
     }
+    if (editingReservation?.room_id) defaultRoomId = editingReservation.room_id;
     if (!defaultRoomId) {
       defaultRoomId = useReservationStore.getState().selectedRoomId || (rooms[0]?.id ?? '');
     }
+    initialRoom.current = defaultRoomId;
     setActiveRoomId(defaultRoomId);
     setShowContactDetails(false);
     setShowAdvanced(false);
@@ -197,16 +201,16 @@ export function ReservationModal() {
 
   /* ── Auto-set shift from time ────────────────────── */
   useEffect(() => {
-    if (!watchTime || !shifts || shifts.length === 0) return;
+    if (editingReservation || !watchTime || !shifts || shifts.length === 0) return;
     const matchingShift = shifts.find(
       (s) => s.is_active && watchTime >= s.start_time && watchTime <= s.end_time
     );
     if (matchingShift) setValue('shift_id', matchingShift.id);
-  }, [watchTime, shifts, setValue]);
+  }, [editingReservation, watchTime, shifts, setValue]);
 
   /* ── Auto-set time from shift ────────────────────── */
   useEffect(() => {
-    if (!watchShiftId) return;
+    if (editingReservation || !watchShiftId) return;
     const shift = shifts.find((s) => s.id === watchShiftId);
     if (!shift) return;
     const [sh, sm] = shift.start_time.split(':').map(Number);
@@ -254,6 +258,7 @@ export function ReservationModal() {
 
   /* ── Room change ─────────────────────────────────── */
   const handleRoomChange = (roomId: string) => {
+    pickedGroup.current = null;
     setActiveRoomId(roomId);
     setSelectedTables(selectedTables.filter((tid) => {
       const tab = tables.find((t) => t.id === tid);
@@ -298,7 +303,7 @@ export function ReservationModal() {
     return !shifts.filter((s) => s.is_active).some((s) => s.days_of_week.includes(dow));
   };
 
-  const isClosedDaySelected = watchDate ? isDateClosed(watchDate) : false;
+  const isClosedDaySelected = watchDate && watchDate !== editingReservation?.date ? isDateClosed(watchDate) : false;
 
   /* ── Time slots ──────────────────────────────────── */
   const getTimeSlots = () => {
@@ -350,6 +355,7 @@ export function ReservationModal() {
 
   /* ── Selection helpers ───────────────────────────── */
   const selectSingleTable = (tableId: string) => {
+    pickedGroup.current = null;
     setSelectedTables([tableId]);
     const t = tables.find((t) => t.id === tableId);
     if (t) setActiveRoomId(t.room_id);
@@ -358,12 +364,14 @@ export function ReservationModal() {
   const selectGroup = (groupId: string) => {
     const group = tableGroups.find((g) => g.id === groupId);
     if (!group) return;
+    pickedGroup.current = group.id;
     setSelectedTables(group.member_table_ids);
     const t = tables.find((t) => group.member_table_ids.includes(t.id));
     if (t) setActiveRoomId(t.room_id);
   };
 
   const toggleMapTable = (tableId: string) => {
+    pickedGroup.current = null;
     if (selectedTables.includes(tableId)) {
       setSelectedTables(selectedTables.filter((id) => id !== tableId));
     } else {
@@ -401,116 +409,100 @@ export function ReservationModal() {
   })();
 
   /* ── Submit ──────────────────────────────────────── */
+  const fixedTables = editingReservation?.assigned_tables ??
+    (editingReservation?.table_id ? [editingReservation.table_id] : []);
+  const locked = !!editingReservation && (fixedTables.length > 0 || !!editingReservation.group_id);
+
   const onSubmit = async (data: FormValues) => {
-    if (editingReservation) {
-      const row = editingReservation;
-      const { data: id, error } = await createClient().rpc('ui_update_party_size', {
-        p_id: row.id, p_size: data.party_size, p_seen: row.updated_at,
-      });
-      await useReservationStore.getState().fetchReservations();
-      if (error || id !== row.id) {
-        toast.error(error?.code === 'PT409' ? 'Reserva modificada. Vuelve a abrirla.' : 'No se pudo cambiar el n\u00famero de personas.');
-        return;
-      }
-      handleClose();
-      return;
-    }
     if (!Number.isInteger(data.duration_minutes) || data.duration_minutes < 15 || data.duration_minutes > 720) {
-      toast.error('La duraci\u00f3n debe estar entre 15 y 720 minutos.');
+      toast.error('La duración debe estar entre 15 y 720 minutos.');
       return;
     }
-    for (const tableId of selectedTables) {
-      if (isTableReservedAtSlot(tableId)) {
-        const conflictingTable = tables.find((t) => t.id === tableId);
-        toast.error(`La Mesa ${conflictingTable?.label || 'seleccionada'} ya está reservada en ese intervalo.`);
-        return;
-      }
+    if ((data.is_prepayment || data.send_email) && !data.guest_email?.trim()) {
+      setShowContactDetails(true);
+      toast.error('Indica el correo para enviar el aviso.');
+      return;
     }
-
-    let finalTableId: string | undefined;
-    let finalGroupId: string | undefined;
-
-    if (selectedTables.length > 1) {
-      const newGroup = tableGroups.find(g => g.is_active &&
-        g.member_table_ids.length === selectedTables.length &&
-        selectedTables.every(id => g.member_table_ids.includes(id)));
-      if (!newGroup) {
-        toast.error('Elige una mesa o un grupo activo del plano.');
-        return;
+    const supabase = createClient();
+    const ids = [...(locked ? fixedTables : selectedTables)].sort();
+    const room = tables.find(t => ids.includes(t.id))?.room_id || activeRoomId || null;
+    const fields = {
+      guest_name: data.guest_name.trim(), guest_phone: data.guest_phone || null,
+      guest_email: data.guest_email || null, party_size: data.party_size,
+      date: data.date, time: data.time, duration_minutes: data.duration_minutes,
+      shift_id: data.shift_id || null, waiter_id: data.waiter_id || null,
+      notes: data.notes || null, send_email: data.send_email,
+      is_prepayment: data.is_prepayment,
+      ...(data.is_prepayment ? {
+        prepayment_amount: data.prepayment_amount, prepayment_reason: data.prepayment_reason || null,
+        payment_method: data.payment_method, bizum_phone: data.bizum_phone || null,
+        bizum_name: data.bizum_name || null,
+      } : {}),
+    };
+    const allocation = { room_id: room, expected_table_ids: ids };
+    const editing = editingReservation;
+    let saved: Reservation;
+    if (editing) {
+      const changes: Record<string, unknown> = {};
+      for (const [field, value] of Object.entries(fields)) {
+        const previous = editing[field as keyof Reservation] ?? null;
+        if (field === 'time' && editing.time.slice(0, 5) === value) continue;
+        if (previous !== value) changes[field] = value;
       }
-      finalGroupId = newGroup.id;
-    } else if (selectedTables.length === 1) {
-      finalTableId = selectedTables[0];
-    }
-
-    const firstTable = tables.find((t) => selectedTables.includes(t.id));
-    const targetRoomId = firstTable?.room_id || useReservationStore.getState().selectedRoomId || undefined;
-
-    {
-      const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user) return;
-      const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', userData.user.id).single();
-      if (!profile) return;
-
-      const sanitized: any = {
-        guest_name: data.guest_name, guest_phone: data.guest_phone || null,
-        guest_email: data.guest_email || null, party_size: data.party_size,
-        date: data.date, time: data.time, duration_minutes: data.duration_minutes ?? 90,
-        notes: data.notes || null, status: data.is_prepayment ? 'pending' : 'confirmed',
-        table_id: finalTableId || null, group_id: finalGroupId || null,
-        expected_table_ids: [...selectedTables].sort(),
-        shift_id: data.shift_id || null, room_id: targetRoomId || null,
-        tenant_id: profile.tenant_id, send_email: data.send_email,
-        is_prepayment: data.is_prepayment, prepayment_amount: data.prepayment_amount || 0,
-        prepayment_reason: data.prepayment_reason || null,
-        payment_status: data.is_prepayment ? 'pending' : 'no_payment_required',
-      };
-      if (data.is_prepayment) {
-        sanitized.payment_method = data.payment_method;
-        sanitized.bizum_phone = data.bizum_phone || null;
-        sanitized.bizum_name = data.bizum_name || null;
-      }
-      if (data.waiter_id) sanitized.waiter_id = data.waiter_id;
-
-      const { tenant_id: _tenantId, ...rpcPayload } = sanitized;
-      const request = await pendingReservation(profile.tenant_id, userData.user.id, 'ui', rpcPayload);
-      const { data: rpcData, error } = await supabase.rpc('ui_create_reservation', {
-        p_data: { ...rpcPayload, request_id: request.id },
+      if (!locked && (ids.length || activeRoomId !== initialRoom.current)) Object.assign(changes, allocation);
+      const { data: row, error } = await supabase.rpc('ui_edit_reservation', {
+        p_id: editing.id, p_seen: editing.updated_at, p_changes: changes,
       });
-
-      if (error) {
-        if (error.message.includes('capacity') || error.message.includes('allocation_changed')) {
-          toast.error('Las plazas o mesas han cambiado. Recarga el plano.');
-        } else if (error.message.includes('table_conflict')) {
-          toast.error('La mesa ya fue reservada por otro empleado en ese intervalo. Elige otra mesa o un horario diferente.');
-        } else {
-          toast.error('Error al guardar la reserva: ' + error.message);
-        }
+      if (error || row?.id !== editing.id) {
+        toast.error(error?.code === 'PT409' ? 'Reserva modificada. Vuelve a abrirla.' :
+          'No se guardó ningún cambio. Comprueba permisos, turno, camarero, pago y disponibilidad.');
         return;
       }
-
-      if (!rpcData?.id) throw new Error('Alta sin confirmar');
-      request.acknowledge();
-      await useReservationStore.getState().fetchReservations();
-
-      const insertedData: any = rpcData;
-      if ((data.send_email || data.is_prepayment) && data.guest_email) {
-        const roomName = rooms.find((r) => r.id === insertedData.room_id)?.name || 'Principal';
-        if (data.is_prepayment) {
-          const origin = typeof window !== 'undefined' && !window.location.origin.includes('localhost') ? window.location.origin : 'https://mesa-manager.vercel.app';
-          await sendPaymentRequestEmail(insertedData, `${origin}/payment/${insertedData.id}`, data.custom_message);
-        } else {
-          await sendReservationConfirmationEmail(insertedData, roomName, data.custom_message);
-        }
+      saved = row;
+    } else {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data: tenant } = await supabase.rpc('current_tenant_id');
+      if (!user || !tenant) { toast.error('Sin perfil activo.'); return; }
+      const request = await pendingReservation(tenant, user.id, 'ui');
+      const { data: row, error } = await supabase.rpc('ui_create_reservation', {
+        p_data: {
+          ...fields, ...allocation, group_id: pickedGroup.current, table_id: ids.length === 1 ? ids[0] : null,
+          status: data.is_prepayment ? 'pending' : 'confirmed',
+          payment_status: data.is_prepayment ? 'pending' : 'no_payment_required',
+          request_id: request.id,
+        },
+      });
+      if (error || !row?.id) {
+        if (error?.message === 'key_reused') request.resolveConflict();
+        else if (error?.message === 'table_conflict') toast.error('Mesa ya reservada en ese intervalo.');
+        else toast.error('No se pudo confirmar el alta. Comprueba la agenda y los datos.');
+        return;
       }
+      saved = row;
+      request.acknowledge();
+    }
 
-      if (data.is_prepayment) {
-        setCreatedPrepaymentRes(insertedData);
-      } else {
-        handleClose();
+    // Only the confirmed row may drive downstream effects. A mail failure
+    // must not invite the user to repeat a mutation that already committed.
+    if (!editing && saved.is_prepayment) setCreatedPrepaymentRes(saved);
+    else handleClose();
+    const refresh = Promise.all([
+      useReservationStore.getState().fetchReservations(),
+      saved.group_id && saved.room_id && useFloorStore.getState().fetchTableGroups(saved.room_id),
+    ]).catch(() => toast.error('Reserva guardada. Recarga la agenda.'));
+
+    if ((saved.send_email || saved.is_prepayment) && saved.guest_email) {
+      const roomName = rooms.find(r => r.id === saved.room_id)?.name ?? 'Principal';
+      try {
+        const result = saved.is_prepayment && saved.payment_status === 'pending'
+          ? await sendPaymentRequestEmail(saved, `${window.location.origin}/payment/${saved.id}`, data.custom_message)
+          : await sendReservationConfirmationEmail(saved, roomName, data.custom_message);
+        if (!result?.success || ('simulated' in result && result.simulated)) toast.error('Reserva guardada. No se envió el correo.');
+      } catch {
+        toast.error('Reserva guardada. No se envió el correo.');
       }
     }
+    await refresh;
   };
 
   /* ── Map picker — plano visual a escala ─────────── */
@@ -666,7 +658,7 @@ export function ReservationModal() {
               <span className="text-green-900 text-xs font-black">{getSelectionLabel()} · {getCapacityLabel()}</span>
               <button
                 type="button"
-                onClick={() => setSelectedTables([])}
+                onClick={() => { pickedGroup.current = null; setSelectedTables([]); }}
                 className="text-xs text-green-700 hover:text-green-900 font-extrabold cursor-pointer"
               >
                 Limpiar
@@ -796,30 +788,7 @@ export function ReservationModal() {
             </div>
 
             {/* ── Body ── */}
-            {createdPrepaymentRes ? renderSuccessContent() : editingReservation ? (
-              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 p-5">
-                <label className="block font-bold">Personas
-                  <input type="number" required min={1} max={editingReservation.assigned_capacity ?? undefined}
-                    {...register('party_size', { valueAsNumber: true })}
-                    className={inputCls(false)} />
-                </label>
-                <button type="submit" disabled={isSubmitting} className="rounded-xl bg-green-800 p-3 text-white">
-                  Guardar personas
-                </button>
-                <button
-                  type="button" disabled={isSubmitting}
-                  onClick={async () => {
-                    if (window.confirm('\u00bfCancelar esta reserva?')) {
-                      await updateReservation(editingReservation.id, { status: 'cancelled' });
-                      handleClose();
-                    }
-                  }}
-                  className="w-full rounded-xl border border-red-200 bg-red-50 py-3 text-red-700"
-                >
-                  Cancelar reserva
-                </button>
-              </form>
-            ) : (
+            {createdPrepaymentRes ? renderSuccessContent() : (
               <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0">
                 <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
 
@@ -863,7 +832,7 @@ export function ReservationModal() {
                       {/* Hora */}
                       <div>
                         <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block mb-1">Hora</label>
-                        {timeSlots.length > 0 ? (
+                        {!editingReservation && timeSlots.length > 0 ? (
                           <select
                             {...register('time', { required: 'Selecciona hora' })}
                             className={cn(inputCls(!!errors.time), 'py-2.5')}
@@ -886,6 +855,7 @@ export function ReservationModal() {
                       <div>
                         <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block mb-1">Zona</label>
                         <select
+                          disabled={locked}
                           value={activeRoomId}
                           onChange={(e) => handleRoomChange(e.target.value)}
                           className={cn(inputCls(false), 'py-2.5')}
@@ -899,6 +869,9 @@ export function ReservationModal() {
                   </div>
 
                   {/* 2. Mesas disponibles */}
+                  {locked ? (
+                    <p className="text-sm font-bold">Asignación conservada · {getSelectionLabel()} · {editingReservation?.assigned_capacity} plazas</p>
+                  ) : (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Mesas disponibles</label>
@@ -1047,6 +1020,7 @@ export function ReservationModal() {
                       </div>
                     )}
                   </div>
+                  )}
 
                   {/* 3. Nombre */}
                   <div>
@@ -1267,6 +1241,15 @@ export function ReservationModal() {
                     )}
                   </div>
 
+                  {editingReservation && (
+                    <button type="button" disabled={isSubmitting} className="text-sm text-red-700"
+                      onClick={async () => {
+                        if (window.confirm('¿Cancelar esta reserva?')) {
+                          await updateReservation(editingReservation.id, { status: 'cancelled' });
+                          handleClose();
+                        }
+                      }}>Cancelar reserva</button>
+                  )}
                   {/* Botón guardar */}
                   <motion.button
                     type="submit"
@@ -1275,7 +1258,7 @@ export function ReservationModal() {
                     whileTap={{ scale: 0.98 }}
                     className="w-full py-4 rounded-2xl bg-green-800 border-2 border-green-800 text-white font-black text-sm shadow-md hover:bg-green-700 transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                   >
-                    {isSubmitting ? 'Guardando...' : 'Guardar reserva'}
+                    {isSubmitting ? 'Guardando...' : editingReservation ? 'Actualizar reserva' : 'Guardar reserva'}
                   </motion.button>
                 </div>
               </form>

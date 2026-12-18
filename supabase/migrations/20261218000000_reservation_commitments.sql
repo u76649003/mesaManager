@@ -25,12 +25,18 @@ DECLARE
  item record;
  n int:=0;
  zone uuid:=NEW.room_id;
+ allocating boolean:=TG_OP='INSERT';
 BEGIN
  IF TG_OP='UPDATE' THEN
-   IF (NEW.tenant_id,NEW.group_id,NEW.table_id,NEW.room_id,NEW.assigned_tables,NEW.assigned_capacity)
-     IS DISTINCT FROM (OLD.tenant_id,OLD.group_id,OLD.table_id,OLD.room_id,OLD.assigned_tables,OLD.assigned_capacity)
+   allocating:=cardinality(OLD.assigned_tables)=0 AND OLD.table_id IS NULL AND OLD.group_id IS NULL
+      AND OLD.status IN ('confirmed','pending') AND
+      (NEW.table_id,NEW.group_id,NEW.room_id) IS DISTINCT FROM (OLD.table_id,OLD.group_id,OLD.room_id);
+   IF (NEW.tenant_id,NEW.assigned_tables,NEW.assigned_capacity)
+      IS DISTINCT FROM (OLD.tenant_id,OLD.assigned_tables,OLD.assigned_capacity)
+      OR (NOT allocating AND (NEW.table_id,NEW.group_id,NEW.room_id)
+          IS DISTINCT FROM (OLD.table_id,OLD.group_id,OLD.room_id))
    THEN RAISE EXCEPTION 'immutable_allocation'; END IF;
-   IF (NEW.party_size,NEW.date,NEW.time,NEW.duration_minutes) IS NOT DISTINCT FROM
+   IF NOT allocating AND (NEW.party_size,NEW.date,NEW.time,NEW.duration_minutes) IS NOT DISTINCT FROM
       (OLD.party_size,OLD.date,OLD.time,OLD.duration_minutes)
       AND (OLD.status NOT IN ('cancelled','no_show','completed') OR NEW.status IN ('cancelled','no_show','completed'))
    THEN RETURN NEW; END IF;
@@ -39,7 +45,7 @@ BEGIN
  IF NEW.party_size<1 THEN RAISE EXCEPTION 'invalid_party_size'; END IF;
  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'unsupported_isolation'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text,42));
- IF TG_OP='INSERT' THEN
+ IF allocating THEN
    IF zone IS NOT NULL AND NOT EXISTS (
      SELECT FROM public.rooms WHERE id=zone AND tenant_id=NEW.tenant_id AND is_active FOR SHARE
    ) THEN RAISE EXCEPTION 'invalid_room'; END IF;
@@ -68,7 +74,7 @@ BEGIN
    seats:=seats+item.capacity;
    n:=n+1;
  END LOOP;
- IF TG_OP='INSERT' THEN NEW.assigned_capacity:=seats; END IF;
+ IF allocating THEN NEW.assigned_capacity:=seats; END IF;
  IF n<>cardinality(desks) OR NEW.assigned_capacity IS NULL
     OR NEW.party_size>least(seats,NEW.assigned_capacity) THEN RAISE EXCEPTION 'capacity'; END IF;
  IF NEW.status NOT IN ('cancelled','no_show','completed') AND EXISTS (
@@ -282,6 +288,43 @@ CREATE TABLE reservation_internal.requests (
  tenant uuid, actor uuid, request_id uuid, fingerprint bytea NOT NULL, result uuid,
  PRIMARY KEY(tenant, actor, request_id)
 );
+-- Validation and any new group are in the same transaction as the booking.
+CREATE FUNCTION reservation_internal.validate_staff_refs(t uuid, shift_key uuid, waiter_key uuid)
+RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
+BEGIN
+ IF shift_key IS NOT NULL AND NOT EXISTS (
+   SELECT FROM public.shifts WHERE id=shift_key AND tenant_id=t AND is_active FOR SHARE
+ ) THEN RAISE EXCEPTION 'invalid_shift'; END IF;
+ IF waiter_key IS NOT NULL AND NOT EXISTS (
+   SELECT FROM public.waiters WHERE id=waiter_key AND tenant_id=t AND is_active FOR SHARE
+ ) THEN RAISE EXCEPTION 'invalid_waiter'; END IF;
+END $$;
+
+CREATE FUNCTION reservation_internal.resolve_group(t uuid, zone uuid, ids jsonb)
+RETURNS uuid LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE
+ desks uuid[];
+ chosen uuid;
+ names text;
+BEGIN
+ PERFORM pg_advisory_xact_lock(hashtextextended(t::text,42));
+ desks:=ARRAY(SELECT item::uuid FROM jsonb_array_elements_text(ids) x(item) ORDER BY item::uuid);
+ IF cardinality(desks)<2 THEN RAISE EXCEPTION 'invalid_group'; END IF;
+ SELECT string_agg(d.label,'+' ORDER BY d.id) INTO names
+ FROM public.tables d JOIN public.rooms r ON r.id=d.room_id
+ WHERE r.id=zone AND r.tenant_id=t AND r.is_active AND d.is_active AND d.id=ANY(desks)
+ HAVING count(*)=cardinality(desks);
+ IF NOT FOUND THEN RAISE EXCEPTION 'invalid_group'; END IF;
+ SELECT g.id INTO chosen FROM public.table_groups g
+ WHERE g.room_id=zone AND g.is_active AND desks=ARRAY(
+   SELECT m.table_id FROM public.table_group_members m WHERE m.group_id=g.id ORDER BY m.table_id)
+ ORDER BY g.id LIMIT 1 FOR SHARE;
+ IF NOT FOUND THEN
+   INSERT INTO public.table_groups(room_id,label) VALUES(zone,names) RETURNING id INTO chosen;
+   INSERT INTO public.table_group_members(group_id,table_id) SELECT chosen,unnest(desks);
+ END IF;
+ RETURN chosen;
+END $$;
 CREATE FUNCTION reservation_internal.create_ui(p_data JSONB)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -302,6 +345,11 @@ BEGIN
     RAISE EXCEPTION 'not_authorized';
   END IF;
 
+  PERFORM reservation_internal.validate_staff_refs(v_tenant,
+    NULLIF(p_data->>'shift_id','')::uuid,NULLIF(p_data->>'waiter_id','')::uuid);
+  IF v_table_id IS NULL AND v_group_id IS NULL AND jsonb_array_length(NULLIF(p_data->'expected_table_ids','null'::jsonb))>1 THEN
+    v_group_id:=reservation_internal.resolve_group(v_tenant,(p_data->>'room_id')::uuid,p_data->'expected_table_ids');
+  END IF;
   INSERT INTO reservations (
     tenant_id, room_id, table_id, group_id, shift_id, waiter_id,
     guest_name, guest_phone, guest_email,
@@ -513,3 +561,67 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.ui_update_party_size(uuid,integer,timestamptz) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.ui_update_party_size(uuid,integer,timestamptz) TO authenticated;
+
+-- Only owner edits of outstanding bookings. Return the committed shape for
+-- mail/payment handlers. No client-controlled status, tenant or snapshot.
+CREATE FUNCTION public.ui_edit_reservation(p_id uuid,p_seen timestamptz,p_changes jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE
+ t uuid;
+ old_row public.reservations%ROWTYPE;
+ ro public.reservations%ROWTYPE;
+ ids uuid[];
+BEGIN
+ SELECT tenant_id INTO t FROM public.user_profiles
+ WHERE id=auth.uid() AND is_active AND role='owner' FOR SHARE;
+ SELECT * INTO old_row FROM public.reservations WHERE id=p_id AND tenant_id=t FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'edit_denied' USING ERRCODE='42501'; END IF;
+ IF old_row.updated_at IS DISTINCT FROM p_seen THEN RAISE EXCEPTION 'stale' USING ERRCODE='PT409'; END IF;
+ IF old_row.status NOT IN ('confirmed','pending') OR jsonb_typeof(p_changes) IS DISTINCT FROM 'object'
+    OR p_changes - ARRAY['guest_name','guest_phone','guest_email','party_size','date','time','duration_minutes',
+       'shift_id','waiter_id','notes','send_email','is_prepayment','prepayment_amount','prepayment_reason',
+       'payment_method','bizum_phone','bizum_name','room_id','expected_table_ids'] <> '{}'::jsonb
+ THEN RAISE EXCEPTION 'invalid_edit'; END IF;
+ ro:=jsonb_populate_record(old_row,p_changes-'expected_table_ids');
+ IF nullif(btrim(ro.guest_name),'') IS NULL OR ro.party_size IS NULL OR ro.party_size<1
+    OR ro.duration_minutes IS NULL OR ro.duration_minutes NOT BETWEEN 15 AND 720
+    OR ro.date IS NULL OR ro.time IS NULL OR ro.is_prepayment IS NULL
+ THEN RAISE EXCEPTION 'invalid_edit'; END IF;
+ PERFORM reservation_internal.validate_staff_refs(t,ro.shift_id,ro.waiter_id);
+ IF p_changes ? 'expected_table_ids' THEN
+   ids:=ARRAY(SELECT item::uuid FROM jsonb_array_elements_text(p_changes->'expected_table_ids') x(item) ORDER BY item::uuid);
+   IF cardinality(old_row.assigned_tables)>0 THEN
+     IF ids IS DISTINCT FROM old_row.assigned_tables THEN RAISE EXCEPTION 'immutable_allocation'; END IF;
+   ELSIF cardinality(ids)=1 THEN ro.table_id:=ids[1];
+   ELSIF cardinality(ids)>1 THEN
+     ro.group_id:=reservation_internal.resolve_group(t,ro.room_id,p_changes->'expected_table_ids');
+   END IF;
+ END IF;
+ IF (ro.is_prepayment,ro.prepayment_amount,ro.prepayment_reason,ro.payment_method,ro.bizum_phone,ro.bizum_name)
+    IS DISTINCT FROM (old_row.is_prepayment,old_row.prepayment_amount,old_row.prepayment_reason,
+                       old_row.payment_method,old_row.bizum_phone,old_row.bizum_name) THEN
+   IF old_row.payment_status='paid' THEN RAISE EXCEPTION 'payment_locked'; END IF;
+   IF ro.is_prepayment THEN
+     IF coalesce(ro.prepayment_amount,0)<=0 OR coalesce(ro.payment_method,'') NOT IN ('online','bizum')
+        OR (ro.payment_method='bizum' AND (nullif(trim(ro.bizum_phone),'') IS NULL OR nullif(trim(ro.bizum_name),'') IS NULL))
+     THEN RAISE EXCEPTION 'invalid_payment'; END IF;
+     ro.payment_status:='pending';
+     ro.status:='pending';
+   ELSIF old_row.is_prepayment THEN
+     ro.payment_status:='no_payment_required';
+     ro.status:='confirmed';
+   END IF;
+ END IF;
+ UPDATE public.reservations SET
+   guest_name=btrim(ro.guest_name),guest_phone=ro.guest_phone,guest_email=ro.guest_email,
+   party_size=ro.party_size,date=ro.date,time=ro.time,duration_minutes=ro.duration_minutes,
+   shift_id=ro.shift_id,waiter_id=ro.waiter_id,notes=ro.notes,send_email=ro.send_email,
+   room_id=ro.room_id,table_id=ro.table_id,group_id=ro.group_id,
+   is_prepayment=ro.is_prepayment,prepayment_amount=ro.prepayment_amount,prepayment_reason=ro.prepayment_reason,
+   payment_method=ro.payment_method,bizum_phone=ro.bizum_phone,bizum_name=ro.bizum_name,
+   payment_status=ro.payment_status,status=ro.status
+ WHERE id=p_id AND tenant_id=t RETURNING * INTO ro;
+ RETURN to_jsonb(ro);
+END $$;
+REVOKE ALL ON FUNCTION public.ui_edit_reservation(uuid,timestamptz,jsonb) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.ui_edit_reservation(uuid,timestamptz,jsonb) TO authenticated;
