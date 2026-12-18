@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,6 +46,23 @@ import kotlin.math.*
 
 /** Bottom space so no FAB covers the end of the scrollable content (QA AND-006). */
 private val FAB_CLEARANCE = 88.dp
+
+// Reserve the action row outside scrolling content. Size the plan to leave
+// both filter rows, the legend and the first arrivals summary visible.
+@Composable
+private fun ServiceViewport(
+    modifier: Modifier,
+    content: @Composable ColumnScope.(Dp) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier.fillMaxSize().background(Stone50).padding(bottom = FAB_CLEARANCE),
+    ) {
+        val planHeight = (maxHeight - 256.dp).coerceIn(120.dp, 340.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            content(planHeight)
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,16 +132,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(Stone50)
-                .verticalScroll(rememberScrollState())
-                // Inside the scroll: the last content can always scroll clear of the
-                // "Nueva reserva" FAB and the global assistant FAB (56dp + 16dp margin).
-                .padding(bottom = FAB_CLEARANCE),
-        ) {
+        ServiceViewport(Modifier.padding(innerPadding)) { planHeight ->
             // Turnos activos del local
             LazyRow(
                 modifier = Modifier
@@ -199,7 +208,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                             onTableClick = { viewModel.toggleTableSelection(it) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(340.dp)
+                                .height(planHeight)
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                         // Color legend
@@ -208,7 +217,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(200.dp),
+                                .height(minOf(planHeight, 200.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text("Sin mesas en este salón", color = Stone500)

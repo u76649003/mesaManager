@@ -1,6 +1,7 @@
 package com.mesamanager.native_app.ui.hablar
 
 import androidx.lifecycle.Lifecycle.Event
+import com.mesamanager.native_app.ai.PendingAction
 import kotlinx.coroutines.Job
 import org.junit.Assert.*
 import org.junit.Test
@@ -45,6 +46,71 @@ class VoiceSessionTest {
             assertTrue(session.accepts(next))
             session.pause() // disposal
             assertFalse(session.accepts(next))
+        }
+    }
+
+    @Test fun rapidExitBeforeConnectionDoesNotLeaveAQueuedStart() {
+        val calls = mutableListOf<String>()
+        val close = RecognitionClose({ calls += "cancel" }, { calls += "destroy" }) { _, _ ->
+            fail("A pending connection must be unbound immediately")
+        }
+        close.close()
+        close.onReady()
+        close.close()
+        assertEquals(listOf("cancel", "destroy"), calls)
+    }
+
+    @Test fun cancellationPrecedesUnbindAndOldCallbacksCannotEndTheNextTurn() {
+        val calls = mutableListOf<String>()
+        val session = VoiceSession { calls += "release" }
+        session.onEvent(Event.ON_RESUME)
+        val old = session.begin()!!
+        lateinit var dispose: () -> Unit
+        val close = RecognitionClose({
+            assertFalse(session.accepts(old))
+            calls += "cancel"
+        }, { calls += "destroy" }) { delay, task ->
+            assertEquals(750L, delay)
+            dispose = task
+        }
+        close.onReady()
+        session.closeCapture = close::close
+        session.onEvent(Event.ON_PAUSE)
+        assertEquals(listOf("cancel", "release"), calls)
+        session.onEvent(Event.ON_RESUME)
+        val next = session.begin()!!
+        assertFalse(session.finishCapture(old))
+        dispose()
+        assertTrue(session.accepts(next))
+        assertEquals(listOf("cancel", "release", "destroy"), calls)
+    }
+
+    @Test fun cancelFailureStillDestroysAndReleasesWork() {
+        var destroyed = false
+        var released = false
+        val session = VoiceSession { released = true }
+        val close = RecognitionClose({ error("disconnected") }, { destroyed = true }) { _, _ -> fail() }
+        session.onEvent(Event.ON_RESUME)
+        session.begin()
+        session.closeCapture = close::close
+        close.onReady()
+        session.pause()
+        assertTrue(destroyed && released)
+    }
+
+    @Test fun returningFromHomeOrLockCannotConfirmAnOldReservation() {
+        for (event in listOf(Event.ON_PAUSE, Event.ON_STOP, Event.ON_DESTROY)) {
+            val dialog = VoiceDialog()
+            val session = VoiceSession(dialog::clear)
+            session.onEvent(Event.ON_RESUME)
+            dialog.pendingReservation = PendingReservation("Test", 2, "2030-01-01", "21:00")
+            dialog.conversation.updateContext {
+                withPendingAction(PendingAction.CancelReservation("test", "Test", "21:00", "cancel"))
+            }
+            session.onEvent(event)
+            session.onEvent(Event.ON_RESUME)
+            assertNull(dialog.pendingReservation)
+            assertNull(dialog.conversation.context.pendingAction)
         }
     }
 }
