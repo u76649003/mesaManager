@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,21 +68,29 @@ private fun NavHostController.openTab(route: String) = navigate(route) {
 
 @Composable
 fun AppNavigation() {
-    val navController = rememberNavController()
     val sessionStatus by SupabaseClient.client.auth.sessionStatus.collectAsState()
-    val isLoggedIn = sessionStatus is SessionStatus.Authenticated
-
-    LaunchedEffect(isLoggedIn) {
-        if (!isLoggedIn) {
-            navController.navigate(Screen.Login.route) {
-                popUpTo(0) { inclusive = true }
-            }
-        }
+    val authenticated = sessionStatus as? SessionStatus.Authenticated
+    if (authenticated == null && sessionStatus !is SessionStatus.Initializing) {
+        // A real sign-out drops the authenticated back stack.
+        SessionNavigation(isLoggedIn = false)
+        return
     }
 
+    // Supabase also emits Initializing on process stop. Keep the saved navigation
+    // stack while auth reloads, without composing protected screens or voice work.
+    val stacks = rememberSaveableStateHolder()
+    val userId = authenticated?.session?.user?.id ?: return
+    stacks.SaveableStateProvider(userId) {
+        SessionNavigation(isLoggedIn = true)
+    }
+}
+
+@Composable
+private fun SessionNavigation(isLoggedIn: Boolean) {
+    val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val showNav = currentDestination?.route != Screen.Login.route
+    val showNav = isLoggedIn
     // The FAB opens the assistant from every screen except login and the assistant itself.
     val showAssistantFab = showNav && currentDestination != null && !currentDestination.isOn(Screen.Hablar)
 
@@ -169,11 +178,8 @@ private fun AppNavHost(navController: NavHostController, isLoggedIn: Boolean, mo
         modifier = modifier,
     ) {
         composable(Screen.Login.route) {
-            LoginScreen(onLoginSuccess = {
-                navController.navigate(Screen.Service.route) {
-                    popUpTo(Screen.Login.route) { inclusive = true }
-                }
-            })
+            // The authenticated session owns the transition to the main graph.
+            LoginScreen(onLoginSuccess = {})
         }
         composable(Screen.Service.route) { ServiceScreen() }
         composable(Screen.Agenda.route) {
