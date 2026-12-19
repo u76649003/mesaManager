@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,6 +46,41 @@ import kotlin.math.*
 
 /** Bottom space so no FAB covers the end of the scrollable content (QA AND-006). */
 private val FAB_CLEARANCE = 88.dp
+
+@Composable
+private fun ServiceViewport(
+    modifier: Modifier,
+    arrivals: @Composable () -> Unit,
+    content: @Composable ColumnScope.(Dp) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier.fillMaxSize().background(Stone50).padding(bottom = FAB_CLEARANCE),
+    ) {
+        val split = maxWidth >= 600.dp || (maxWidth >= 480.dp && maxWidth > maxHeight)
+        val planHeight = (maxHeight - if (split) 156.dp else 304.dp)
+            .coerceIn(120.dp, if (split) 540.dp else 340.dp)
+        if (split) {
+            val arrivalsWidth = (maxWidth * 0.44f).coerceIn(288.dp, 420.dp)
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    content(planHeight)
+                }
+                Column(Modifier.width(arrivalsWidth)
+                    .verticalScroll(rememberScrollState())) {
+                    arrivals()
+                }
+            }
+        } else {
+            val arrivalsFirst = maxHeight < 424.dp
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                // On short phones even a minimum-size plan pushes the first arrival off screen.
+                if (arrivalsFirst) arrivals()
+                content(planHeight)
+                if (!arrivalsFirst) arrivals()
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,16 +150,17 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(Stone50)
-                .verticalScroll(rememberScrollState())
-                // Inside the scroll: the last content can always scroll clear of the
-                // "Nueva reserva" FAB and the global assistant FAB (56dp + 16dp margin).
-                .padding(bottom = FAB_CLEARANCE),
-        ) {
+        ServiceViewport(
+            modifier = Modifier.padding(innerPadding),
+            arrivals = {
+                if (!isLoading) {
+                    ProximasLlegadasSection(
+                        reservations = upcomingReservations,
+                        onMarkArrived = { viewModel.markArrived(it) },
+                    )
+                }
+            },
+        ) { planHeight ->
             // Turnos activos del local
             LazyRow(
                 modifier = Modifier
@@ -199,7 +236,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                             onTableClick = { viewModel.toggleTableSelection(it) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(340.dp)
+                                .height(planHeight)
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                         // Color legend
@@ -208,7 +245,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(200.dp),
+                                .height(minOf(planHeight, 200.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text("Sin mesas en este salón", color = Stone500)
@@ -249,12 +286,6 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                             )
                         }
                     }
-
-                    // Próximas llegadas section
-                    ProximasLlegadasSection(
-                        reservations = upcomingReservations,
-                        onMarkArrived = { viewModel.markArrived(it) },
-                    )
                 }
             }
         }
@@ -506,36 +537,19 @@ fun ProximasLlegadasRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                reservation.time.take(5),
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = Stone900,
-                modifier = Modifier.width(44.dp),
-            )
-            Text(
-                reservation.guest_name,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "${reservation.party_size}p",
-                fontSize = 13.sp,
-                color = Stone500,
-            )
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = statusColor.copy(alpha = 0.1f),
-            ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    statusLabel,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    "${reservation.time.take(5)} · ${reservation.guest_name}",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = Stone900,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${reservation.party_size}p · $statusLabel",
+                    fontSize = 13.sp,
                     color = statusColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
                 )
             }
             // Ha llegado action
@@ -543,7 +557,7 @@ fun ProximasLlegadasRow(
                 onClick = { onMarkArrived(reservation.id) },
                 border = BorderStroke(1.dp, Green800),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(32.dp),
+                modifier = Modifier.heightIn(min = 40.dp),
             ) {
                 Text("Ha llegado", fontSize = 11.sp, color = Green800)
             }

@@ -71,6 +71,17 @@ enum class AIProviderStatus {
     UNAVAILABLE,     // AI unavailable, regex working
 }
 
+/** Tool and legacy confirmations must expire together. */
+internal class VoiceDialog {
+    val conversation = ConversationManager()
+    var pendingReservation: PendingReservation? = null
+
+    fun clear() {
+        conversation.endSession()
+        pendingReservation = null
+    }
+}
+
 class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Repositories ─────────────────────────────────────────────────────────
@@ -81,7 +92,8 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private val aiSettings      = AISettings(app.applicationContext)
     private val ollamaProvider  = OllamaProvider(aiSettings)
     private lateinit var localProvider: LocalLlamaProvider
-    private val conversation    = ConversationManager()
+    private val dialog = VoiceDialog()
+    private val conversation get() = dialog.conversation
     private val toolExecutor    = ToolExecutor(floorRepo, reservationRepo)
 
     // ── Exposed state ─────────────────────────────────────────────────────────
@@ -95,9 +107,6 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var work: VoiceWork? = null
-
-    // Legacy pending reservation — used as fallback when AI is unavailable
-    private var pendingReservation: PendingReservation? = null
 
     private val today    get() = Clock.System.todayIn(TimeZone.currentSystemDefault())
     private val todayStr get() = today.toString()
@@ -161,7 +170,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                 delay(15_000)
                 if (conversation.isSessionTimedOut()) {
                     Log.i(TAG, "Session timed out — ending")
-                    conversation.endSession()
+                    dialog.clear()
                 }
             }
         }
@@ -183,8 +192,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         tts = null
         runCatching { engine?.stop() }
         runCatching { engine?.shutdown() }
-        conversation.endSession()
-        pendingReservation = null
+        dialog.clear()
         partialText.value = ""
         mode.value = VoiceMode.IDLE
     }
@@ -263,7 +271,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
         // End-of-session detection
         if (conversation.isSessionEndCommand(command)) {
-            conversation.endSession()
+            dialog.clear()
             return "Perfecto."
         }
 
@@ -275,7 +283,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
         // A booking proposed by the rule-based NLP (e.g. via DataQueryGuard) is
         // confirmed there too, not by the model.
-        if (pendingReservation != null) return checked { processWithLegacyNLP(command) }
+        if (dialog.pendingReservation != null) return checked { processWithLegacyNLP(command) }
 
         // Try AI pipeline
         return try {
@@ -503,7 +511,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun processWithLegacyNLP(cmd: String): String {
         // Check legacy pending reservation confirmation first
-        pendingReservation?.let { pending ->
+        dialog.pendingReservation?.let { pending ->
             return handleLegacyConfirmation(cmd, pending)
         }
 
@@ -559,7 +567,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         val time = extractTime(cmd) ?: return "No entendí la hora. ¿A qué hora?"
         val date = extractDate(cmd) ?: todayStr
         val displayDate = if (date == todayStr) "hoy" else formatDateSpanish(date)
-        pendingReservation = PendingReservation(name, size, date, time)
+        dialog.pendingReservation = PendingReservation(name, size, date, time)
         return "¿Confirmo reserva para $name, $size ${if (size == 1) "persona" else "personas"} $displayDate a las $time?"
     }
 
@@ -568,7 +576,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         val isNo  = isDenial(cmd)
         return when {
             isYes -> {
-                pendingReservation = null
+                dialog.pendingReservation = null
                 try {
                     reservationRepo.createReservation(ReservationPayload(
                         guest_name = pending.name,
@@ -581,7 +589,7 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
                     "No pude guardar la reserva"
                 }
             }
-            isNo -> { pendingReservation = null; "De acuerdo, reserva cancelada" }
+            isNo -> { dialog.pendingReservation = null; "De acuerdo, reserva cancelada" }
             else -> "Di «sí» para confirmar o «no» para cancelar la reserva de ${pending.name}"
         }
     }

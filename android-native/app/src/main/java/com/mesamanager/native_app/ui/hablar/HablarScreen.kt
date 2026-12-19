@@ -82,15 +82,15 @@ fun VoiceFab(
         val token = session.begin() ?: return
         val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }
             .getOrElse { session.stop(); return }
-        session.closeCapture = {
-            runCatching { recognizer.cancel() }
-            runCatching { recognizer.destroy() }
+        val close = RecognitionClose(recognizer::cancel, recognizer::destroy) { delay, dispose ->
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ dispose() }, delay)
         }
+        session.closeCapture = close::close
         try {
             vm.onStartListening()
             recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
+                override fun onReadyForSpeech(p: Bundle?) = close.onReady()
+                override fun onBeginningOfSpeech() = close.onReady()
                 override fun onRmsChanged(rms: Float) {}
                 override fun onBufferReceived(b: ByteArray?) {}
                 override fun onEndOfSpeech() {}
