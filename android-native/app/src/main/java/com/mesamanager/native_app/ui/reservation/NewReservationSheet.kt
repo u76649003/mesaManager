@@ -99,14 +99,7 @@ fun NewReservationSheet(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = Color.Transparent,
         ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(innerPadding)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-            ) {
+            val fields: @Composable ColumnScope.() -> Unit = {
                 // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -347,6 +340,19 @@ fun NewReservationSheet(
                     Spacer(Modifier.height(16.dp))
                 }
 
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(innerPadding)
+                    .imePadding()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    content = fields,
+                )
                 // 7. Save button
                 Button(
                     onClick = { viewModel.save() },
@@ -367,7 +373,7 @@ fun NewReservationSheet(
                     }
                 }
 
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(4.dp))
             }
         }
     }
