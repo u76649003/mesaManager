@@ -39,36 +39,38 @@ fun LoginScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Stone50)
-            .imePadding()
-            .verticalScroll(rememberScrollState()),
+            .safeDrawingPadding(),
         contentAlignment = Alignment.Center,
     ) {
+        val compact = maxHeight < 480.dp
         Column(
             modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
+            if (!compact) Spacer(Modifier.height(32.dp))
 
             Text(
                 text = "MesaManager",
-                fontSize = 32.sp,
+                fontSize = if (compact) 22.sp else 32.sp,
                 fontWeight = FontWeight.Bold,
                 color = Green800,
             )
-            Text(
+            if (!compact) Text(
                 text = "Gestión de mesas y reservas",
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            if (!compact) Spacer(Modifier.height(24.dp))
 
             OutlinedTextField(
                 value = email,
