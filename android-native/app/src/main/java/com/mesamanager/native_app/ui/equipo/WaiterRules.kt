@@ -10,6 +10,15 @@ import com.mesamanager.native_app.data.model.Waiter
  * reservations. Equipo can list them; table assignment never offers them as a
  * new choice, but keeps showing one that is already assigned.
  */
+/**
+ * Create/edit/deactivate/reactivate waiters is off in Android: `authenticated`
+ * only has SELECT on `waiters` (42501 on write). It comes back with the
+ * tenant/role-checked RPCs of #36; no broad GRANT.
+ */
+internal const val WAITER_MANAGEMENT_ENABLED = false
+internal const val WAITER_MANAGEMENT_PENDING_MESSAGE =
+    "Alta, edición y baja de camareros: disponible cuando se active la gestión de camareros (#36)."
+
 enum class WaiterFilter(val label: String) {
     ACTIVE("Activos"),
     INACTIVE("Inactivos"),

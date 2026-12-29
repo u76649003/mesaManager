@@ -226,7 +226,15 @@ INSERT INTO reservations (
    'e0000000-0000-4000-8000-0000000000a1', 'b0000000-0000-4000-8000-0000000000a2',
    (SELECT id FROM tables WHERE room_id = 'e0000000-0000-4000-8000-0000000000a1' AND label = 'M9'),
    NULL, 'QA-1010', 'Viernes QA', NULL, 4, '2027-01-08', '21:00', 90,
-   'confirmed', NULL, NULL, false, 'no_payment_required', 'online');
+   'confirmed', NULL, NULL, false, 'no_payment_required', 'online'),
+  -- Reserva asignada al camarero inactivo (Marco Baja): la Agenda Android
+  -- debe mostrar "Camarero: Marco Baja (inactivo)" (issue #27, P3).
+  ('80000000-0000-4000-8000-000000000011', 'f0000000-0000-4000-8000-00000000000a',
+   'e0000000-0000-4000-8000-0000000000a1', 'b0000000-0000-4000-8000-0000000000a1',
+   (SELECT id FROM tables WHERE room_id = 'e0000000-0000-4000-8000-0000000000a1' AND label = 'M2'),
+   NULL, 'QA-1011', 'Camarero Inactivo QA', NULL, 2, '2027-01-08', '13:00', 90,
+   'confirmed', 'Asignada a un camarero dado de baja', '90000000-0000-4000-8000-0000000000a2',
+   false, 'no_payment_required', 'online');
 
 -- Reserva tenant B (no debe aparecer jamás en el tenant A).
 INSERT INTO reservations (

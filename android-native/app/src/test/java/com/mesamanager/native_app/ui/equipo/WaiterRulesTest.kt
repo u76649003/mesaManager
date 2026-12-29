@@ -1,7 +1,9 @@
 package com.mesamanager.native_app.ui.equipo
 
+import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Waiter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -44,5 +46,28 @@ class WaiterRulesTest {
         assertEquals("Marco Baja (inactivo)", all.labelFor("a2"))
         assertNull(all.labelFor(null))
         assertNull(all.labelFor("unknown"))
+    }
+
+    // Mirrors supabase/seed.sql: QA-1011 is assigned to the inactive "Marco Baja".
+    @Test fun seedReservationOfTheInactiveWaiterIsLabelledInactive() {
+        val seedWaiters = listOf(
+            Waiter(id = "90000000-0000-4000-8000-0000000000a1", name = "Lucía Activa", is_active = true),
+            Waiter(id = "90000000-0000-4000-8000-0000000000a2", name = "Marco Baja", is_active = false),
+        )
+        val qa1011 = Reservation(
+            id = "80000000-0000-4000-8000-000000000011",
+            guest_name = "Camarero Inactivo QA", party_size = 2,
+            date = "2027-01-08", time = "13:00",
+            waiter_id = "90000000-0000-4000-8000-0000000000a2",
+        )
+        assertEquals("Marco Baja (inactivo)", seedWaiters.labelFor(qa1011.waiter_id))
+        // Still listed under "Inactivos" in Equipo, never offered as a new assignment.
+        assertEquals(listOf("Marco Baja"), seedWaiters.filterBy(WaiterFilter.INACTIVE).map { it.name })
+        assertEquals(listOf("Lucía Activa"), seedWaiters.assignable(null).map { it.name })
+    }
+
+    @Test fun waiterManagementStaysOffUntilTheRpcsOf36() {
+        assertFalse(WAITER_MANAGEMENT_ENABLED)
+        assertEquals("Alta, edición y baja de camareros: disponible cuando se active la gestión de camareros (#36).", WAITER_MANAGEMENT_PENDING_MESSAGE)
     }
 }
