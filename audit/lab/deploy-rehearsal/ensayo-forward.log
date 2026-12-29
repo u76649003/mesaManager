@@ -1,0 +1,199 @@
+# Fase forward · 2026-12-29T15:35:32Z
+
+## P1 · reparar el historial
+  copia previa dump_P1.pgc (72 KB) en 8251 ms
+  historial: applied 20260710120000 20260715000000 20260715100000 20260715200000 20260715300000 20260822000000 20260822010000 20260822020000 20261211000000
+  en 10711 ms
+  huella post_P1 != pre_P1: history 
+  supabase migration list:
+       20260630000000 | 20260630000000 | 2026-06-30 00:00:00 
+       20260630000001 | 20260630000001 | 2026-06-30 00:00:01 
+       20260630000002 | 20260630000002 | 2026-06-30 00:00:02 
+       20260701000001 | 20260701000001 | 2026-07-01 00:00:01 
+       20260708000000 | 20260708000000 | 2026-07-08 00:00:00 
+       20260708120000 | 20260708120000 | 2026-07-08 12:00:00 
+       20260710100000 | 20260710100000 | 2026-07-10 10:00:00 
+       20260710120000 | 20260710120000 | 2026-07-10 12:00:00 
+       20260715000000 | 20260715000000 | 2026-07-15 00:00:00 
+       20260715100000 | 20260715100000 | 2026-07-15 10:00:00 
+       20260715200000 | 20260715200000 | 2026-07-15 20:00:00 
+       20260715300000 | 20260715300000 | 20260715300000      
+       20260822000000 | 20260822000000 | 2026-08-22 00:00:00 
+       20260822010000 | 20260822010000 | 2026-08-22 01:00:00 
+       20260822020000 | 20260822020000 | 2026-08-22 02:00:00 
+       20260831000000 |                | 2026-08-31 00:00:00 
+       20261211000000 | 20261211000000 | 2026-12-11 00:00:00 
+       20261215000000 |                | 2026-12-15 00:00:00 
+       20261215010000 |                | 2026-12-15 01:00:00 
+                      | 20261215121301 | 2026-12-15 12:13:01 
+       20261216000000 |                | 2026-12-16 00:00:00 
+       20261216010000 |                | 2026-12-16 01:00:00 
+       20261216100000 |                | 2026-12-16 10:00:00 
+       20261217000000 |                | 2026-12-17 00:00:00 
+       20261217010000 |                | 2026-12-17 01:00:00 
+       20261229000000 |                | 2026-12-29 00:00:00 
+       20261229020000 |                | 2026-12-29 02:00:00 
+       20261229030000 |                | 2026-12-29 03:00:00 
+  supabase db push --dry-run:
+    Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025dw_deploy
+    DRY RUN: migrations will *not* be pushed to the database.
+    Connecting to local database...
+    Remote migration versions not found in local migrations directory.
+    
+    Make sure your local git repo is up-to-date. If the error persists, try repairing the migration history table:
+    supabase migration repair --status reverted 20261215121301
+    
+
+## P2 · 20260831000000 · gemini_api_key
+  copia previa dump_P2.pgc (76 KB) en 2102 ms
+  aplicar: OK en 851 ms
+  historial: applied 20260831000000
+  registro en 9243 ms
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  function "public.ui_transition_reservation(uuid,text,uuid)" does not ] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not exist] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] 
+  suites en 15911 ms
+  huella post_P2 != pre_P2: columns history 
+
+## P3 · 20261215000000 · service_read
+  copia previa dump_P3.pgc (76 KB) en 5643 ms
+  aplicar: OK en 767 ms
+  historial: applied 20261215000000
+  registro en 10645 ms
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  function "public.ui_transition_reservation(uuid,text,uuid)" does not ] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not exist] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] 
+  suites en 13455 ms
+  huella post_P3 != pre_P3: history 
+
+## P4 · 20261215010000 · reservation_transitions
+  copia previa dump_P4.pgc (76 KB) en 4993 ms
+  aplicar: OK en 2555 ms
+  historial: applied 20261215010000
+  registro en 23447 ms
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not exist] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] 
+  suites en 41286 ms
+  huella post_P4 != pre_P4: acl functions history 
+
+## P5 · 20261216000000 · ui_set_table_status
+  copia previa dump_P5.pgc (80 KB) en 4248 ms
+  aplicar: OK en 2009 ms
+  historial: applied 20261216000000
+  registro en 13734 ms
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] 
+  suites en 17035 ms
+  huella post_P5 != pre_P5: acl functions history 
+
+## P6 · 20261216100000 · web_form_read_grants
+  copia previa dump_P6.pgc (84 KB) en 5845 ms
+  aplicar: OK en 1413 ms
+  historial: applied 20261216100000
+  registro en 11382 ms
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] 
+  suites en 8821 ms
+  huella post_P6 != pre_P6: history 
+
+## P7 · 20261217000000 · ui_settings
+  copia previa dump_P7.pgc (84 KB) en 9496 ms
+  aplicar: OK en 595 ms
+  historial: applied 20261217000000
+  registro en 16153 ms
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function public.ui_update_tenant_settings(p_bizum_phone => unknown, p] 
+  suites en 13395 ms
+  huella post_P7 != pre_P7: acl functions history 
+
+## P8 · 20261217010000 · ui_tenant_settings_partial
+  copia previa dump_P8.pgc (100 KB) en 5573 ms
+  aplicar: OK en 1703 ms
+  historial: applied 20261217010000
+  registro en 11387 ms
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=OK(0) 
+  suites en 36533 ms
+  huella post_P8 != pre_P8: functions history 
+
+## P9 · 20261229000000 · #30 tenant_isolation_hardening
+  copia previa dump_P9.pgc (100 KB) en 17491 ms
+  aplicar: OK en 6800 ms
+  historial: applied 20261229000000
+  registro en 19195 ms
+  suites: tenant_isolation=OK(61) table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [true] expecte] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRUNCATE/REFE] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] ui_settings=OK(0) 
+  suites en 117754 ms
+  huella post_P9 != pre_P9: acl policies functions schema_acl history 
+  -- ensayo de reversión de 20261229000000
+  revertir: OK en 1630 ms
+  historial: reverted 20261229000000
+  huella rev_P9 != pre_P9: schema_acl 
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=OK(0) 
+  reaplicar: OK en 621 ms
+  historial: applied 20261229000000
+  huella reapp_P9 = post_P9
+
+## P10 · 20261229020000 · #35 table_groups_write_grants
+  copia previa dump_P10.pgc (116 KB) en 1455 ms
+  aplicar: OK en 597 ms
+  historial: applied 20261229020000
+  registro en 7018 ms
+  suites: tenant_isolation=OK(61) table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [true] expecte] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRUNCATE/REFE] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] ui_settings=OK(0) 
+  suites en 25399 ms
+  huella post_P10 != pre_P10: history 
+  -- ensayo de reversión de 20261229020000
+  revertir: OK en 1756 ms
+  historial: reverted 20261229020000
+  huella rev_P10 = pre_P10
+  suites: tenant_isolation=OK(61) table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [true] expecte] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRUNCATE/REFE] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] ui_settings=OK(0) 
+  reaplicar: OK en 817 ms
+  historial: applied 20261229020000
+  huella reapp_P10 = post_P10
+
+## P11 · 20261229030000 · #37 service_role_grants
+  copia previa dump_P11.pgc (116 KB) en 6818 ms
+  aplicar: OK en 1898 ms
+  historial: applied 20261229030000
+  registro en 4081 ms
+  suites: tenant_isolation=OK(61) table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [true] expecte] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRUNCATE/REFE] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] ui_settings=OK(0) 
+  suites en 21310 ms
+  huella post_P11 != pre_P11: history 
+  -- ensayo de reversión de 20261229030000
+  revertir: OK en 1552 ms
+  historial: reverted 20261229030000
+  huella rev_P11 = pre_P11
+  suites: tenant_isolation=OK(61) table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [true] expecte] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRUNCATE/REFE] service_read=FALLA[ERROR:  Unexpected privileges] table_status=FALLA[ERROR:  Unexpected privileges] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] ui_settings=OK(0) 
+  reaplicar: OK en 1639 ms
+  historial: applied 20261229030000
+  huella reapp_P11 = post_P11
+
+## P12 · 20261216010000 · revoke_tables_write (al final)
+  copia previa dump_P12.pgc (124 KB) en 8006 ms
+  aplicar: OK en 3073 ms
+  historial: applied 20261216010000
+  registro en 59391 ms
+  suites: tenant_isolation=OK(61) table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [true] expecte] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRUNCATE/REFE] service_read=FALLA[ERROR:  Unexpected privileges] table_status=OK(0) web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] ui_settings=OK(0) 
+  suites en 66981 ms
+  huella post_P12 != pre_P12: acl policies history 
+  -- ensayo de reversión de laboratorio de 20261216010000
+  revertir (lab): OK en 1116 ms
+  historial: reverted 20261216010000
+  huella rev_P12 = pre_P12
+  historial: applied 20261216010000
+  huella reapp_P12 = post_P12
+
+## Estado final
+  acl|779762772ea85a01b2188a0903356af2|351
+  policies|c03c0d9fb4618847bd61e51c60000b64|24
+  functions|972e61a58ed5456fb092d2371d423bdf|16
+  columns|6aeb1ab96a58e84798aaf77d748aea8f|143
+  rows|0417494a7e578249baa184161dac238b|0
+  schema_acl|925a64887f2dc2e8344a6ea5699bcad3|3
+  triggers|f36ebb3edd9bfdc0ee64e908ca151a07|7
+  history|e0a4ee72eebcfd7d697a9c2b3d9b8da6|28
+  supabase migration list:
+       20260822020000 | 20260822020000 | 2026-08-22 02:00:00 
+       20260831000000 | 20260831000000 | 2026-08-31 00:00:00 
+       20261211000000 | 20261211000000 | 2026-12-11 00:00:00 
+       20261215000000 | 20261215000000 | 2026-12-15 00:00:00 
+       20261215010000 | 20261215010000 | 2026-12-15 01:00:00 
+                      | 20261215121301 | 2026-12-15 12:13:01 
+       20261216000000 | 20261216000000 | 2026-12-16 00:00:00 
+       20261216010000 | 20261216010000 | 2026-12-16 01:00:00 
+       20261216100000 | 20261216100000 | 2026-12-16 10:00:00 
+       20261217000000 | 20261217000000 | 2026-12-17 00:00:00 
+       20261217010000 | 20261217010000 | 2026-12-17 01:00:00 
+       20261229000000 | 20261229000000 | 2026-12-29 00:00:00 
+       20261229020000 | 20261229020000 | 2026-12-29 02:00:00 
+       20261229030000 | 20261229030000 | 2026-12-29 03:00:00 

@@ -1,0 +1,22 @@
+# Restauración con datos ficticios (tenants/rooms/tables/shifts/reservas)
+  copia previa dump_D.pgc (72 KB) en 3327 ms
+  acl|07b068a8bff439e57929edfbcff150b7|491
+  policies|44e183d8ed49234161f20693b964a599|28
+  functions|b3baa704209237b9ed78ed9eb13813fd|7
+  columns|482c7d2289beb9841b702fb8e8a63090|142
+  rows|e1a6fb489b8e48ef91611ab76a142368|3
+  schema_acl|049087764eadb7c841e6124b044bcb15|2
+  triggers|f36ebb3edd9bfdc0ee64e908ca151a07|7
+  history|83fb4c45e37aa704e9f2a774004251fb|8
+  conteos antes: 1 tenants, 2 mesas, 2 reservas, seq 6
+## daño simulado: aplicar #30 sin registrar, borrar reservas y mesas
+  #30 aplicada
+  datos borrados
+# Fase restore · 2026-12-29T16:01:32Z · restauración completa desde dump_D
+  lista filtrada: 149 entradas (excluidas: esquema public y privilegios por defecto de supabase_admin)
+  pg_restore: OK
+  políticas de storage repuestas
+  restauración en 17040 ms
+  huella restored = pre_D
+  conteos después: 1 tenants, 2 mesas, 2 reservas, seq 8
+  app_private: 0

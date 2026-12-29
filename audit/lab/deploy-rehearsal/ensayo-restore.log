@@ -1,0 +1,8 @@
+# Fase restore · 2026-12-29T15:58:25Z · restauración completa desde dump_P1 (previa al paso 1)
+  lista filtrada: 149 entradas (excluidas: esquema public y privilegios por defecto de supabase_admin)
+  pg_restore: OK
+  políticas de storage repuestas
+  restauración en 13729 ms
+  huella restored = pre_P1
+  suites tras restaurar (deben fallar igual que en la base remota emulada):
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  function "public.ui_transition_reservation(uuid,text,uuid)" does not ] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not exist] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] 

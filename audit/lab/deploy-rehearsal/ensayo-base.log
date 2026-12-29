@@ -1,0 +1,64 @@
+# Fase base · 2026-12-29T15:33:09Z · PostgreSQL 17.6 · main 7ffe72e · #37 8c9e1c2
+  aplicada 20260630000000_init.sql
+  aplicada 20260630000001_fix_tenant_insert_policy.sql
+  aplicada 20260630000002_fix_rls_bootstrap.sql
+  aplicada 20260701000001_storage_room_backgrounds.sql
+  aplicada 20260708000000_add_waiters.sql
+  aplicada 20260708120000_fix_reservation_number_trigger.sql
+  aplicada 20260710100000_add_grace_period.sql
+  aplicada 20260710120000_add_bizum_columns.sql
+  aplicada 20260715000000_add_tenant_smtp_stripe.sql
+  aplicada 20260715100000_add_tenant_google_oauth.sql
+  aplicada 20260715200000_fix_reservation_number_trigger.sql
+  aplicada 20260715300000_use_sequence_for_reservation_number.sql
+  aplicada 20260822000000_add_tenant_assistant_copilot.sql
+  aplicada 20260822010000_expand_assistant_reservations.sql
+  aplicada 20260822020000_add_tenant_bizum_settings.sql
+  aplicada 20261211000000_add_ui_create_reservation.sql
+  emulación remota aplicada (assigned_tables, grants clásicos, historial de 8 versiones)
+  base construida en 99401 ms
+  acl|07b068a8bff439e57929edfbcff150b7|491
+  policies|44e183d8ed49234161f20693b964a599|28
+  functions|b3baa704209237b9ed78ed9eb13813fd|7
+  columns|482c7d2289beb9841b702fb8e8a63090|142
+  rows|0417494a7e578249baa184161dac238b|0
+  schema_acl|049087764eadb7c841e6124b044bcb15|2
+  triggers|f36ebb3edd9bfdc0ee64e908ca151a07|7
+  history|83fb4c45e37aa704e9f2a774004251fb|8
+  ACL tenants: {postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+  ACL reservation_number_seq: {postgres=rwU/postgres,anon=rwU/postgres,authenticated=rwU/postgres,service_role=rwU/postgres}
+  políticas de alta: tenant_insert_unrestricted, users_insert_unrestricted
+  historial: 20260630000000 20260630000001 20260630000002 20260701000001 20260708000000 20260708120000 20260710100000 20261215121301
+  supabase migration list (antes de reparar):
+    Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025dw_deploy
+       Local          | Remote         | Time (UTC)          
+       20260630000000 | 20260630000000 | 2026-06-30 00:00:00 
+       20260630000001 | 20260630000001 | 2026-06-30 00:00:01 
+       20260630000002 | 20260630000002 | 2026-06-30 00:00:02 
+       20260701000001 | 20260701000001 | 2026-07-01 00:00:01 
+       20260708000000 | 20260708000000 | 2026-07-08 00:00:00 
+       20260708120000 | 20260708120000 | 2026-07-08 12:00:00 
+       20260710100000 | 20260710100000 | 2026-07-10 10:00:00 
+       20260710120000 |                | 2026-07-10 12:00:00 
+       20260715000000 |                | 2026-07-15 00:00:00 
+       20260715100000 |                | 2026-07-15 10:00:00 
+       20260715200000 |                | 2026-07-15 20:00:00 
+       20260715300000 |                | 20260715300000      
+       20260822000000 |                | 2026-08-22 00:00:00 
+       20260822010000 |                | 2026-08-22 01:00:00 
+       20260822020000 |                | 2026-08-22 02:00:00 
+       20260831000000 |                | 2026-08-31 00:00:00 
+       20261211000000 |                | 2026-12-11 00:00:00 
+       20261215000000 |                | 2026-12-15 00:00:00 
+       20261215010000 |                | 2026-12-15 01:00:00 
+                      | 20261215121301 | 2026-12-15 12:13:01 
+       20261216000000 |                | 2026-12-16 00:00:00 
+       20261216010000 |                | 2026-12-16 01:00:00 
+       20261216100000 |                | 2026-12-16 10:00:00 
+       20261217000000 |                | 2026-12-17 00:00:00 
+       20261217010000 |                | 2026-12-17 01:00:00 
+       20261229000000 |                | 2026-12-29 00:00:00 
+       20261229020000 |                | 2026-12-29 02:00:00 
+       20261229030000 |                | 2026-12-29 03:00:00 
+  suites en la base remota emulada:
+  suites: tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] expected /] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] expected /^] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias de public:] service_read=FALLA[ERROR:  function "public.ui_transition_reservation(uuid,text,uuid)" does not ] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not exist] web_form_read=FALLA[ERROR:  anon must not read user_profiles] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] 
