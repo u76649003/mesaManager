@@ -111,14 +111,15 @@ class ReservationViewModel : ViewModel() {
                     room_id = selectedRoomId.value.ifBlank { null },
                     notes = notes.value.ifBlank { null },
                 )
+                // Varias mesas: se reutiliza el grupo activo con exactamente esas mesas o, si no
+                // existe, el servidor lo crea en la misma transacción a partir de table_ids.
                 val group = if (ids.size > 1) {
                     floorRepo.reservationGroups(payload.room_id.orEmpty()).firstOrNull { it.matches(ids) }
-                        ?: run {
-                            uiState.value = ReservationUiState.Error("Elige una sola mesa o un grupo activo del plano.")
-                            return@launch
-                        }
                 } else null
-                repo.createReservation(payload.copy(group_id = group?.id, expected_table_ids = ids.sorted()))
+                val sorted = ids.sorted()
+                repo.createReservation(
+                    payload.copy(group_id = group?.id, table_ids = sorted, expected_table_ids = sorted)
+                )
                 guestName.value = ""
                 guestPhone.value = ""
                 notes.value = ""
@@ -131,6 +132,10 @@ class ReservationViewModel : ViewModel() {
                         "Mesa ya reservada en ese intervalo. Elige otra mesa."
                     e.message?.contains("allocation_changed") == true -> "El grupo ha cambiado. Recarga el plano."
                     e.message?.contains("capacity") == true -> "No hay plazas suficientes. Recarga las mesas."
+                    e.message?.contains("invalid_table") == true ||
+                        e.message?.contains("invalid_room") == true ||
+                        e.message?.contains("invalid_group") == true ->
+                        "Las mesas elegidas ya no están disponibles en esta sala. Recarga el plano."
                     else -> "No se pudo confirmar el alta. Consulta la agenda antes de repetirla."
                 }
                 uiState.value = ReservationUiState.Error(msg)

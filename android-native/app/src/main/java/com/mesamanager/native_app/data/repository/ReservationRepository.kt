@@ -117,6 +117,8 @@ class ReservationRepository {
 data class ReservationPayload(
     val request_id: String? = null,
     val expected_table_ids: List<String>? = null,
+    /** Todas las mesas elegidas; con varias, el servidor reserva el grupo (existente o nuevo). */
+    val table_ids: List<String>? = null,
     val guest_name: String,
     val guest_phone: String? = null,
     val guest_email: String? = null,
