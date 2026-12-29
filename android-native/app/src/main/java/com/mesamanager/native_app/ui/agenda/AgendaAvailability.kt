@@ -1,0 +1,60 @@
+package com.mesamanager.native_app.ui.agenda
+
+import com.mesamanager.native_app.data.model.Reservation
+import com.mesamanager.native_app.data.model.Shift
+import com.mesamanager.native_app.data.model.Table
+import com.mesamanager.native_app.ui.overlapsSlot
+import com.mesamanager.native_app.ui.parseIsoDate
+import com.mesamanager.native_app.ui.shiftSlots
+
+/** A free-table count for one 30-minute slot of one room (issue #27 P2). */
+internal data class AvailabilitySlot(
+    val time: String,
+    val freeTables: Int,
+)
+
+/**
+ * Availability per room and hour for [date], mirroring the web Agenda
+ * (`getRoomAvailabilityForDate`): slots come from the active shifts that
+ * cover the weekday, a table is busy when an active reservation of the date
+ * overlaps the slot (with `duration_minutes`), and only slots with at least
+ * one free table are returned.
+ */
+internal fun roomAvailability(
+    date: String,
+    roomId: String,
+    tables: List<Table>,
+    groupMembers: Map<String, List<String>>,
+    reservations: List<Reservation>,
+    shifts: List<Shift>,
+): List<AvailabilitySlot> {
+    if (parseIsoDate(date) == null) return emptyList()
+    val roomTables = tables.filter { it.room_id == roomId && it.is_active }
+    if (roomTables.isEmpty()) return emptyList()
+    val roomTableIds = roomTables.map { it.id }.toSet()
+
+    val slots = linkedSetOf<String>()
+    shifts
+        .filter { shift ->
+            shift.is_active &&
+                (shift.days_of_week.isEmpty() ||
+                    shift.days_of_week.contains(parseIsoDate(date)!!.dayOfWeek.value))
+        }
+        .forEach { shift -> slots.addAll(shiftSlots(shift)) }
+
+    return slots.sorted().mapNotNull { slot ->
+        val busy = mutableSetOf<String>()
+        reservations.forEach { reservation ->
+            if (reservation.date != date) return@forEach
+            if (reservation.status !in listOf("confirmed", "pending", "seated")) return@forEach
+            if (reservation.is_prepayment == true && reservation.payment_status == "pending") return@forEach
+            if (!overlapsSlot(reservation.time, reservation.duration_minutes, slot)) return@forEach
+            reservation.table_id?.let { id -> if (id in roomTableIds) busy += id }
+            reservation.group_id?.let { groupId ->
+                groupMembers[groupId].orEmpty().forEach { id -> if (id in roomTableIds) busy += id }
+            }
+        }
+        val free = roomTables.size - busy.size
+        if (free > 0) AvailabilitySlot(slot, free) else null
+    }
+}

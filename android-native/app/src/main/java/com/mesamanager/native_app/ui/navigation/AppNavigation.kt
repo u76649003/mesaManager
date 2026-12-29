@@ -175,15 +175,18 @@ private fun AppNavHost(navController: NavHostController, isLoggedIn: Boolean, mo
                 }
             })
         }
-        composable(Screen.Service.route) { ServiceScreen() }
+        composable(Screen.Service.route) {
+            ServiceScreen(
+                // Inverse link of Agenda's "Ver plano": adopt the plan's date and filters.
+                onNavigateToAgenda = { navController.openTab(Screen.Agenda.route) },
+            )
+        }
         composable(Screen.Agenda.route) {
-            AgendaScreen(onNavigateToService = {
-                navController.navigate(Screen.Service.route) {
-                    popUpTo(Screen.Service.route)
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            })
+            AgendaScreen(
+                // "Ver plano" passes the date and the salón/turno filters through
+                // Handoff; openTab keeps both screens' state (issue #27, P1).
+                onNavigateToService = { navController.openTab(Screen.Service.route) },
+            )
         }
         composable(Screen.Reservas.route) { SettingsTabScreen(SettingsSection.RESERVAS) }
         composable(Screen.Plano.route) { SettingsTabScreen(SettingsSection.PLANO) }
