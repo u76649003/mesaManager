@@ -88,8 +88,7 @@ export function TableDetailModal({ table, onClose }: TableDetailModalProps) {
 
   const handleDelete = async () => {
     if (window.confirm(`¿Estás seguro de que quieres eliminar la Mesa ${table.label}?`)) {
-      await deleteTable(table.id);
-      onClose();
+      if (await deleteTable(table.id)) onClose();
     }
   };
 
@@ -157,7 +156,9 @@ export function TableDetailModal({ table, onClose }: TableDetailModalProps) {
                         min={1}
                         max={30}
                         value={table.capacity ?? table.table_type?.capacity ?? 4}
-                        onChange={(e) => updateTable(table.id, { capacity: Number(e.target.value) })}
+                        readOnly
+                        disabled
+                        title="La capacidad la fija el tipo de mesa (Ajustes → Tipos de mesa)"
                         className="w-full px-3.5 py-2 bg-white border-2 border-slate-300 rounded-xl text-slate-900 font-bold text-sm focus:outline-none focus:border-blue-600 transition-all"
                       />
                     </div>

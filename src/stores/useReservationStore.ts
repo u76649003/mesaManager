@@ -28,7 +28,8 @@ interface ReservationState {
   
   setReservations: (reservations: Reservation[]) => void;
   addReservation: (reservation: Omit<Reservation, 'id' | 'created_at' | 'updated_at' | 'reservation_number' | 'tenant_id'>) => Promise<void>;
-  updateReservation: (id: string, updates: Partial<Reservation>) => Promise<void>;
+  /** Devuelve false si el servidor rechaza el cambio (el estado local se restaura). */
+  updateReservation: (id: string, updates: Partial<Reservation>) => Promise<boolean>;
   removeReservation: (id: string) => Promise<void>;
   
   setShifts: (shifts: Shift[]) => void;
@@ -259,6 +260,7 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
   },
 
   updateReservation: async (id, updates) => {
+    const previous = get().reservations.find((r) => r.id === id);
     // Optimistic update
     set((state) => ({
       reservations: state.reservations.map((r) =>
@@ -314,9 +316,14 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
 
     if (error) {
       console.error('Error updating reservation in Supabase:', error.message, error.details);
+      if (previous) {
+        set((state) => ({ reservations: state.reservations.map((r) => (r.id === id ? previous : r)) }));
+      }
       const { toast } = await import('sonner');
       toast.error('Error al actualizar la reserva: ' + (error.message || 'Error desconocido'));
+      return false;
     }
+    return true;
   },
 
 

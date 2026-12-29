@@ -18,6 +18,9 @@ import { createClient } from '@/lib/supabase/client';
 import { sendReservationConfirmationEmail, sendPaymentRequestEmail } from '@/app/actions/emails';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
+/** Postgres devuelve TIME como HH:MM:SS; el formulario y los huecos usan HH:MM. */
+const toHHMM = (t?: string | null) => (t ? t.slice(0, 5) : '');
+
 interface FormValues {
   guest_name:        string;
   guest_phone:       string;
@@ -88,7 +91,7 @@ export function ReservationModal() {
     defaultValues: {
       date: selectedDate, duration_minutes: 90, party_size: 2,
       guest_name: '', guest_phone: '', guest_email: '',
-      time: useReservationStore.getState().selectedTime || '',
+      time: toHHMM(useReservationStore.getState().selectedTime),
       shift_id: '', waiter_id: '', notes: '',
       send_email: false, is_prepayment: false,
       prepayment_amount: 20, prepayment_reason: '',
@@ -120,7 +123,7 @@ export function ReservationModal() {
         guest_email: editingReservation.guest_email ?? '',
         party_size: editingReservation.party_size,
         date: editingReservation.date,
-        time: editingReservation.time,
+        time: toHHMM(editingReservation.time),
         duration_minutes: editingReservation.duration_minutes,
         shift_id: editingReservation.shift_id ?? '',
         waiter_id: editingReservation.waiter_id ?? '',
@@ -144,7 +147,7 @@ export function ReservationModal() {
       reset({
         date: selectedDate, duration_minutes: 90, party_size: 2,
         guest_name: '', guest_phone: '', guest_email: '',
-        time: selectedTime || '',
+        time: toHHMM(selectedTime),
         shift_id: '', waiter_id: '', notes: '',
         send_email: false, is_prepayment: false,
         prepayment_amount: 20, prepayment_reason: '',
@@ -217,9 +220,9 @@ export function ReservationModal() {
     if (watchTime) {
       const [th, tm] = watchTime.split(':').map(Number);
       const timeMin = th * 60 + tm;
-      if (!(timeMin >= startMin && timeMin <= endMin)) setValue('time', shift.start_time);
+      if (!(timeMin >= startMin && timeMin <= endMin)) setValue('time', toHHMM(shift.start_time));
     } else {
-      setValue('time', shift.start_time);
+      setValue('time', toHHMM(shift.start_time));
     }
   }, [watchShiftId, setValue, shifts]); // eslint-disable-line
 
@@ -413,15 +416,31 @@ export function ReservationModal() {
 
     let finalTableId: string | undefined;
     let finalGroupId: string | undefined;
+    let createdGroupId: string | undefined;
+
+    const sameMembers = (g: { member_table_ids: string[] }) =>
+      g.member_table_ids.length === selectedTables.length && selectedTables.every((id) => g.member_table_ids.includes(id));
 
     if (selectedTables.length > 1) {
-      const labels = tables.filter((t) => selectedTables.includes(t.id)).map((t) => t.label).join('+');
-      await mergeTables(selectedTables, labels);
-      const updatedGroups = useFloorStore.getState().tableGroups;
-      const newGroup = updatedGroups.find(
-        (g) => g.member_table_ids.length === selectedTables.length && selectedTables.every((id) => g.member_table_ids.includes(id))
-      );
-      finalGroupId = newGroup?.id;
+      // Reutilizar la unión activa con exactamente esas mesas (la de la propia
+      // reserva u otra libre). mergeTables siempre crea una nueva y dejaba la
+      // duplicada huérfana; PR #31 lo resuelve también en mergeTables.
+      const existing = (editingReservation?.group_id && tableGroups.find((g) => g.id === editingReservation.group_id && sameMembers(g)))
+        || tableGroups.find(sameMembers);
+      if (existing) {
+        finalGroupId = existing.id;
+      } else {
+        const groupsBefore = new Set(useFloorStore.getState().tableGroups.map((g) => g.id));
+        const labels = tables.filter((t) => selectedTables.includes(t.id)).map((t) => t.label).join('+');
+        await mergeTables(selectedTables, labels);
+        const created = useFloorStore.getState().tableGroups.find((g) => !groupsBefore.has(g.id) && sameMembers(g));
+        if (!created) {
+          toast.error('No se pudo unir las mesas. Revisa la conexión y vuelve a guardar.');
+          return;
+        }
+        finalGroupId = created.id;
+        createdGroupId = created.id;
+      }
     } else if (selectedTables.length === 1) {
       finalTableId = selectedTables[0];
     }
@@ -430,11 +449,13 @@ export function ReservationModal() {
     const targetRoomId = firstTable?.room_id || useReservationStore.getState().selectedRoomId || undefined;
 
     if (editingReservation) {
-      if (editingReservation.group_id && editingReservation.group_id !== finalGroupId) {
-        await splitGroup(editingReservation.group_id);
-      }
-      await updateReservation(editingReservation.id, {
-        ...data,
+      // custom_message no es columna de reservations: solo viaja en el correo.
+      const { custom_message: _customMessage, ...fields } = data;
+      // Primero la reserva; la unión antigua solo se deshace si el cambio se guardó.
+      // Así un fallo no deja la reserva apuntando a un grupo deshecho.
+      const saved = await updateReservation(editingReservation.id, {
+        ...fields,
+        time: toHHMM(fields.time),
         guest_phone: data.guest_phone || undefined,
         guest_email: data.guest_email || undefined,
         table_id: finalTableId,
@@ -449,6 +470,17 @@ export function ReservationModal() {
         bizum_phone: data.bizum_phone,
         bizum_name: data.bizum_name,
       });
+
+      if (!saved) {
+        // Deshacer la unión creada para este intento; la reserva conserva la suya.
+        if (createdGroupId) await splitGroup(createdGroupId);
+        return;
+      }
+
+      if (editingReservation.group_id && editingReservation.group_id !== finalGroupId) {
+        // El servidor la mantiene si otra reserva viva la usa.
+        await splitGroup(editingReservation.group_id);
+      }
 
       if ((data.send_email || data.is_prepayment) && data.guest_email) {
         const updatedRes = useReservationStore.getState().reservations.find((r) => r.id === editingReservation.id);
@@ -473,7 +505,7 @@ export function ReservationModal() {
       const sanitized: any = {
         guest_name: data.guest_name, guest_phone: data.guest_phone || null,
         guest_email: data.guest_email || null, party_size: data.party_size,
-        date: data.date, time: data.time, duration_minutes: data.duration_minutes ?? 90,
+        date: data.date, time: toHHMM(data.time), duration_minutes: data.duration_minutes ?? 90,
         notes: data.notes || null, status: data.is_prepayment ? 'pending' : 'confirmed',
         table_id: finalTableId || null, group_id: finalGroupId || null,
         shift_id: data.shift_id || null, room_id: targetRoomId || null,
