@@ -223,51 +223,17 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
       sanitized.waiter_id = (reservation as any).waiter_id || null;
     }
 
-    // Insert to database - trigger sets reservation_number automatically
-    let data: any = null;
-    let error: any = null;
+    // Alta por RPC (ui_create_reservation): sin INSERT directo en reservations,
+    // con bloqueo y comprobación de solapes en el servidor. El tenant lo pone
+    // el servidor; el RPC ignora el que venga en el cuerpo.
+    const { data, error } = await supabase.rpc('ui_create_reservation', { p_data: sanitized });
 
-    const result = await supabase
-      .from('reservations')
-      .insert(sanitized)
-      .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-      .single();
-
-    data = result.data;
-    error = result.error;
-
-    if (error && (
-      error.message.includes('is_prepayment') ||
-      error.message.includes('prepayment') ||
-      error.message.includes('payment_status') ||
-      error.message.includes('bizum') ||
-      error.message.includes('schema cache') ||
-      error.message.includes('column')
-    )) {
-      console.warn('Falling back store insert without prepayment columns...');
-      const fallbackSanitized = { ...sanitized };
-      delete fallbackSanitized.is_prepayment;
-      delete fallbackSanitized.prepayment_amount;
-      delete fallbackSanitized.prepayment_reason;
-      delete fallbackSanitized.payment_status;
-      delete fallbackSanitized.payment_method;
-      delete fallbackSanitized.bizum_phone;
-      delete fallbackSanitized.bizum_name;
-      delete fallbackSanitized.send_email;
-
-      const retryResult = await supabase
-        .from('reservations')
-        .insert(fallbackSanitized)
-        .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-        .single();
-      data = retryResult.data;
-      error = retryResult.error;
-    }
-
-    if (error) {
-      console.error('Error adding reservation:', error.message, error.details, error.hint);
+    if (error || !data) {
+      console.error('Error adding reservation:', error?.message, error?.details, error?.hint);
       const { toast } = await import('sonner');
-      toast.error('Error al guardar la reserva: ' + (error.message || 'Error desconocido'));
+      toast.error(error?.message?.includes('table_conflict')
+        ? 'La mesa ya está reservada a esa hora. Elige otra mesa u otra hora.'
+        : 'Error al guardar la reserva: ' + (error?.message || 'Error desconocido'));
       return;
     }
 
@@ -325,18 +291,25 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
 
 
   removeReservation: async (id) => {
+    const previous = get().reservations.find((r) => r.id === id);
     set((state) => ({
       reservations: state.reservations.filter((r) => r.id !== id),
     }));
 
+    // Borrado por RPC (ui_delete_reservation): sin DELETE directo; si la
+    // reserva estaba sentada, el servidor deja su mesa en limpieza.
     const supabase = createClient();
-    const { error } = await supabase
-      .from('reservations')
-      .delete()
-      .eq('id', id);
+    const { error } = await supabase.rpc('ui_delete_reservation', { p_id: id });
 
     if (error) {
       console.error('Error removing reservation in Supabase:', error);
+      if (previous) {
+        set((state) => ({ reservations: [previous, ...state.reservations] }));
+      }
+      const { toast } = await import('sonner');
+      toast.error(error.code === '42501' || error.message?.includes('reservation_forbidden')
+        ? 'No tienes permiso para eliminar esta reserva.'
+        : 'No se pudo eliminar la reserva: ' + (error.message || 'Error desconocido'));
     }
   },
 
