@@ -1,0 +1,142 @@
+# Pila: 17.6 · API http://127.0.0.1:47911 · 2026-12-29T13:01:00Z
+# PostgREST: 200 en /rest/v1/ (anon)
+
+## 0. Migraciones del repo 01-24 + #30 con psql
+  aplicada 20260630000000_init.sql
+  aplicada 20260630000001_fix_tenant_insert_policy.sql
+  aplicada 20260630000002_fix_rls_bootstrap.sql
+  aplicada 20260701000001_storage_room_backgrounds.sql
+  aplicada 20260708000000_add_waiters.sql
+  aplicada 20260708120000_fix_reservation_number_trigger.sql
+  aplicada 20260710100000_add_grace_period.sql
+  aplicada 20260710120000_add_bizum_columns.sql
+  aplicada 20260715000000_add_tenant_smtp_stripe.sql
+  aplicada 20260715100000_add_tenant_google_oauth.sql
+  aplicada 20260715200000_fix_reservation_number_trigger.sql
+  aplicada 20260715300000_use_sequence_for_reservation_number.sql
+  aplicada 20260822000000_add_tenant_assistant_copilot.sql
+  aplicada 20260822010000_expand_assistant_reservations.sql
+  aplicada 20260822020000_add_tenant_bizum_settings.sql
+  aplicada 20260831000000_add_tenant_gemini_api_key.sql
+  aplicada 20261211000000_add_ui_create_reservation.sql
+  aplicada 20261215000000_service_read.sql
+  aplicada 20261215010000_reservation_transitions.sql
+  aplicada 20261216000000_ui_set_table_status.sql
+  aplicada 20261216010000_revoke_tables_write.sql
+  aplicada 20261216100000_web_form_read_grants.sql
+  aplicada 20261217000000_ui_settings.sql
+  aplicada 20261217010000_ui_tenant_settings_partial.sql
+  aplicada 20261229000000_tenant_isolation_hardening.sql
+  aplicada 20261229030000_service_role_grants.sql
+  ACL: table_group_members:{postgres=arwdDxtm/postgres,authenticated=r/postgres,service_role=arwdDxtm/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=r/postgres,service_role=arwdDxtm/postgres}
+
+## 1. Usuarios reales en GoTrue (signup) y datos ficticios
+  3 usuarios (owner-a, waiter-a, owner-b @example.test), 2 restaurantes, 6 mesas, 3 grupos
+
+## 2. Antes de #35 (HTTP)
+PASS H1 owner A crea grupo (sin grant) -> HTTP 403 42501 permission denied for table table_groups
+PASS H2 owner A añade miembros (sin grant) -> HTTP 403 42501 permission denied for table table_group_members
+PASS H3 camarero A crea grupo (sin grant) -> HTTP 403 42501 permission denied for table table_groups
+PASS H4 owner A separa grupo (sin grant) -> HTTP 403 42501 permission denied for table table_groups
+PASS H5 owner A sí lee sus grupos (SELECT ya concedido) -> HTTP 200  filas=2
+pre: OK
+
+## 3. Aplicar #35
+  ACL: table_group_members:{postgres=arwdDxtm/postgres,authenticated=ar/postgres,service_role=arwdDxtm/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=ard/postgres,service_role=arwdDxtm/postgres}
+PASS P1 owner A crea grupo 5+6 -> HTTP 201  filas=1
+PASS P2 owner A añade mesas 5 y 6 -> HTTP 201
+PASS P3 owner A lee el grupo con miembros (embed) -> HTTP 200  filas=1
+PASS P4 camarero A crea grupo 7+8 -> HTTP 201  filas=1
+PASS P5 camarero A añade mesas 7 y 8 -> HTTP 201
+PASS P6 sin UPDATE de table_groups -> HTTP 403 42501 permission denied for table table_groups
+PASS P7 sin DELETE directo de miembros -> HTTP 403 42501 permission denied for table table_group_members
+PASS P8 owner A separa su grupo (splitGroup) -> HTTP 200  filas=1
+PASS P9 los miembros se borraron en cascada -> HTTP 200  filas=0
+PASS P10 camarero A separa su grupo -> HTTP 200  filas=1
+PASS P11 owner A no crea grupo en sala de B -> HTTP 403 42501 new row violates row-level security policy for table "table_groups"
+PASS P12 owner A no mete mesa de B en su grupo -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P13 owner A no mete su mesa en grupo de B -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P14 owner A no ve grupos de B -> HTTP 200  filas=0
+PASS P15 owner A no ve miembros de B -> HTTP 200  filas=0
+PASS P16 owner A no borra grupo de B (0 filas) -> HTTP 200  filas=0
+PASS P17 owner B no añade su mesa a grupo de A -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P18 owner B no ve grupos de A -> HTTP 200  filas=0
+PASS P19 el grupo de B sigue intacto (visto por B) -> HTTP 200  filas=1
+PASS P20 anon no crea grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P21 anon no añade miembros -> HTTP 401 42501 permission denied for table table_group_members
+PASS P22 anon no lee grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P23 anon no borra grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+post: OK
+
+## 4. Reaplicar #35 (idempotencia)
+  ACL: table_group_members:{postgres=arwdDxtm/postgres,authenticated=ar/postgres,service_role=arwdDxtm/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=ard/postgres,service_role=arwdDxtm/postgres}
+PASS P1 owner A crea grupo 5+6 -> HTTP 201  filas=1
+PASS P2 owner A añade mesas 5 y 6 -> HTTP 201
+PASS P3 owner A lee el grupo con miembros (embed) -> HTTP 200  filas=1
+PASS P4 camarero A crea grupo 7+8 -> HTTP 201  filas=1
+PASS P5 camarero A añade mesas 7 y 8 -> HTTP 201
+PASS P6 sin UPDATE de table_groups -> HTTP 403 42501 permission denied for table table_groups
+PASS P7 sin DELETE directo de miembros -> HTTP 403 42501 permission denied for table table_group_members
+PASS P8 owner A separa su grupo (splitGroup) -> HTTP 200  filas=1
+PASS P9 los miembros se borraron en cascada -> HTTP 200  filas=0
+PASS P10 camarero A separa su grupo -> HTTP 200  filas=1
+PASS P11 owner A no crea grupo en sala de B -> HTTP 403 42501 new row violates row-level security policy for table "table_groups"
+PASS P12 owner A no mete mesa de B en su grupo -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P13 owner A no mete su mesa en grupo de B -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P14 owner A no ve grupos de B -> HTTP 200  filas=0
+PASS P15 owner A no ve miembros de B -> HTTP 200  filas=0
+PASS P16 owner A no borra grupo de B (0 filas) -> HTTP 200  filas=0
+PASS P17 owner B no añade su mesa a grupo de A -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P18 owner B no ve grupos de A -> HTTP 200  filas=0
+PASS P19 el grupo de B sigue intacto (visto por B) -> HTTP 200  filas=1
+PASS P20 anon no crea grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P21 anon no añade miembros -> HTTP 401 42501 permission denied for table table_group_members
+PASS P22 anon no lee grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P23 anon no borra grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+post: OK
+
+## 5. Revertir #35
+  ACL: table_group_members:{postgres=arwdDxtm/postgres,authenticated=r/postgres,service_role=arwdDxtm/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=r/postgres,service_role=arwdDxtm/postgres}
+PASS H1 owner A crea grupo (sin grant) -> HTTP 403 42501 permission denied for table table_groups
+PASS H2 owner A añade miembros (sin grant) -> HTTP 403 42501 permission denied for table table_group_members
+PASS H3 camarero A crea grupo (sin grant) -> HTTP 403 42501 permission denied for table table_groups
+PASS H4 owner A separa grupo (sin grant) -> HTTP 403 42501 permission denied for table table_groups
+PASS H5 owner A sí lee sus grupos (SELECT ya concedido) -> HTTP 200  filas=2
+pre: OK
+
+## 6. Aplicar de nuevo
+  ACL: table_group_members:{postgres=arwdDxtm/postgres,authenticated=ar/postgres,service_role=arwdDxtm/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=ard/postgres,service_role=arwdDxtm/postgres}
+PASS P1 owner A crea grupo 5+6 -> HTTP 201  filas=1
+PASS P2 owner A añade mesas 5 y 6 -> HTTP 201
+PASS P3 owner A lee el grupo con miembros (embed) -> HTTP 200  filas=1
+PASS P4 camarero A crea grupo 7+8 -> HTTP 201  filas=1
+PASS P5 camarero A añade mesas 7 y 8 -> HTTP 201
+PASS P6 sin UPDATE de table_groups -> HTTP 403 42501 permission denied for table table_groups
+PASS P7 sin DELETE directo de miembros -> HTTP 403 42501 permission denied for table table_group_members
+PASS P8 owner A separa su grupo (splitGroup) -> HTTP 200  filas=1
+PASS P9 los miembros se borraron en cascada -> HTTP 200  filas=0
+PASS P10 camarero A separa su grupo -> HTTP 200  filas=1
+PASS P11 owner A no crea grupo en sala de B -> HTTP 403 42501 new row violates row-level security policy for table "table_groups"
+PASS P12 owner A no mete mesa de B en su grupo -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P13 owner A no mete su mesa en grupo de B -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P14 owner A no ve grupos de B -> HTTP 200  filas=0
+PASS P15 owner A no ve miembros de B -> HTTP 200  filas=0
+PASS P16 owner A no borra grupo de B (0 filas) -> HTTP 200  filas=0
+PASS P17 owner B no añade su mesa a grupo de A -> HTTP 403 42501 new row violates row-level security policy for table "table_group_members"
+PASS P18 owner B no ve grupos de A -> HTTP 200  filas=0
+PASS P19 el grupo de B sigue intacto (visto por B) -> HTTP 200  filas=1
+PASS P20 anon no crea grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P21 anon no añade miembros -> HTTP 401 42501 permission denied for table table_group_members
+PASS P22 anon no lee grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P23 anon no borra grupos -> HTTP 401 42501 permission denied for function current_tenant_id
+post: OK
+
+## 7. Suites SQL en la misma base Supabase (con #35 aplicada)
+  table_groups_grants: exit 0, PASS=25
+  tenant_isolation: exit 0, PASS=61
+  web_form_read: exit 0, PASS=0
+  service_read: exit 0, PASS=0
+  table_status: exit 0, PASS=0
+  ui_settings: exit 0, PASS=0
+
+FIN

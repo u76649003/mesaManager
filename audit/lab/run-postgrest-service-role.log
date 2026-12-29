@@ -1,0 +1,118 @@
+# Pila: PostgreSQL 17.6 · API http://127.0.0.1:47911 · 2026-12-29T12:59:12Z
+
+## 0. Prueba HTTP de #35 sobre la base limpia (01-24 + #30 + 20261229030000; #35 se aplica y revierte dentro)
+  exit 0 · 79 PASS · 0 FAIL · pre: OK post: OK post: OK pre: OK post: OK 
+  (salida completa en audit/lab/run-postgrest-table-groups-con-service-role.log)
+  migraciones de public ahora: 01-24 + #30 + #35 + 20261229030000
+
+## 1. Datos ficticios: owner A (signup real en GoTrue) y restaurante B con reserva con anticipo
+  owner A @example.test, restaurantes A y B, reserva de B con anticipo pendiente
+
+## 2. Sin 20261229030000 (se revierte la aplicada en el paso 0)
+  service_role: tenants:TRUNCATE tenants:REFERENCES tenants:TRIGGER tenants:MAINTAIN reservation_number_seq:UPDATE
+PASS H1 registro: alta de restaurante con service_role -> HTTP 403 42501 permission denied for table tenants
+PASS H2 pago: lectura de la reserva con service_role -> HTTP 403 42501 permission denied for table reservations
+PASS H3 webhook: actualizar suscripción con service_role -> HTTP 403 42501 permission denied for table tenants
+PASS H4 billing: guardar stripe_customer_id con service_role -> HTTP 403 42501 permission denied for table tenants
+pre: OK
+
+## 3. Aplicar 20261229030000
+  service_role: reservation_number_seq:SELECT reservation_number_seq:UPDATE reservation_number_seq:USAGE tenants:INSERT tenants:SELECT tenants:UPDATE tenants:DELETE tenants:TRUNCATE tenants:REFERENCES tenants:TRIGGER tenants:MAINTAIN
+PASS P1 registro: crea el restaurante -> HTTP 201  filas=1
+PASS P2 registro: perfil owner -> HTTP 201
+PASS P3 registro: sala -> HTTP 201  filas=1
+PASS P4 registro: 5 tipos de mesa -> HTTP 201  filas=5
+PASS P5 registro: 8 mesas -> HTTP 201  filas=8
+PASS P6 registro: 2 turnos -> HTTP 201  filas=2
+PASS P7 registro: limpieza (delete tenant) si falla el perfil -> HTTP 200  filas=1
+PASS P8 el owner registrado inicia sesión y ve su sala -> HTTP 200  filas=1
+PASS P9 pago: lectura del recibo (payments.ts:8) -> HTTP 200  filas=1
+PASS P10 pago: reserva con restaurante completo (payments.ts:22/87) -> HTTP 200  filas=1
+PASS P11 pago: claim pending->paid (payments.ts:123) -> HTTP 200  filas=1
+PASS P12 webhook: actualiza suscripción por stripe_customer_id -> HTTP 200  filas=1
+PASS P13 billing: guarda stripe_customer_id del restaurante registrado -> HTTP 200  filas=1
+PASS P14 el webhook no tocó el restaurante registrado -> HTTP 200  filas=1
+PASS P15 anon no lee tenants -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P16 anon no lee reservas -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P17 anon no crea restaurantes -> HTTP 401 42501 permission denied for table tenants
+PASS P18 owner A no lee tenants directamente -> HTTP 403 42501 permission denied for table tenants
+PASS P19 owner A no cambia la suscripción de B -> HTTP 403 42501 permission denied for table tenants
+PASS P20 owner A no ve reservas de B -> HTTP 200  filas=0
+PASS P21 owner A no inserta reservas directas -> HTTP 403 42501 permission denied for table reservations
+post: OK
+
+## 4. Reaplicar (idempotencia)
+  service_role: reservation_number_seq:SELECT reservation_number_seq:UPDATE reservation_number_seq:USAGE tenants:INSERT tenants:SELECT tenants:UPDATE tenants:DELETE tenants:TRUNCATE tenants:REFERENCES tenants:TRIGGER tenants:MAINTAIN
+PASS P1 registro: crea el restaurante -> HTTP 201  filas=1
+PASS P2 registro: perfil owner -> HTTP 201
+PASS P3 registro: sala -> HTTP 201  filas=1
+PASS P4 registro: 5 tipos de mesa -> HTTP 201  filas=5
+PASS P5 registro: 8 mesas -> HTTP 201  filas=8
+PASS P6 registro: 2 turnos -> HTTP 201  filas=2
+PASS P7 registro: limpieza (delete tenant) si falla el perfil -> HTTP 200  filas=1
+PASS P8 el owner registrado inicia sesión y ve su sala -> HTTP 200  filas=1
+PASS P9 pago: lectura del recibo (payments.ts:8) -> HTTP 200  filas=1
+PASS P10 pago: reserva con restaurante completo (payments.ts:22/87) -> HTTP 200  filas=1
+PASS P11 pago: claim pending->paid (payments.ts:123) -> HTTP 200  filas=1
+PASS P12 webhook: actualiza suscripción por stripe_customer_id -> HTTP 200  filas=1
+PASS P13 billing: guarda stripe_customer_id del restaurante registrado -> HTTP 200  filas=1
+PASS P14 el webhook no tocó el restaurante registrado -> HTTP 200  filas=1
+PASS P15 anon no lee tenants -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P16 anon no lee reservas -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P17 anon no crea restaurantes -> HTTP 401 42501 permission denied for table tenants
+PASS P18 owner A no lee tenants directamente -> HTTP 403 42501 permission denied for table tenants
+PASS P19 owner A no cambia la suscripción de B -> HTTP 403 42501 permission denied for table tenants
+PASS P20 owner A no ve reservas de B -> HTTP 200  filas=0
+PASS P21 owner A no inserta reservas directas -> HTTP 403 42501 permission denied for table reservations
+post: OK
+
+## 5. Revertir
+  service_role: reservation_number_seq:UPDATE tenants:TRUNCATE tenants:REFERENCES tenants:TRIGGER tenants:MAINTAIN
+PASS H1 registro: alta de restaurante con service_role -> HTTP 403 42501 permission denied for table tenants
+PASS H2 pago: lectura de la reserva con service_role -> HTTP 403 42501 permission denied for table reservations
+PASS H3 webhook: actualizar suscripción con service_role -> HTTP 403 42501 permission denied for table tenants
+PASS H4 billing: guardar stripe_customer_id con service_role -> HTTP 403 42501 permission denied for table tenants
+pre: OK
+
+## 6. Aplicar de nuevo
+  service_role: reservation_number_seq:SELECT reservation_number_seq:UPDATE reservation_number_seq:USAGE tenants:INSERT tenants:SELECT tenants:UPDATE tenants:DELETE tenants:TRUNCATE tenants:REFERENCES tenants:TRIGGER tenants:MAINTAIN
+PASS P1 registro: crea el restaurante -> HTTP 201  filas=1
+PASS P2 registro: perfil owner -> HTTP 201
+PASS P3 registro: sala -> HTTP 201  filas=1
+PASS P4 registro: 5 tipos de mesa -> HTTP 201  filas=5
+PASS P5 registro: 8 mesas -> HTTP 201  filas=8
+PASS P6 registro: 2 turnos -> HTTP 201  filas=2
+PASS P7 registro: limpieza (delete tenant) si falla el perfil -> HTTP 200  filas=1
+PASS P8 el owner registrado inicia sesión y ve su sala -> HTTP 200  filas=1
+PASS P9 pago: lectura del recibo (payments.ts:8) -> HTTP 200  filas=1
+PASS P10 pago: reserva con restaurante completo (payments.ts:22/87) -> HTTP 200  filas=1
+PASS P11 pago: claim pending->paid (payments.ts:123) -> HTTP 200  filas=1
+PASS P12 webhook: actualiza suscripción por stripe_customer_id -> HTTP 200  filas=1
+PASS P13 billing: guarda stripe_customer_id del restaurante registrado -> HTTP 200  filas=1
+PASS P14 el webhook no tocó el restaurante registrado -> HTTP 200  filas=1
+PASS P15 anon no lee tenants -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P16 anon no lee reservas -> HTTP 401 42501 permission denied for function current_tenant_id
+PASS P17 anon no crea restaurantes -> HTTP 401 42501 permission denied for table tenants
+PASS P18 owner A no lee tenants directamente -> HTTP 403 42501 permission denied for table tenants
+PASS P19 owner A no cambia la suscripción de B -> HTTP 403 42501 permission denied for table tenants
+PASS P20 owner A no ve reservas de B -> HTTP 200  filas=0
+PASS P21 owner A no inserta reservas directas -> HTTP 403 42501 permission denied for table reservations
+post: OK
+
+## 7. Suites SQL en la misma base Supabase (todas las migraciones aplicadas)
+  service_role_grants: exit 0, PASS=20
+  tenant_isolation: exit 0, PASS=61
+  table_groups_grants: exit 0, PASS=25
+  web_form_read: exit 0, PASS=0
+  service_read: exit 0, PASS=0
+  table_status: exit 0, PASS=0
+  ui_settings: exit 0, PASS=0
+
+FIN
+
+# Pila usada
+- supabase CLI 2.108.0, project_id p025sr, workdir temporal con config.toml copiado de supabase/config.toml cambiando solo project_id y puertos: API/kong 47911, DB 47912, shadow 47910, pooler 47919 (desactivado), studio 47913 y smtp 47914 (desactivados).
+- Servicios: db (PostgreSQL 17.6), auth (GoTrue), rest (PostgREST), kong y storage. Excluidos: studio, realtime, imgproxy, edge-runtime, logflare, vector, supavisor, postgres-meta, mailpit.
+- Antes de esta ejecución, `supabase db reset --workdir` de esta pila (solo p025sr) para partir de una base limpia.
+- La clave anon y la service_role efímeras de la pila se leen de `supabase status` en memoria. La contraseña de los usuarios ficticios es aleatoria y vive solo en memoria. Nada de eso se escribe en ficheros.
+- Otras pilas (and006qa, p025v35) y Docker Desktop no se tocaron.
