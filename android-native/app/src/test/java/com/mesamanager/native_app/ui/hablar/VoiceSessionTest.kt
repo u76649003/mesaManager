@@ -53,36 +53,97 @@ class VoiceSessionTest {
 
     private class Recorder {
         val calls = mutableListOf<String>()
-        var fallback: (() -> Unit)? = null
+        val pending = ArrayDeque<() -> Unit>()
         var delay = -1L
         val close = RecognitionClose({ calls += "cancel" }, { calls += "stop" }, { calls += "destroy" }) { d, task ->
             delay = d
-            fallback = task
+            pending += task
         }
+        fun tick() = pending.removeFirst()()
     }
 
     @Test fun unbindWaitsForTheServiceToAnswerTheBarrierBehindCancel() {
         val r = Recorder()
         r.close.close()
         assertEquals(listOf("cancel", "stop"), r.calls)
+        assertEquals(RecognitionClose.RETRY_MS, r.delay)
         // Callbacks the provider sent before handling the cancel are swallowed and do not unbind.
         assertTrue(r.close.onError(android.speech.SpeechRecognizer.ERROR_NO_MATCH))
         assertEquals(listOf("cancel", "stop"), r.calls)
         // ERROR_CLIENT answers the stop only once the cancel has cleared the session.
         assertTrue(r.close.onError(errorClient))
         assertEquals(listOf("cancel", "stop", "destroy"), r.calls)
-        r.fallback!!()
+        r.tick() // a retry already scheduled does nothing once disposed
         r.close.close()
         assertTrue(r.close.onError(errorClient))
         assertEquals(listOf("cancel", "stop", "destroy"), r.calls)
     }
 
-    @Test fun silentServiceIsStillUnboundAfterTheFallback() {
+    @Test fun slowServiceKeepsTheRecognizerBoundAndALateAnswerReleasesIt() {
         val r = Recorder()
         r.close.close()
-        assertEquals(RecognitionClose.FALLBACK_MS, r.delay)
-        r.fallback!!()
-        assertEquals(listOf("cancel", "stop", "destroy"), r.calls)
+        // Frozen service: well past the old 3 s fallback, nothing is unbound and the
+        // cancel and barrier are re-sent.
+        repeat(5) { r.tick() }
+        assertFalse(r.close.isDisposed)
+        assertFalse("destroy" in r.calls)
+        assertEquals(6, r.calls.count { it == "cancel" })
+        assertEquals(6, r.calls.count { it == "stop" })
+        // The service thaws and answers: only now is it unbound, once.
+        assertTrue(r.close.onError(errorClient))
+        assertTrue(r.close.onError(errorClient))
+        assertEquals(1, r.calls.count { it == "destroy" })
+        assertEquals("destroy", r.calls.last())
+    }
+
+    @Test fun serviceThatNeverAnswersIsUnboundOnlyAfterTheLongDeadline() {
+        val r = Recorder()
+        r.close.close()
+        var elapsed = 0L
+        while (!r.close.isDisposed) {
+            r.tick()
+            elapsed += RecognitionClose.RETRY_MS
+        }
+        assertEquals(RecognitionClose.DEADLINE_MS, elapsed)
+        assertTrue(elapsed >= 30_000L)
+        assertEquals("destroy", r.calls.last())
+        assertEquals(1, r.calls.count { it == "destroy" })
+        assertTrue(r.pending.isEmpty())
+    }
+
+    @Test fun closingAHungEngineNeverBlocksTheCaller() {
+        val hang = java.util.concurrent.CountDownLatch(1)
+        val stopped = java.util.concurrent.CountDownLatch(1)
+        val engine = EngineThread<StringBuilder>("test-tts")
+        val log = StringBuilder()
+        engine.attach(log)
+        // The engine is stuck inside a speak call.
+        val entered = java.util.concurrent.CountDownLatch(1)
+        assertTrue(engine.post { entered.countDown(); hang.await() })
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val started = System.nanoTime()
+        engine.close { stopped.countDown() }
+        assertFalse(engine.post { it.append("late") })
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("close took $tookMs ms", tookMs < 200)
+        assertEquals(1L, stopped.count) // stop/shutdown still queued behind the hung call
+        hang.countDown()
+        assertTrue(stopped.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals("", log.toString())
+    }
+
+    @Test fun pauseWithAHungEngineReturnsAtOnce() {
+        val hang = java.util.concurrent.CountDownLatch(1)
+        val engine = EngineThread<Any>("test-tts")
+        engine.attach(Any())
+        engine.post { hang.await() }
+        val session = VoiceSession { engine.close { hang.await() } }
+        session.onEvent(Event.ON_RESUME)
+        session.begin()
+        val started = System.nanoTime()
+        session.onEvent(Event.ON_PAUSE)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 200)
+        hang.countDown()
     }
 
     @Test fun errorsBeforeCloseBelongToTheCapture() {

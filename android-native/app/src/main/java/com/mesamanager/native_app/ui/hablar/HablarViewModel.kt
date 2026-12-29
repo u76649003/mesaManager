@@ -104,8 +104,8 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
     val aiProviderStatus = MutableStateFlow(AIProviderStatus.UNKNOWN)
 
     private var tables: List<Table> = emptyList()
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    private var tts: EngineThread<TextToSpeech>? = null
+    @Volatile private var ttsReady = false
     private var work: VoiceWork? = null
 
     private val today    get() = Clock.System.todayIn(TimeZone.currentSystemDefault())
@@ -143,15 +143,17 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         work = session
         localProvider = LocalLlamaProvider()
         val scope = viewModelScope + session.job
-        tts = TextToSpeech(getApplication<Application>()) { status ->
-            scope.launch {
-                if (status == TextToSpeech.SUCCESS) {
-                    tts?.language = Locale("es", "ES")
-                    tts?.setSpeechRate(0.9f)
-                    ttsReady = true
-                }
+        // Every TextToSpeech call is a synchronous binder call into the engine.
+        // Run them on the engine's own thread so a hung engine never blocks onPause.
+        val speech = EngineThread<TextToSpeech>("tts")
+        tts = speech
+        speech.attach(TextToSpeech(getApplication<Application>()) { status ->
+            if (status == TextToSpeech.SUCCESS) speech.post { engine ->
+                engine.language = Locale("es", "ES")
+                engine.setSpeechRate(0.9f)
+                ttsReady = true
             }
-        }
+        })
         scope.launch {
             ModelProvisioner.state
                 .map { (it as? ModelState.Ready)?.file }
@@ -188,10 +190,12 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         localProvider.release()
         ollamaProvider.cancel()
         ttsReady = false
-        val engine = tts
+        val speech = tts
         tts = null
-        runCatching { engine?.stop() }
-        runCatching { engine?.shutdown() }
+        speech?.close { engine ->
+            engine.stop()
+            engine.shutdown()
+        }
         dialog.clear()
         partialText.value = ""
         mode.value = VoiceMode.IDLE
@@ -465,21 +469,24 @@ class HablarViewModel(app: Application) : AndroidViewModel(app) {
         }
         suspendCancellableCoroutine<Unit> { cont ->
             val utteranceId = java.util.UUID.randomUUID().toString()
-            val engine = tts!!
+            val speech = tts!!
             val completed = java.util.concurrent.atomic.AtomicBoolean()
             fun finish(id: String?) {
                 if (id == utteranceId && completed.compareAndSet(false, true)) cont.resume(Unit)
             }
-            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) = finish(id)
-                @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) = finish(id)
-                override fun onError(id: String?, errorCode: Int) = finish(id)
-            })
-            if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) == TextToSpeech.ERROR) {
-                finish(utteranceId)
+            val posted = speech.post { engine ->
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) = finish(id)
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) = finish(id)
+                    override fun onError(id: String?, errorCode: Int) = finish(id)
+                })
+                if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) == TextToSpeech.ERROR) {
+                    finish(utteranceId)
+                }
             }
+            if (!posted) finish(utteranceId)
         }
     }
 
