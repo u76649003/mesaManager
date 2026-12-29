@@ -42,6 +42,7 @@ import com.mesamanager.native_app.ui.floor.buildChairs
 import com.mesamanager.native_app.ui.floor.drawTableFull
 import com.mesamanager.native_app.ui.floor.tableDim
 import com.mesamanager.native_app.ui.floor.tableColors
+import com.mesamanager.native_app.ui.equipo.labelFor
 import com.mesamanager.native_app.ui.isDateClosed
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
 import com.mesamanager.native_app.ui.shiftSlots
@@ -108,6 +109,7 @@ fun ServiceScreen(
     val selectedSlot by viewModel.selectedSlot.collectAsState()
     val reservations by viewModel.reservations.collectAsState()
     val groupMembers by viewModel.groupMembers.collectAsState()
+    val waiters by viewModel.waiters.collectAsState()
     LaunchedEffect(viewModel) { viewModel.load() }
 
     var showDatePicker by remember { mutableStateOf(false) }
@@ -206,6 +208,7 @@ fun ServiceScreen(
                     ProximasLlegadasSection(
                         reservations = upcomingReservations,
                         onMarkArrived = { viewModel.markArrived(it) },
+                        waiterLabel = { id -> waiters.labelFor(id) },
                     )
                 }
             },
@@ -614,6 +617,7 @@ fun FloorCanvas(
 fun ProximasLlegadasSection(
     reservations: List<Reservation>,
     onMarkArrived: (String) -> Unit = {},
+    waiterLabel: (String?) -> String? = { null },
 ) {
     Column(
         modifier = Modifier
@@ -649,7 +653,11 @@ fun ProximasLlegadasSection(
             )
         } else {
             reservations.forEach { reservation ->
-                ProximasLlegadasRow(reservation = reservation, onMarkArrived = onMarkArrived)
+                ProximasLlegadasRow(
+                    reservation = reservation,
+                    onMarkArrived = onMarkArrived,
+                    waiterLabel = waiterLabel(reservation.waiter_id),
+                )
                 Spacer(Modifier.height(4.dp))
             }
         }
@@ -660,6 +668,7 @@ fun ProximasLlegadasSection(
 fun ProximasLlegadasRow(
     reservation: Reservation,
     onMarkArrived: (String) -> Unit = {},
+    waiterLabel: String? = null,
 ) {
     val statusColor = when (reservation.status) {
         "confirmed" -> Color(0xFF166534)
@@ -698,6 +707,16 @@ fun ProximasLlegadasRow(
                     fontSize = 13.sp,
                     color = statusColor,
                 )
+                // Assigned waiter; an inactive one is marked (issue #27, P3).
+                waiterLabel?.let {
+                    Text(
+                        "Camarero: $it",
+                        fontSize = 11.sp,
+                        color = Stone500,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             // Ha llegado action
             OutlinedButton(

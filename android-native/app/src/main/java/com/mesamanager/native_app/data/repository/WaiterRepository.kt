@@ -14,6 +14,10 @@ class WaiterRepository {
             }
         }.decodeList()
 
+    /** Active and inactive waiters (issue #27, P3): Equipo filters them locally. */
+    suspend fun getAllWaiters(): List<Waiter> =
+        db["waiters"].select().decodeList()
+
     suspend fun createWaiter(waiter: Waiter): Waiter =
         db["waiters"].insert(waiter) {
             select()
@@ -40,10 +44,12 @@ class WaiterRepository {
         }
     }
 
-    suspend fun deleteWaiter(id: String) {
+    suspend fun deleteWaiter(id: String) = setActive(id, false)
+
+    suspend fun setActive(id: String, active: Boolean) {
         db["waiters"].update(
             {
-                set("is_active", false)
+                set("is_active", active)
             }
         ) {
             filter {

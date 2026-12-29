@@ -53,7 +53,10 @@ private fun parseColor(hex: String): Color = try {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
-    val waiters by viewModel.waiters.collectAsState()
+    val allWaiters by viewModel.waiters.collectAsState()
+    val filter by viewModel.filter.collectAsState()
+    // Active/inactive filter on is_active (issue #27, P3).
+    val waiters = remember(allWaiters, filter) { allWaiters.filterBy(filter) }
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val showForm by viewModel.showForm.collectAsState()
@@ -84,45 +87,58 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                 .padding(innerPadding)
                 .background(Stone50),
         ) {
-            when {
-                isLoading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = Green800,
-                    )
-                }
-                waiters.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            Icons.Default.Group,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp),
-                            tint = Stone200,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Sin personal. Pulsa + para añadir",
-                            color = Stone500,
-                            fontSize = 15.sp,
-                        )
-                    }
-                }
-                else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(waiters, key = { it.id }) { waiter ->
-                            WaiterCard(
-                                waiter = waiter,
-                                onEdit = { viewModel.showEdit(waiter) },
+            Column(modifier = Modifier.fillMaxSize()) {
+                WaiterFilterRow(
+                    selected = filter,
+                    counts = WaiterFilter.entries.associateWith { allWaiters.countBy(it) },
+                    onSelect = { viewModel.selectFilter(it) },
+                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when {
+                        isLoading -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center),
+                                color = Green800,
                             )
+                        }
+                        waiters.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    Icons.Default.Group,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(56.dp),
+                                    tint = Stone200,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    when {
+                                        allWaiters.isEmpty() -> "Sin personal. Pulsa + para añadir"
+                                        filter == WaiterFilter.INACTIVE -> "No hay personal inactivo"
+                                        else -> "No hay personal activo"
+                                    },
+                                    color = Stone500,
+                                    fontSize = 15.sp,
+                                )
+                            }
+                        }
+                        else -> {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 160.dp),
+                                contentPadding = PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(waiters, key = { it.id }) { waiter ->
+                                    WaiterCard(
+                                        waiter = waiter,
+                                        onEdit = { viewModel.showEdit(waiter) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -147,19 +163,51 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
             onSave = { name, phone, email, color ->
                 viewModel.save(name, phone, email, color)
             },
-            onDelete = editingWaiter?.let { w -> { viewModel.delete(w.id) } },
+            onDelete = editingWaiter?.takeIf { it.is_active }?.let { w -> { viewModel.delete(w.id) } },
+            onReactivate = editingWaiter?.takeIf { !it.is_active }?.let { w -> { viewModel.reactivate(w.id) } },
+            errorMessage = errorMessage,
         )
     }
 }
 
 @Composable
+private fun WaiterFilterRow(
+    selected: WaiterFilter,
+    counts: Map<WaiterFilter, Int>,
+    onSelect: (WaiterFilter) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WaiterFilter.entries.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text("${option.label} (${counts[option] ?: 0})") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Green800,
+                    selectedLabelColor = Color.White,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
 private fun WaiterCard(waiter: Waiter, onEdit: () -> Unit) {
-    val dotColor = parseColor(waiter.color)
+    // Inactive waiters are greyed out and labelled (issue #27, P3).
+    val dotColor = if (waiter.is_active) parseColor(waiter.color) else Stone500
     val initial = waiter.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(
+            containerColor = if (waiter.is_active) Color.White else Stone100,
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(12.dp),
     ) {
@@ -189,6 +237,21 @@ private fun WaiterCard(waiter: Waiter, onEdit: () -> Unit) {
                     )
                 }
 
+                if (!waiter.is_active) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Stone200,
+                    ) {
+                        Text(
+                            "Inactivo",
+                            fontSize = 11.sp,
+                            color = Stone900,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onEdit,
                     modifier = Modifier.size(32.dp),
@@ -208,7 +271,7 @@ private fun WaiterCard(waiter: Waiter, onEdit: () -> Unit) {
                 text = waiter.name,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
-                color = Stone900,
+                color = if (waiter.is_active) Stone900 else Stone500,
             )
 
             waiter.phone?.let {
@@ -233,6 +296,8 @@ private fun WaiterFormSheet(
     onDismiss: () -> Unit,
     onSave: (name: String, phone: String?, email: String?, color: String) -> Unit,
     onDelete: (() -> Unit)?,
+    onReactivate: (() -> Unit)? = null,
+    errorMessage: String? = null,
 ) {
     var name by remember { mutableStateOf(waiter?.name ?: "") }
     var phone by remember { mutableStateOf(waiter?.phone ?: "") }
@@ -326,6 +391,11 @@ private fun WaiterFormSheet(
                 }
             }
 
+            // The screen snackbar sits behind the sheet, so show failures here too.
+            errorMessage?.let { msg ->
+                Text(msg, color = Color(0xFFB91C1C), fontSize = 13.sp)
+            }
+
             // Save / Cancel row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -357,7 +427,23 @@ private fun WaiterFormSheet(
                 }
             }
 
-            // Delete button (only when editing)
+            // Inactive waiter: offer reactivation instead of "dar de baja".
+            if (onReactivate != null) {
+                Text(
+                    "Esta persona está inactiva: no aparece al asignar mesas.",
+                    color = Stone500,
+                    fontSize = 13.sp,
+                )
+                OutlinedButton(
+                    onClick = onReactivate,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Green800),
+                ) {
+                    Text("Reactivar")
+                }
+            }
+
+            // Soft delete (is_active = false), only for active waiters.
             if (onDelete != null) {
                 if (showDeleteConfirm) {
                     Row(
@@ -366,7 +452,7 @@ private fun WaiterFormSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "¿Eliminar persona?",
+                            "¿Dar de baja? Quedará inactiva.",
                             color = Stone500,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f),
@@ -375,7 +461,7 @@ private fun WaiterFormSheet(
                             Text("No", color = Stone500)
                         }
                         TextButton(onClick = onDelete) {
-                            Text("Sí, eliminar", color = Color(0xFFEF4444))
+                            Text("Sí, dar de baja", color = Color(0xFFEF4444))
                         }
                     }
                 } else {
@@ -383,7 +469,7 @@ private fun WaiterFormSheet(
                         onClick = { showDeleteConfirm = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Eliminar persona", color = Color(0xFFEF4444))
+                        Text("Dar de baja", color = Color(0xFFEF4444))
                     }
                 }
             }

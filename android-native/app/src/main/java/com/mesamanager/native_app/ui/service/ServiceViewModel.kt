@@ -7,13 +7,16 @@ import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
+import com.mesamanager.native_app.data.model.Waiter
 import com.mesamanager.native_app.data.model.withResolvedCapacity
 import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationRepository
+import com.mesamanager.native_app.data.repository.WaiterRepository
 import com.mesamanager.native_app.ui.Handoff
 import com.mesamanager.native_app.ui.isTimeInShift
 import com.mesamanager.native_app.ui.reportFailure
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
@@ -66,6 +69,7 @@ internal fun List<Table>.forShift(
 class ServiceViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel() {
     private val floorRepo = FloorRepository()
     private val reservationRepo = ReservationRepository()
+    private val waiterRepo = WaiterRepository()
 
     val rooms = MutableStateFlow<List<Room>>(emptyList())
     val tables = MutableStateFlow<List<Table>>(emptyList())
@@ -87,6 +91,9 @@ class ServiceViewModel(private val savedStateHandle: SavedStateHandle) : ViewMod
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
     val reservations = MutableStateFlow<List<Reservation>>(emptyList())
+
+    /** All waiters (active and inactive) to label table assignments (issue #27, P3). */
+    val waiters = MutableStateFlow<List<Waiter>>(emptyList())
 
     /** group_id -> member table ids, to resolve group reservations (web parity). */
     val groupMembers = MutableStateFlow<Map<String, List<String>>>(emptyMap())
@@ -127,6 +134,15 @@ class ServiceViewModel(private val savedStateHandle: SavedStateHandle) : ViewMod
                 selectedShift.value = resolvedShift
                 persist(KEY_SHIFT, selectedShift.value?.id)
                 reservations.value = reservationRepo.getReservationsByDate(selectedDate.value)
+                // Labels only: the plan still loads if waiters cannot be read.
+                waiters.value = try {
+                    waiterRepo.getAllWaiters()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    emptyList()
+                }
             }
             isLoading.value = false
         }
