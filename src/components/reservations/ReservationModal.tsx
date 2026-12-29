@@ -17,6 +17,12 @@ import type { Waiter } from '@/types';
 import { createClient } from '@/lib/supabase/client';
 import { sendReservationConfirmationEmail, sendPaymentRequestEmail } from '@/app/actions/emails';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import {
+  claimIntent, createReservationWithRetry, intentSlot, isTransient, releaseIntent, validateDuration,
+  type ReservationRequestPayload, type ReservationRow,
+} from '@/lib/reservationRequest';
+
+const OFFLINE_MESSAGE = 'Sin conexión: no se ha enviado la reserva. Revisa la red y pulsa Guardar de nuevo.';
 
 /** Postgres devuelve TIME como HH:MM:SS; el formulario y los huecos usan HH:MM. */
 const toHHMM = (t?: string | null) => (t ? t.slice(0, 5) : '');
@@ -406,6 +412,15 @@ export function ReservationModal() {
 
   /* ── Submit ──────────────────────────────────────── */
   const onSubmit = async (data: FormValues) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast.error(OFFLINE_MESSAGE);
+      return;
+    }
+    const durationError = validateDuration(Number(data.duration_minutes ?? 90));
+    if (durationError) {
+      toast.error(durationError);
+      return;
+    }
     for (const tableId of selectedTables) {
       if (isTableReservedAtSlot(tableId)) {
         const conflictingTable = tables.find((t) => t.id === tableId);
@@ -423,8 +438,9 @@ export function ReservationModal() {
 
     if (selectedTables.length > 1) {
       // Reutilizar la unión activa con exactamente esas mesas (la de la propia
-      // reserva u otra libre). mergeTables siempre crea una nueva y dejaba la
-      // duplicada huérfana; PR #31 lo resuelve también en mergeTables.
+      // reserva u otra libre). Si no hay ninguna en local, mergeTables reutiliza la
+      // del servidor (otro cliente o un reintento) o crea una nueva, para que la
+      // clave del alta siga describiendo el mismo cuerpo.
       const existing = (editingReservation?.group_id && tableGroups.find((g) => g.id === editingReservation.group_id && sameMembers(g)))
         || tableGroups.find(sameMembers);
       if (existing) {
@@ -432,14 +448,13 @@ export function ReservationModal() {
       } else {
         const groupsBefore = new Set(useFloorStore.getState().tableGroups.map((g) => g.id));
         const labels = tables.filter((t) => selectedTables.includes(t.id)).map((t) => t.label).join('+');
-        await mergeTables(selectedTables, labels);
-        const created = useFloorStore.getState().tableGroups.find((g) => !groupsBefore.has(g.id) && sameMembers(g));
-        if (!created) {
+        finalGroupId = await mergeTables(selectedTables, labels);
+        if (!finalGroupId) {
           toast.error('No se pudo unir las mesas. Revisa la conexión y vuelve a guardar.');
           return;
         }
-        finalGroupId = created.id;
-        createdGroupId = created.id;
+        // Solo se deshace al fallar si la creó este intento.
+        if (!groupsBefore.has(finalGroupId)) createdGroupId = finalGroupId;
       }
     } else if (selectedTables.length === 1) {
       finalTableId = selectedTables[0];
@@ -497,10 +512,29 @@ export function ReservationModal() {
       handleClose();
     } else {
       const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user) return;
-      const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', userData.user.id).single();
-      if (!profile) return;
+      // Sin red, getUser y la lectura del perfil fallan: avisar en vez de no hacer nada.
+      let userId: string;
+      let tenantId: string;
+      try {
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (!userData.user) {
+          toast.error(userError && isTransient({ message: userError.message }, (userError as { status?: number }).status ?? 0)
+            ? OFFLINE_MESSAGE
+            : 'Tu sesión ha caducado. Vuelve a iniciar sesión para guardar la reserva.');
+          return;
+        }
+        const { data: profile, error: profileError, status } = await supabase
+          .from('user_profiles').select('tenant_id').eq('id', userData.user.id).single();
+        if (!profile) {
+          toast.error(profileError && isTransient(profileError, status) ? OFFLINE_MESSAGE : 'No se ha podido cargar tu restaurante. Recarga la página.');
+          return;
+        }
+        userId = userData.user.id;
+        tenantId = profile.tenant_id;
+      } catch {
+        toast.error(OFFLINE_MESSAGE);
+        return;
+      }
 
       const sanitized: any = {
         guest_name: data.guest_name, guest_phone: data.guest_phone || null,
@@ -509,7 +543,7 @@ export function ReservationModal() {
         notes: data.notes || null, status: data.is_prepayment ? 'pending' : 'confirmed',
         table_id: finalTableId || null, group_id: finalGroupId || null,
         shift_id: data.shift_id || null, room_id: targetRoomId || null,
-        tenant_id: profile.tenant_id, send_email: data.send_email,
+        tenant_id: tenantId, send_email: data.send_email,
         is_prepayment: data.is_prepayment, prepayment_amount: data.prepayment_amount || 0,
         prepayment_reason: data.prepayment_reason || null,
         payment_status: data.is_prepayment ? 'pending' : 'no_payment_required',
@@ -522,16 +556,68 @@ export function ReservationModal() {
       if (data.waiter_id) sanitized.waiter_id = data.waiter_id;
 
       const { tenant_id: _tenantId, ...rpcPayload } = sanitized;
-      const { data: rpcData, error } = await supabase.rpc('ui_create_reservation', { p_data: rpcPayload });
 
-      if (error) {
-        if (error.message.includes('table_conflict')) {
-          toast.error('La mesa ya fue reservada por otro empleado en ese intervalo. Elige otra mesa o un horario diferente.');
-        } else {
-          toast.error('Error al guardar la reserva: ' + error.message);
+      // Clave estable hasta que el servidor confirme: un reintento tras perder la
+      // respuesta (o tras recargar la página) no crea una segunda reserva.
+      const slot = intentSlot(tenantId, userId, 'web-modal');
+      const { intent, resumed } = claimIntent(localStorage, slot, rpcPayload);
+      const outcome = await createReservationWithRetry(
+        {
+          rpc: async (body) => {
+            const r = await supabase.rpc('ui_create_reservation', { p_data: body });
+            return { data: r.data, error: r.error, status: r.status };
+          },
+          findExisting: async (body, since) => {
+            const sinceMs = new Date(since).getTime() - 10 * 60_000; // margen de reloj
+            const { data: rows, error: findError } = await supabase
+              .from('reservations')
+              .select('*')
+              .eq('date', body.date)
+              .eq('guest_name', body.guest_name.trim())
+              .eq('party_size', body.party_size)
+              .gte('created_at', new Date(sinceMs).toISOString());
+            if (findError) throw findError;
+            return (rows ?? []) as ReservationRow[];
+          },
+        },
+        rpcPayload as ReservationRequestPayload,
+        {
+          requestId: intent.id,
+          startedAt: intent.startedAt,
+          previousBody: resumed ? (intent.body as ReservationRequestPayload) : undefined,
+        },
+      );
+
+      if (outcome.kind === 'conflict' && outcome.reason === 'key_reused') {
+        // 409: la clave ya creó una reserva con los datos anteriores.
+        await useReservationStore.getState().fetchReservations();
+        if (window.confirm('Ya existe una reserva creada con los datos anteriores de este alta. Revísala en la agenda.\n\n¿Descartar este reintento para empezar un alta nueva? No se enviará nada ahora.')) {
+          releaseIntent(localStorage, slot, intent.id);
         }
         return;
       }
+      if (outcome.kind === 'conflict') {
+        releaseIntent(localStorage, slot, intent.id);
+        toast.error('La mesa ya fue reservada por otro empleado en ese intervalo. Elige otra mesa o un horario diferente.');
+        return;
+      }
+      if (outcome.kind === 'failed') {
+        if (outcome.unverified) {
+          // La clave se conserva: el siguiente Guardar vuelve a comprobar antes de enviar.
+          toast.error('No se ha podido comprobar si la reserva se guardó y no se ha vuelto a enviar para no duplicarla. Revisa la agenda cuando vuelva la conexión o pulsa Guardar de nuevo.');
+        } else if (outcome.retryable) {
+          toast.error('Sin conexión: no se ha podido confirmar el alta. Pulsa Guardar de nuevo; no se duplicará.');
+        } else {
+          releaseIntent(localStorage, slot, intent.id);
+          toast.error('Error al guardar la reserva: ' + outcome.message);
+        }
+        return;
+      }
+
+      // Confirmada: liberar la clave antes de enviar avisos para no repetirlos.
+      releaseIntent(localStorage, slot, intent.id);
+      const rpcData = outcome.row;
+      if (outcome.reconciled) toast.info('La reserva ya se había guardado; no se ha duplicado.');
 
       await useReservationStore.getState().fetchReservations();
 

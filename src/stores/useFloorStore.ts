@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { persist, subscribeWithSelector } from 'zustand/middleware';
 import type { Table, TableGroup, FloorMode, Room } from '@/types';
 import { createClient } from '@/lib/supabase/client';
+import { findExactGroup } from '@/lib/reservationRequest';
 import { useReservationStore } from './useReservationStore';
 
 // Campos del plano que guarda ui_upsert_table. El estado de la mesa nunca se
@@ -96,7 +97,8 @@ interface FloorState {
   
   // Merge / Split
   setTableGroups: (groups: TableGroup[]) => void;
-  mergeTables: (tableIds: string[], label?: string) => Promise<void>;
+  /** Crea o reutiliza el grupo activo con exactamente esas mesas. Devuelve su id. */
+  mergeTables: (tableIds: string[], label?: string) => Promise<string | undefined>;
   /** Deshace la unión en el servidor. false si sigue en uso o falla; el estado local solo cambia si se deshizo. */
   splitGroup: (groupId: string) => Promise<boolean>;
   
@@ -503,9 +505,37 @@ export const useFloorStore = create<FloorState>()(
         mergeTables: async (tableIds, label) => {
           const firstTable = get().tables.find((t) => t.id === tableIds[0]);
           const roomId = firstTable?.room_id;
-          if (!roomId) return;
+          if (!roomId) return undefined;
 
           const supabase = createClient();
+
+          // 0. Reutilizar un grupo activo con las mismas mesas (otro cliente o un
+          //    reintento pudo crearlo). Evita grupos duplicados por cada alta.
+          const { data: existing, error: existingError } = await supabase
+            .from('table_groups')
+            .select('id, room_id, label, is_active, table_group_members(table_id)')
+            .eq('room_id', roomId)
+            .eq('is_active', true);
+          if (existingError) {
+            console.error('Error reading table groups:', existingError);
+            return undefined;
+          }
+          type GroupRow = { id: string; room_id: string; label: string | null; is_active: boolean; table_group_members: { table_id: string }[] | null };
+          const serverGroups: TableGroup[] = ((existing || []) as GroupRow[]).map((g) => ({
+            id: g.id,
+            room_id: g.room_id,
+            label: g.label || '',
+            is_active: g.is_active,
+            member_table_ids: (g.table_group_members || []).map((m) => m.table_id),
+          }));
+          const reuse = findExactGroup(serverGroups, tableIds) as TableGroup | undefined;
+          if (reuse) {
+            set((state) => ({
+              tableGroups: [...state.tableGroups.filter((g) => g.id !== reuse.id), reuse],
+              selectedTableIds: [],
+            }));
+            return reuse.id;
+          }
 
           // 1. Insert the table group
           const { data: groupData, error: groupError } = await supabase
@@ -520,7 +550,7 @@ export const useFloorStore = create<FloorState>()(
 
           if (groupError || !groupData) {
             console.error('Error creating table group:', groupError);
-            return;
+            return undefined;
           }
 
           // 2. Insert the members
@@ -535,7 +565,9 @@ export const useFloorStore = create<FloorState>()(
 
           if (membersError) {
             console.error('Error creating group members:', membersError);
-            return;
+            // No dejar un grupo vacío que luego parezca libre.
+            await supabase.from('table_groups').delete().eq('id', groupData.id);
+            return undefined;
           }
 
           // Update local state
@@ -551,6 +583,7 @@ export const useFloorStore = create<FloorState>()(
             tableGroups: [...state.tableGroups, newGroup],
             selectedTableIds: [],
           }));
+          return newGroup.id;
         },
 
         splitGroup: async (groupId) => {
