@@ -1,0 +1,33 @@
+### [a] 01-24 + #30 + #35, sin 20261229030000 · 2026-12-29T12:37:35Z
+huella ACL public previa: e167360c0c26c4b8c0eb313c0fa1612c · anon  · authenticated a398dd972e0f5f8aad107906786837ba
+1. Antes (modo informe), FAIL: FAIL S1 FAIL S2 FAIL S3 FAIL S4 FAIL S5 FAIL S6 FAIL S7 FAIL S8 FAIL S10 FAIL S11 FAIL S12 FAIL S13 FAIL S14 FAIL S20 
+2. Aplicar
+   huella: bd99bb5f65b8a876d7f8f3b84f4bd96e
+   service_role_grants: exit 0, PASS=20
+   anon igual: sí · authenticated igual: sí
+   service_role en reservation_number_seq: SELECT,USAGE
+   service_role en tenants: INSERT,SELECT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN
+3. Reaplicar
+   huella igual: sí
+4. Revertir
+   huella igual a la previa: sí
+   FAIL tras revertir: FAIL S1 FAIL S2 FAIL S3 FAIL S4 FAIL S5 FAIL S6 FAIL S7 FAIL S8 FAIL S10 FAIL S11 FAIL S12 FAIL S13 FAIL S14 FAIL S20 
+5. Revertir otra vez
+psql:supabase/rollbacks/20261229030000_service_role_grants.down.sql:39: NOTICE:  Sin instantánea de 20261229030000: nada que revertir
+6. Aplicar de nuevo
+   huella igual a la 1.ª aplicación: sí
+7. Suites
+   service_role_grants: exit 0, PASS=20
+   tenant_isolation: exit 0, PASS=61
+   table_groups_grants: exit 0, PASS=25
+   web_form_read: exit 0, PASS=0
+   service_read: exit 0, PASS=0
+   table_status: exit 0, PASS=0
+   ui_settings: exit 0, PASS=0
+
+### [b] ACL tipo remoto: GRANT ALL clásico a service_role antes de la migración
+   tras aplicar, huella igual: sí
+   instantánea had_before=false: 0
+   tras revertir, huella igual: sí
+   service_role_grants: exit 0, PASS=20
+FIN

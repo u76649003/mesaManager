@@ -12,6 +12,10 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
 import java.io.IOException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class ReservationRepository {
     private val db = SupabaseClient.client.postgrest
@@ -49,18 +53,16 @@ class ReservationRepository {
         updateReservationStatus(id, "cancelled")
     }
 
+    /**
+     * Edita campos sueltos por ui_update_reservation (SECURITY DEFINER): sin
+     * PATCH directo en reservations. El servidor comprueba restaurante, rol,
+     * datos y solapes de mesa, y devuelve la fila guardada.
+     */
     suspend fun updateReservationFields(id: String, fields: Map<String, String>) {
         if (fields.isEmpty()) return
-        // Build a map of Any? for the update
-        val updates: Map<String, Any?> = fields.entries.associate { (k, v) ->
-            k to when (k) {
-                "party_size" -> v.toIntOrNull() ?: v
-                else -> v
-            }
-        }
-        db["reservations"].update(updates) {
-            filter { eq("id", id) }
-        }
+        val saved = db.rpc("ui_update_reservation", reservationUpdateParams(id, fields))
+            .decodeAs<Reservation>()
+        check(saved.id == id) { "Reservation update not confirmed" }
     }
 
     suspend fun createReservation(payload: ReservationPayload): Reservation {
@@ -120,3 +122,18 @@ data class ReservationPayload(
     /** Clave de idempotencia; el servidor actual la ignora (ver PR #28). */
     val request_id: String? = null,
 )
+
+/**
+ * Parámetros de ui_update_reservation: p_id y p_data solo con los campos
+ * recibidos. party_size va como número si lo es; si no, como texto y el
+ * servidor lo rechaza (22023) en vez de guardar algo raro.
+ */
+internal fun reservationUpdateParams(id: String, fields: Map<String, String>): JsonObject = buildJsonObject {
+    put("p_id", id)
+    put("p_data", buildJsonObject {
+        fields.forEach { (key, value) ->
+            val number = if (key == "party_size") value.trim().toIntOrNull() else null
+            put(key, if (number != null) JsonPrimitive(number) else JsonPrimitive(value))
+        }
+    })
+}

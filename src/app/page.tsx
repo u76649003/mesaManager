@@ -313,9 +313,8 @@ function DashboardPageInner() {
 
   const handleCancelFromAlert = useCallback(async (reservationId: string) => {
     try {
-      const { createClient } = await import('@/lib/supabase/client');
-      const supabase = createClient();
-      await supabase.from('reservations').update({ status: 'cancelled' }).eq('id', reservationId);
+      // Por el RPC de edición (avisa si falla); ya no depende del grant UPDATE.
+      await useReservationStore.getState().updateReservation(reservationId, { status: 'cancelled' });
       // Refresh reservations in store
       await (useReservationStore.getState() as any).fetchReservations();
     } catch (e) {

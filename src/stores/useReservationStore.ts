@@ -5,6 +5,21 @@ import type { Reservation, Shift } from '@/types';
 import { format } from 'date-fns';
 import { createClient } from '@/lib/supabase/client';
 
+/** Mensaje para los errores de ui_update_reservation. */
+export function updateErrorMessage(error: { message?: string; code?: string }): string {
+  const message = error.message || '';
+  if (message.includes('table_conflict')) {
+    return 'La mesa ya está reservada a esa hora. Elige otra mesa u otra hora.';
+  }
+  if (message.includes('reservation_invalid') || error.code === '22023') {
+    return 'Revisa los datos de la reserva: hay algún valor no válido.';
+  }
+  if (message.includes('reservation_forbidden') || error.code === '42501') {
+    return 'No tienes permiso para modificar esta reserva.';
+  }
+  return 'Error al actualizar la reserva: ' + (message || 'Error desconocido');
+}
+
 interface ReservationState {
   reservations: Reservation[];
   todayReservations: Reservation[];
@@ -208,51 +223,17 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
       sanitized.waiter_id = (reservation as any).waiter_id || null;
     }
 
-    // Insert to database - trigger sets reservation_number automatically
-    let data: any = null;
-    let error: any = null;
+    // Alta por RPC (ui_create_reservation): sin INSERT directo en reservations,
+    // con bloqueo y comprobación de solapes en el servidor. El tenant lo pone
+    // el servidor; el RPC ignora el que venga en el cuerpo.
+    const { data, error } = await supabase.rpc('ui_create_reservation', { p_data: sanitized });
 
-    const result = await supabase
-      .from('reservations')
-      .insert(sanitized)
-      .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-      .single();
-
-    data = result.data;
-    error = result.error;
-
-    if (error && (
-      error.message.includes('is_prepayment') ||
-      error.message.includes('prepayment') ||
-      error.message.includes('payment_status') ||
-      error.message.includes('bizum') ||
-      error.message.includes('schema cache') ||
-      error.message.includes('column')
-    )) {
-      console.warn('Falling back store insert without prepayment columns...');
-      const fallbackSanitized = { ...sanitized };
-      delete fallbackSanitized.is_prepayment;
-      delete fallbackSanitized.prepayment_amount;
-      delete fallbackSanitized.prepayment_reason;
-      delete fallbackSanitized.payment_status;
-      delete fallbackSanitized.payment_method;
-      delete fallbackSanitized.bizum_phone;
-      delete fallbackSanitized.bizum_name;
-      delete fallbackSanitized.send_email;
-
-      const retryResult = await supabase
-        .from('reservations')
-        .insert(fallbackSanitized)
-        .select('*, room:rooms(*), shift:shifts(*), table:tables!reservations_table_id_fkey(*), waiter:waiters(*)')
-        .single();
-      data = retryResult.data;
-      error = retryResult.error;
-    }
-
-    if (error) {
-      console.error('Error adding reservation:', error.message, error.details, error.hint);
+    if (error || !data) {
+      console.error('Error adding reservation:', error?.message, error?.details, error?.hint);
       const { toast } = await import('sonner');
-      toast.error('Error al guardar la reserva: ' + (error.message || 'Error desconocido'));
+      toast.error(error?.message?.includes('table_conflict')
+        ? 'La mesa ya está reservada a esa hora. Elige otra mesa u otra hora.'
+        : 'Error al guardar la reserva: ' + (error?.message || 'Error desconocido'));
       return;
     }
 
@@ -282,37 +263,11 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
       }
     }
 
+    // Edición por RPC (SECURITY DEFINER): no depende del grant UPDATE en
+    // reservations. Solo cambia las columnas enviadas; comprueba restaurante,
+    // referencias y solapes de mesa. Ver 20261229120000_ui_update_reservation.
     const supabase = createClient();
-    let { error } = await supabase
-      .from('reservations')
-      .update(dbUpdates)
-      .eq('id', id);
-
-    if (error && (
-      error.message.includes('is_prepayment') ||
-      error.message.includes('prepayment') ||
-      error.message.includes('payment_status') ||
-      error.message.includes('bizum') ||
-      error.message.includes('schema cache') ||
-      error.message.includes('column')
-    )) {
-      console.warn('Falling back update without prepayment columns...');
-      const fallbackUpdates = { ...dbUpdates };
-      delete fallbackUpdates.is_prepayment;
-      delete fallbackUpdates.prepayment_amount;
-      delete fallbackUpdates.prepayment_reason;
-      delete fallbackUpdates.payment_status;
-      delete fallbackUpdates.payment_method;
-      delete fallbackUpdates.bizum_phone;
-      delete fallbackUpdates.bizum_name;
-      delete fallbackUpdates.send_email;
-
-      const retryResult = await supabase
-        .from('reservations')
-        .update(fallbackUpdates)
-        .eq('id', id);
-      error = retryResult.error;
-    }
+    const { data, error } = await supabase.rpc('ui_update_reservation', { p_id: id, p_data: dbUpdates });
 
     if (error) {
       console.error('Error updating reservation in Supabase:', error.message, error.details);
@@ -320,26 +275,41 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
         set((state) => ({ reservations: state.reservations.map((r) => (r.id === id ? previous : r)) }));
       }
       const { toast } = await import('sonner');
-      toast.error('Error al actualizar la reserva: ' + (error.message || 'Error desconocido'));
+      toast.error(updateErrorMessage(error));
       return false;
+    }
+
+    // Se queda con lo que guardó el servidor (recortes, NULL, updated_at) sin
+    // perder los datos unidos (sala, mesa, turno, camarero) del estado local.
+    if (data && typeof data === 'object') {
+      set((state) => ({
+        reservations: state.reservations.map((r) => (r.id === id ? { ...r, ...(data as Partial<Reservation>) } : r)),
+      }));
     }
     return true;
   },
 
 
   removeReservation: async (id) => {
+    const previous = get().reservations.find((r) => r.id === id);
     set((state) => ({
       reservations: state.reservations.filter((r) => r.id !== id),
     }));
 
+    // Borrado por RPC (ui_delete_reservation): sin DELETE directo; si la
+    // reserva estaba sentada, el servidor deja su mesa en limpieza.
     const supabase = createClient();
-    const { error } = await supabase
-      .from('reservations')
-      .delete()
-      .eq('id', id);
+    const { error } = await supabase.rpc('ui_delete_reservation', { p_id: id });
 
     if (error) {
       console.error('Error removing reservation in Supabase:', error);
+      if (previous) {
+        set((state) => ({ reservations: [previous, ...state.reservations] }));
+      }
+      const { toast } = await import('sonner');
+      toast.error(error.code === '42501' || error.message?.includes('reservation_forbidden')
+        ? 'No tienes permiso para eliminar esta reserva.'
+        : 'No se pudo eliminar la reserva: ' + (error.message || 'Error desconocido'));
     }
   },
 
