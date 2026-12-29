@@ -1,0 +1,131 @@
+# PostgreSQL 18.1 local aislado (127.0.0.1:58993), base: origin/main 01-24 + 20261229000000 (PR #30, ae2c507). 2026-12-29T09:14:37Z
+## Huella RPC previa (md5 definición | ACL)
+6a2f145e6f848df644d6d7f8d03dd935|postgres=X/postgres,authenticated=X/postgres
+## Antes de la migración: reservation_overlap.sql en modo informe
+NOTICE:  PASS O1 G56 14:00 (90 min)  -> ok 91490881-6d50-48f2-a377-b20a69e4db9a
+NOTICE:  FAIL O2 mesa 6 14:15 choca con G56 [fallo 1]  -> got [ok fc9e4e22-d43c-45eb-9f3f-4c7e08d775f6] expected /^table_conflict$/
+NOTICE:  PASS O3 G67 15:00 comparte mesa 6 con G56 [fallo 1]  -> table_conflict
+NOTICE:  PASS O4 mesa 7 14:15 es independiente (control)  -> ok 0845034e-2292-4ba8-a797-a34dd97cabb7
+NOTICE:  PASS O5 G67 15:30 choca con mesa 7 (14:15-15:45)  -> table_conflict
+NOTICE:  FAIL O6 mesa 6 15:30 libre al terminar G56 (semiabierto)  -> got [table_conflict] expected /^ok /
+NOTICE:  PASS O7 mesa 5 23:00 (90 min, termina 00:30)  -> ok 88446e91-7fe9-4241-a962-59c2ed0c1009
+NOTICE:  FAIL O8 mesa 5 23:30 mismo día [fallo 2]  -> got [ok cfcb4ce3-fd2b-445a-8465-bc6a08328e6c] expected /^table_conflict$/
+NOTICE:  FAIL O9 mesa 5 00:15 del día siguiente [fallo 2]  -> got [ok a496f34f-5d97-4a28-95fb-95fdf50e7374] expected /^table_conflict$/
+NOTICE:  PASS O10 G56 00:00 del día siguiente (incluye mesa 5) [fallo 2]  -> table_conflict
+NOTICE:  FAIL O11 mesa 5 00:30 del día siguiente (semiabierto)  -> got [table_conflict] expected /^ok /
+NOTICE:  PASS O12 mesa 6 22:00 del día anterior hasta 23:15 no choca con nada  -> ok 8cea6c31-6a9e-4133-b132-e7944ad31f61
+NOTICE:  FAIL O13 duración 5 [fallo 3]  -> got [ok 0bd46d23-b813-4470-995e-43e0e2be2365] expected /^invalid_duration$/
+NOTICE:  FAIL O14 duración 1000 [fallo 3]  -> got [ok cb922758-21fd-4da3-bcd7-16ad1bc54aa4] expected /^invalid_duration$/
+NOTICE:  FAIL O15 duración 14 [fallo 3]  -> got [ok 742bddae-0a5d-43b6-9281-ddc96a5714fe] expected /^invalid_duration$/
+NOTICE:  FAIL O16 duración 721 [fallo 3]  -> got [ok 8f489d8f-7d5c-4d20-85e3-2b990b1ed046] expected /^invalid_duration$/
+NOTICE:  PASS O17 duración 15 (límite)  -> ok a9b188c7-dd03-4bab-a1e4-f0cbfadb9ac4
+NOTICE:  PASS O18 duración 720 (límite)  -> ok a1ea02ae-982e-44f5-bdf4-a124fee735ce
+NOTICE:  FAIL O19 sin mesa también valida duración [fallo 3]  -> got [ok 9eb0f8dd-65ac-4a76-86d1-9b1a05c03e55] expected /^invalid_duration$/
+NOTICE:  PASS O20 restaurante B 14:15 en su mesa (sin cruce con A)  -> ok 58b0f3ce-a158-4f3d-8626-f8edffef81f5
+NOTICE:  PASS O21 restaurante B 23:30 en su mesa  -> ok 233f72ac-c487-499b-941f-5db6d5184084
+reservation_overlap: OK
+## Aplicar 20261229010000
+psql:supabase/migrations/20261229010000_ui_create_reservation_overlap.sql:24: NOTICE:  schema "app_private" already exists, skipping
+exit=0
+a2e77cde681e342630dd291e4610b4f5|postgres=X/postgres,authenticated=X/postgres
+## Estricto
+NOTICE:  PASS O1 G56 14:00 (90 min)  -> ok bd5375d7-5f9a-4cfa-aa27-02c5f14148b7
+NOTICE:  PASS O2 mesa 6 14:15 choca con G56 [fallo 1]  -> table_conflict
+NOTICE:  PASS O3 G67 15:00 comparte mesa 6 con G56 [fallo 1]  -> table_conflict
+NOTICE:  PASS O4 mesa 7 14:15 es independiente (control)  -> ok 1cbf01fe-575a-4a35-8ef9-9e9faa5dce4a
+NOTICE:  PASS O5 G67 15:30 choca con mesa 7 (14:15-15:45)  -> table_conflict
+NOTICE:  PASS O6 mesa 6 15:30 libre al terminar G56 (semiabierto)  -> ok 7f06cd7d-9959-4a7e-ad77-dd4aaa6b7e0b
+NOTICE:  PASS O7 mesa 5 23:00 (90 min, termina 00:30)  -> ok 005a0a39-9ea7-4b84-be2a-89f170a53d33
+NOTICE:  PASS O8 mesa 5 23:30 mismo día [fallo 2]  -> table_conflict
+NOTICE:  PASS O9 mesa 5 00:15 del día siguiente [fallo 2]  -> table_conflict
+NOTICE:  PASS O10 G56 00:00 del día siguiente (incluye mesa 5) [fallo 2]  -> table_conflict
+NOTICE:  PASS O11 mesa 5 00:30 del día siguiente (semiabierto)  -> ok 45b91d75-8dee-4e9a-9f4b-352ade43512a
+NOTICE:  PASS O12 mesa 6 22:00 del día anterior hasta 23:15 no choca con nada  -> ok e067a690-d5af-4247-9d3e-512816f4f172
+NOTICE:  PASS O13 duración 5 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O14 duración 1000 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O15 duración 14 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O16 duración 721 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O17 duración 15 (límite)  -> ok 934f364f-16bb-453b-a627-1c536c60ec79
+NOTICE:  PASS O18 duración 720 (límite)  -> ok bc02aa8d-5db1-4ca7-b5f1-cca58c768159
+NOTICE:  PASS O19 sin mesa también valida duración [fallo 3]  -> invalid_duration
+NOTICE:  PASS O20 restaurante B 14:15 en su mesa (sin cruce con A)  -> ok 2e9f8820-041c-4e73-bb9d-36a4cc5191a4
+NOTICE:  PASS O21 restaurante B 23:30 en su mesa  -> ok f637b20a-2de4-446f-b906-5eb645d44d48
+reservation_overlap: OK
+## Reaplicar (idempotencia)
+exit=0
+a2e77cde681e342630dd291e4610b4f5|postgres=X/postgres,authenticated=X/postgres
+## Revertir
+exit=0
+6a2f145e6f848df644d6d7f8d03dd935|postgres=X/postgres,authenticated=X/postgres
+## Revertido: modo informe (deben reaparecer los fallos)
+10
+## Aplicar de nuevo (estado final)
+exit=0
+a2e77cde681e342630dd291e4610b4f5|postgres=X/postgres,authenticated=X/postgres
+## Suites existentes + nueva en estado final
+reservation_overlap: OK
+tenant_isolation: OK
+service_read: OK
+table_status: OK
+web_form_read: OK
+ui_settings: OK
+
+## Compatibilidad con PR #21 (0d0bf38): 01-24 + 20261218000000 + 20261229000000 + 20261229010000
+PR #21 aplicada
+20261229000000 aplicada
+psql:supabase/migrations/20261229010000_ui_create_reservation_overlap.sql:155: NOTICE:  ui_create_reservation_overlap: modelo de PR #21 presente, no se modifica el RPC
+ui_create_reservation sigue siendo el envoltorio de #21: true
+## reservation_overlap.sql contra #21 (sin el RPC interino)
+NOTICE:  PASS O1 G56 14:00 (90 min)  -> ok 3268243e-0fff-48a5-bafa-269b30b23a9c
+NOTICE:  PASS O2 mesa 6 14:15 choca con G56 [fallo 1]  -> table_conflict
+NOTICE:  PASS O3 G67 15:00 comparte mesa 6 con G56 [fallo 1]  -> table_conflict
+NOTICE:  PASS O4 mesa 7 14:15 es independiente (control)  -> ok 47265b04-c83f-460c-9c81-1f4d64624a01
+NOTICE:  PASS O5 G67 15:30 choca con mesa 7 (14:15-15:45)  -> table_conflict
+NOTICE:  PASS O6 mesa 6 15:30 libre al terminar G56 (semiabierto)  -> ok 8bf157a6-0d31-4492-a622-ee6029afe6b3
+NOTICE:  PASS O7 mesa 5 23:00 (90 min, termina 00:30)  -> ok 3779f991-164b-4211-b035-1dbc3d3a81b8
+NOTICE:  PASS O8 mesa 5 23:30 mismo día [fallo 2]  -> table_conflict
+NOTICE:  PASS O9 mesa 5 00:15 del día siguiente [fallo 2]  -> table_conflict
+NOTICE:  PASS O10 G56 00:00 del día siguiente (incluye mesa 5) [fallo 2]  -> table_conflict
+NOTICE:  PASS O11 mesa 5 00:30 del día siguiente (semiabierto)  -> ok 010edafc-94ab-48d3-8b05-c0a5518cda7c
+NOTICE:  PASS O12 mesa 6 22:00 del día anterior hasta 23:15 no choca con nada  -> ok abb11420-b3ee-445d-9d28-d1918f7dec7f
+NOTICE:  PASS O13 duración 5 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O14 duración 1000 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O15 duración 14 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O16 duración 721 [fallo 3]  -> invalid_duration
+NOTICE:  PASS O17 duración 15 (límite)  -> ok f2d1780a-308f-4ac8-9d53-e0d351849e06
+NOTICE:  PASS O18 duración 720 (límite)  -> ok 5f8faee1-0ce5-4b0b-8270-18ce6a8e8cee
+NOTICE:  PASS O19 sin mesa también valida duración [fallo 3]  -> invalid_duration
+NOTICE:  PASS O20 restaurante B 14:15 en su mesa (sin cruce con A)  -> ok 9a9ecf77-b24b-4704-a2cd-b2c4bc46a11b
+NOTICE:  PASS O21 restaurante B 23:30 en su mesa  -> ok f35d91d2-2359-4274-9a6b-c9080b05cd3b
+reservation_overlap: OK
+## Rollback con #21 presente (sin instantánea: no hace nada)
+
+## Orden inverso: PR #21 aplicada DESPUÉS de 20261229010000 (db push --include-all)
+PR #21 aplicada encima
+envoltorio de #21: true, ACL: postgres=X/postgres,authenticated=X/postgres
+reservation_overlap: OK
+tenant_isolation: FALLA
+psql:supabase/tests/tenant_isolation.sql:272: ERROR:  FAIL [grants-remotos] B14 insert directo con sala/mesa de B: got [P0001 invalid_room] expected /^42501/
+
+## Tras ajustar B14 de tenant_isolation (acepta invalid_room de guard_booking): repetición en clúster nuevo
+[a] rama apilada sin #21:
+  reservation_overlap: OK
+  tenant_isolation: OK
+  service_read: OK
+  table_status: OK
+  web_form_read: OK
+  ui_settings: OK
+[b] #21 + #30 + esta migración (se omite):
+  reservation_overlap: OK
+  tenant_isolation: FALLA
+psql:supabase/tests/tenant_isolation.sql:272: ERROR:  FAIL [grants-remotos] B16 mesa de B en grupo de A: got [P0001 invalid_member] expected /^42501/
+## Tras ajustar también B16 (invalid_member) y C1 (immutable_allocation): [b] #21 + #30 + esta migración
+  reservation_overlap: OK
+  tenant_isolation: OK
+[a] rama apilada sin #21 (tests finales):
+  reservation_overlap: OK
+  tenant_isolation: OK
+  service_read: OK
+  table_status: OK
+  web_form_read: OK
+  ui_settings: OK

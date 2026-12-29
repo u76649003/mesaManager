@@ -224,14 +224,14 @@ BEGIN
   got := pg_temp.attempt('authenticated', oa, format(
     $q$INSERT INTO public.reservations(tenant_id, room_id, table_id, guest_name, party_size, date, time)
        VALUES (%L, %L, %L, 'X', 2, '2027-03-02', '13:00')$q$, f->>'ta', f->>'room_b', f->>'desk_b'));
-  PERFORM pg_temp.check_that(p_phase || ' B14 insert directo con sala/mesa de B', got, '^42501');
+  PERFORM pg_temp.check_that(p_phase || ' B14 insert directo con sala/mesa de B', got, '^(42501|P0001 invalid_room)');  -- con PR #21, guard_booking rechaza antes que RLS
   got := pg_temp.attempt('authenticated', oa, format(
     $q$INSERT INTO public.reservations(tenant_id, shift_id, waiter_id, guest_name, party_size, date, time)
        VALUES (%L, %L, %L, 'X', 2, '2027-03-02', '13:00')$q$, f->>'ta', f->>'shift_b', f->>'waiter_row_b'));
   PERFORM pg_temp.check_that(p_phase || ' B15 insert directo con turno/camarero de B', got, '^42501');
   got := pg_temp.attempt('authenticated', oa, format(
     $q$INSERT INTO public.table_group_members(group_id, table_id) VALUES (%L, %L)$q$, f->>'grp_a', f->>'desk_b'));
-  PERFORM pg_temp.check_that(p_phase || ' B16 mesa de B en grupo de A', got, '^42501');
+  PERFORM pg_temp.check_that(p_phase || ' B16 mesa de B en grupo de A', got, '^(42501|P0001 invalid_member)');  -- con PR #21, guard_membership rechaza antes que RLS
   got := pg_temp.attempt('authenticated', oa, format(
     $q$INSERT INTO public.tables(room_id, label, table_type_id) VALUES (%L, 'X', %L)$q$, f->>'room_a', f->>'type_b'));
   PERFORM pg_temp.check_that(p_phase || ' B17 mesa de A con tipo de B', got, '^42501');
@@ -266,7 +266,7 @@ BEGIN
   -- Con UPDATE concedido, el cruce de referencias lo frena la política.
   got := pg_temp.attempt('authenticated', oa, format(
     $q$UPDATE public.reservations SET room_id = %L WHERE guest_name = 'Legítima'$q$, f->>'room_b'));
-  PERFORM pg_temp.check_that('[grants-remotos] C1 UPDATE directo a sala de B', got, '^42501');
+  PERFORM pg_temp.check_that('[grants-remotos] C1 UPDATE directo a sala de B', got, '^(42501|P0001 immutable_allocation)');  -- con PR #21, guard_booking
   got := pg_temp.attempt('authenticated', oa, $q$UPDATE public.reservations SET notes = 'ok propia' WHERE guest_name = 'Legítima'$q$);
   PERFORM pg_temp.check_that('[grants-remotos] C2 UPDATE directo propio permitido', got, '^ok$');
 END $c$;
