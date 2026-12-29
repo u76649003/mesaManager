@@ -68,7 +68,7 @@ private val fingerprintJson = Json { encodeDefaults = true }
 
 /** Huella del cuerpo sin la clave. table_ids forma parte de la asignación (varias mesas, #51). */
 fun ReservationPayload.fingerprint(): String =
-    fingerprintJson.encodeToString(copy(request_id = null, table_ids = table_ids?.sorted()))
+    fingerprintJson.encodeToString(copy(request_id = null, table_ids = table_ids?.sorted(), expected_table_ids = expected_table_ids?.sorted()))
 
 private fun normalizeTime(t: String) = t.split(":").let {
     "${it.getOrElse(0) { "0" }.padStart(2, '0')}:${it.getOrElse(1) { "0" }.padStart(2, '0')}"

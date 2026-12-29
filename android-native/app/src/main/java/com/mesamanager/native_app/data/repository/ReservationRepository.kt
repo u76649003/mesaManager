@@ -112,6 +112,8 @@ data class ReservationPayload(
     val notes: String? = null,
     val table_id: String? = null,
     val table_ids: List<String>? = null,
+    /** Mismas mesas que table_ids: con #54 sin #55 (p. ej. tras revertir #55) el servidor agrupa por esta lista. */
+    val expected_table_ids: List<String>? = null,
     val group_id: String? = null,
     val room_id: String? = null,
     val status: String = "confirmed",

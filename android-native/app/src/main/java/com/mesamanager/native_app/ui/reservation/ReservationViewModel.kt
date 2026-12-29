@@ -132,6 +132,7 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
                     // reutiliza o crea el grupo en la misma transacción que la reserva (#51).
                     table_id = tableIds.singleOrNull(),
                     table_ids = if (tableIds.size > 1) tableIds.sorted() else null,
+                    expected_table_ids = if (tableIds.size > 1) tableIds.sorted() else null,
                     group_id = null,
                     room_id = roomId,
                     notes = notes.value.ifBlank { null },
