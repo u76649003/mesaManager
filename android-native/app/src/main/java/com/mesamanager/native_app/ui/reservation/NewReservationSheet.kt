@@ -56,6 +56,7 @@ fun NewReservationSheet(
     val selectedRoomId by viewModel.selectedRoomId.collectAsState()
     val selectedTableIds by viewModel.selectedTableIds.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    val durationMinutes by viewModel.durationMinutes.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -75,8 +76,10 @@ fun NewReservationSheet(
     LaunchedEffect(uiState) {
         when (uiState) {
             is ReservationUiState.Success -> {
+                val text = if ((uiState as ReservationUiState.Success).reconciled)
+                    "La reserva ya se había guardado; no se ha duplicado" else "Reserva creada"
                 viewModel.resetState()
-                android.widget.Toast.makeText(context, "Reserva creada", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
                 onReservationCreated()
             }
             is ReservationUiState.Error -> {
@@ -266,6 +269,23 @@ fun NewReservationSheet(
 
                 Spacer(Modifier.height(16.dp))
 
+                // Duración (15–720 min, igual que la web)
+                Text("Duración", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(60, 90, 120, 180).forEach { minutes ->
+                        FilterChip(
+                            selected = durationMinutes == minutes,
+                            onClick = { viewModel.durationMinutes.value = minutes },
+                            label = { Text(if (minutes % 60 == 0) "${minutes / 60} h" else "${minutes / 60} h ${minutes % 60}") },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
                 // 4. Guest name
                 OutlinedTextField(
                     value = guestName,
@@ -338,7 +358,7 @@ fun NewReservationSheet(
                             Text("Resumen", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Spacer(Modifier.height(4.dp))
                             Text("${formatDateDisplay(selectedDate)} · ${selectedTime.take(5)}", fontSize = 13.sp)
-                            Text("$partySize personas", fontSize = 13.sp)
+                            Text("$partySize personas · $durationMinutes min", fontSize = 13.sp)
                             Text(tableLabel, fontSize = 13.sp)
                             if (guestName.isNotBlank()) Text(guestName, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
@@ -370,6 +390,27 @@ fun NewReservationSheet(
                 Spacer(Modifier.height(32.dp))
             }
         }
+    }
+
+    (uiState as? ReservationUiState.KeyReused)?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { viewModel.resetState() },
+            title = { Text("Alta ya registrada") },
+            text = {
+                Text(
+                    "Ya existe una reserva creada con los datos anteriores de este alta. " +
+                        "Revísala en la agenda. ¿Descartar este reintento para empezar un alta nueva? No se enviará nada ahora."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.discardPendingIntent(pending.slot, pending.intentId) }) {
+                    Text("Descartar reintento")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.resetState() }) { Text("Mantener") }
+            },
+        )
     }
 
     if (showDatePicker) {

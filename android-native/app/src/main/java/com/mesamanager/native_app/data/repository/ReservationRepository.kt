@@ -4,7 +4,14 @@ import com.mesamanager.native_app.data.SupabaseClient
 import com.mesamanager.native_app.data.model.Reservation
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
+import io.github.jan.supabase.exceptions.HttpRequestException
+import io.github.jan.supabase.exceptions.RestException
+import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.Instant
+import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
+import java.io.IOException
 
 class ReservationRepository {
     private val db = SupabaseClient.client.postgrest
@@ -60,6 +67,35 @@ class ReservationRepository {
         return db.rpc("ui_create_reservation", mapOf("p_data" to payload))
             .decodeAs<Reservation>()
     }
+
+    /** Misma llamada, con el fallo clasificado para los reintentos idempotentes. */
+    suspend fun createReservationClassified(payload: ReservationPayload): Reservation = try {
+        createReservation(payload)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: RestException) {
+        throw classifyFailure(e.statusCode, "${e.error} ${e.description.orEmpty()}", isNetwork = false)
+    } catch (e: HttpRequestException) {
+        throw classifyFailure(null, e.message, isNetwork = true)
+    } catch (e: IOException) {
+        throw classifyFailure(null, e.message, isNetwork = true)
+    }
+
+    /** Candidatas para reconciliar un alta cuya respuesta se perdió. */
+    suspend fun findCreatedSince(payload: ReservationPayload, since: String): List<Reservation> {
+        // Margen para la diferencia de reloj entre el móvil y el servidor.
+        val from = Instant.parse(since).minus(10, DateTimeUnit.MINUTE).toString()
+        return db["reservations"].select {
+            filter {
+                eq("date", payload.date)
+                eq("guest_name", payload.guest_name.trim())
+                and {
+                    eq("party_size", payload.party_size)
+                    gte("created_at", from)
+                }
+            }
+        }.decodeList()
+    }
 }
 
 @Serializable
@@ -81,4 +117,6 @@ data class ReservationPayload(
     val is_prepayment: Boolean = false,
     val prepayment_amount: Int = 0,
     val payment_status: String = "no_payment_required",
+    /** Clave de idempotencia; el servidor actual la ignora (ver PR #28). */
+    val request_id: String? = null,
 )

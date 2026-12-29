@@ -6,7 +6,25 @@ import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.model.TableGroup
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.rpc
+import kotlinx.serialization.Serializable
+
+@Serializable
+private data class MemberRow(val table_id: String)
+
+@Serializable
+private data class GroupRow(
+    val id: String,
+    val is_active: Boolean = true,
+    val table_group_members: List<MemberRow> = emptyList(),
+)
+
+@Serializable
+private data class NewGroup(val room_id: String, val label: String, val is_active: Boolean = true)
+
+@Serializable
+private data class NewMember(val group_id: String, val table_id: String)
 
 class FloorRepository {
     private val db = SupabaseClient.client.postgrest
@@ -38,6 +56,32 @@ class FloorRepository {
                 eq("is_active", true)
             }
         }.decodeList()
+
+    /**
+     * Grupo activo con exactamente esas mesas: lo reutiliza si existe (otro cliente
+     * o un reintento) y si no lo crea. Si fallan los miembros, borra el grupo vacío.
+     */
+    suspend fun findOrCreateGroup(roomId: String, tableIds: List<String>, label: String): String {
+        val existing = db["table_groups"].select(
+            Columns.raw("id, is_active, table_group_members(table_id)")
+        ) {
+            filter {
+                eq("room_id", roomId)
+                eq("is_active", true)
+            }
+        }.decodeList<GroupRow>()
+        existing.map { row -> GroupMembers(row.id, row.table_group_members.map { it.table_id }, row.is_active) }
+            .exactGroup(tableIds)?.let { return it.id }
+
+        val group = db["table_groups"].insert(NewGroup(roomId, label)) { select() }.decodeSingle<GroupRow>()
+        try {
+            db["table_group_members"].insert(tableIds.map { NewMember(group.id, it) })
+        } catch (e: Exception) {
+            runCatching { db["table_groups"].delete { filter { eq("id", group.id) } } }
+            throw e
+        }
+        return group.id
+    }
 
     // authenticated has no UPDATE on tables; the RPC checks role, tenant and transition.
     suspend fun updateTableStatus(tableId: String, status: String) {
