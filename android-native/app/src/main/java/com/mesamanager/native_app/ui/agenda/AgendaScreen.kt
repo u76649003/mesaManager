@@ -27,6 +27,7 @@ import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.ui.Handoff
 import com.mesamanager.native_app.ui.ScreenFilters
+import com.mesamanager.native_app.ui.equipo.labelFor
 import com.mesamanager.native_app.ui.isDateClosed
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
 import com.mesamanager.native_app.ui.theme.*
@@ -58,7 +59,9 @@ fun AgendaScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showNewReservation by remember { mutableStateOf(false) }
     var showAvailability by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val selectedTab by viewModel.selectedTab.collectAsState()
+    val waiters by viewModel.waiters.collectAsState()
+    val waiterLabel: (String?) -> String? = { id -> waiters.labelFor(id) }
 
     // Closed day according to shifts.days_of_week (issue #27, P2).
     val isClosed = shifts.isDateClosed(selectedDate)
@@ -192,16 +195,25 @@ fun AgendaScreen(
             ) {
                 Tab(
                     selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    onClick = { viewModel.selectTab(0) },
                     text = { Text("Día") },
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = {
-                        selectedTab = 1
+                        viewModel.selectTab(1)
                         if (errorMessage != null) viewModel.retry()
                     },
                     text = { Text("Semana") },
+                )
+                // Month view with the same date and salón/turno filters (issue #27, P3).
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = {
+                        viewModel.selectTab(2)
+                        if (errorMessage != null) viewModel.retry()
+                    },
+                    text = { Text("Mes") },
                 )
             }
 
@@ -227,6 +239,25 @@ fun AgendaScreen(
                         )
                     }
                 }
+                selectedTab == 2 -> {
+                    MonthView(
+                        selectedDate = selectedDate,
+                        summaries = monthSummaries(selectedDate, weekReservations, shifts),
+                        onPrevMonth = { viewModel.moveMonth(-1) },
+                        onNextMonth = { viewModel.moveMonth(1) },
+                        onDaySelected = { summary ->
+                            if (summary.closed) {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "Este día el restaurante está cerrado (día libre)."
+                                    )
+                                }
+                            } else {
+                                viewModel.openDay(summary.date.toString())
+                            }
+                        },
+                    )
+                }
                 selectedTab == 1 -> {
                     WeekView(
                         weekDays = weekDays,
@@ -246,6 +277,7 @@ fun AgendaScreen(
                             }
                         },
                         onReservationClick = { viewModel.selectReservation(it) },
+                        waiterLabel = waiterLabel,
                     )
                 }
                 isClosed -> {
@@ -325,6 +357,7 @@ fun AgendaScreen(
                                     reservation = reservation,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                                     onClick = { viewModel.selectReservation(reservation) },
+                                    waiterLabel = waiterLabel(reservation.waiter_id),
                                 )
                             }
                         }
@@ -392,6 +425,7 @@ fun AgendaScreen(
     selectedReservation?.let { reservation ->
         ReservationDetailSheet(
             reservation = reservation,
+            waiterLabel = waiterLabel(reservation.waiter_id),
             onDismiss = { viewModel.dismissDetail() },
             onUpdateStatus = { id, status ->
                 viewModel.updateStatus(id, status)
@@ -574,6 +608,7 @@ fun WeekView(
     isDateClosed: (LocalDate) -> Boolean = { false },
     onDaySelected: (LocalDate) -> Unit,
     onReservationClick: (Reservation) -> Unit,
+    waiterLabel: (String?) -> String? = { null },
 ) {
     val selectedLocal = try { LocalDate.parse(selectedDate) } catch (_: Exception) { null }
 
@@ -715,6 +750,7 @@ fun WeekView(
                         reservation = reservation,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                         onClick = { onReservationClick(reservation) },
+                        waiterLabel = waiterLabel(reservation.waiter_id),
                     )
                 }
                 item { Spacer(Modifier.height(72.dp)) }
@@ -857,6 +893,7 @@ fun ReservationDetailSheet(
     onDismiss: () -> Unit,
     onUpdateStatus: (String, String) -> Unit,
     onCancel: (String) -> Unit,
+    waiterLabel: String? = null,
 ) {
     val statusColor = statusColor(reservation.status)
     val statusLabel = statusLabel(reservation.status)
@@ -910,6 +947,11 @@ fun ReservationDetailSheet(
             // Phone
             reservation.guest_phone?.takeIf { it.isNotBlank() }?.let { phone ->
                 Text(phone, fontSize = 14.sp, color = Stone500)
+            }
+
+            // Assigned waiter; an inactive one is marked (issue #27, P3).
+            waiterLabel?.let { label ->
+                Text("Camarero: $label", fontSize = 14.sp, color = Stone500)
             }
 
             // Notes
@@ -1004,6 +1046,7 @@ fun ReservationCard(
     reservation: Reservation,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
+    waiterLabel: String? = null,
 ) {
     val statusColor = statusColor(reservation.status)
     val statusLabel = statusLabel(reservation.status)
@@ -1059,6 +1102,9 @@ fun ReservationCard(
                 )
                 reservation.guest_phone?.let {
                     Text(text = it, fontSize = 12.sp, color = Stone500)
+                }
+                waiterLabel?.let {
+                    Text(text = "Camarero: $it", fontSize = 12.sp, color = Stone500)
                 }
             }
 

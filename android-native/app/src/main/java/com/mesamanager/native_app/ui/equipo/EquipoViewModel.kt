@@ -10,7 +10,9 @@ import kotlinx.coroutines.launch
 class EquipoViewModel : ViewModel() {
     private val repo = WaiterRepository()
 
+    /** Every waiter, active or not; the screen applies [filter] (issue #27, P3). */
     val waiters = MutableStateFlow<List<Waiter>>(emptyList())
+    val filter = MutableStateFlow(WaiterFilter.ACTIVE)
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
     val showForm = MutableStateFlow(false)
@@ -25,7 +27,7 @@ class EquipoViewModel : ViewModel() {
             isLoading.value = true
             errorMessage.value = null
             try {
-                waiters.value = repo.getWaiters()
+                waiters.value = repo.getAllWaiters()
             } catch (e: Exception) {
                 errorMessage.value = "No se pudo completar la operación. Vuelve a intentarlo."
             } finally {
@@ -34,12 +36,18 @@ class EquipoViewModel : ViewModel() {
         }
     }
 
+    fun selectFilter(value: WaiterFilter) {
+        filter.value = value
+    }
+
     fun showCreate() {
+        errorMessage.value = null
         editingWaiter.value = null
         showForm.value = true
     }
 
     fun showEdit(waiter: Waiter) {
+        errorMessage.value = null
         editingWaiter.value = waiter
         showForm.value = true
     }
@@ -82,12 +90,16 @@ class EquipoViewModel : ViewModel() {
         }
     }
 
-    fun delete(id: String) {
+    fun delete(id: String) = setActive(id, false)
+
+    fun reactivate(id: String) = setActive(id, true)
+
+    private fun setActive(id: String, active: Boolean) {
         viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
             try {
-                repo.deleteWaiter(id)
+                repo.setActive(id, active)
                 dismissForm()
                 load()
             } catch (e: Exception) {
