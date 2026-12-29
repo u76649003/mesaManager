@@ -1,5 +1,6 @@
 package com.mesamanager.native_app.ui.hablar
 
+import android.speech.SpeechRecognizer
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -56,27 +57,51 @@ internal class VoiceSession(private val stopWork: () -> Unit) {
 }
 
 /**
- * Android 11 dispatches cancel on the client and service loopers. Unbinding
- * immediately can destroy the service before it handles the queued cancel.
- * Keep only this recognizer bound briefly. Never keep a pending start alive.
+ * Closes one recognizer without losing the cancel on the service side.
+ *
+ * cancel() is delivered asynchronously. Unbinding right after it can destroy
+ * the RecognitionService before it handles the queued cancel, and the service
+ * then drops it ("no preceding startListening") with the microphone still open.
+ * Waiting a fixed time only makes that less likely.
+ *
+ * Instead, stopListening() goes out right behind cancel() as a barrier. The
+ * service handles both in order on one handler. After the cancel has cleared
+ * the session, the stop is answered with ERROR_CLIENT. That reply proves the
+ * cancel was handled, so only then do we unbind. If the service never answers,
+ * we still unbind after [FALLBACK_MS].
  */
 internal class RecognitionClose(
     private val cancel: () -> Unit,
+    private val barrier: () -> Unit,
     private val destroy: () -> Unit,
     private val schedule: (Long, () -> Unit) -> Unit,
 ) {
-    private var ready = false
     private var closed = false
+    private var disposed = false
 
-    fun onReady() { ready = true }
+    val isClosed get() = closed
 
     fun close() {
         if (closed) return
         closed = true
-        val sent = runCatching { cancel() }.isSuccess
-        fun dispose() {
-            runCatching { destroy() }
-        }
-        if (ready && sent) schedule(750L, ::dispose) else dispose()
+        val sent = runCatching { cancel() }.isSuccess && runCatching { barrier() }.isSuccess
+        if (sent) schedule(FALLBACK_MS, ::dispose) else dispose()
+    }
+
+    /** Returns true when the callback belongs to the closing recognizer and must be ignored. */
+    fun onError(error: Int): Boolean {
+        if (!closed) return false
+        if (error == SpeechRecognizer.ERROR_CLIENT) dispose()
+        return true
+    }
+
+    private fun dispose() {
+        if (disposed) return
+        disposed = true
+        runCatching { destroy() }
+    }
+
+    companion object {
+        const val FALLBACK_MS = 3_000L
     }
 }

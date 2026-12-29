@@ -49,53 +49,83 @@ class VoiceSessionTest {
         }
     }
 
-    @Test fun rapidExitBeforeConnectionDoesNotLeaveAQueuedStart() {
+    private val errorClient = android.speech.SpeechRecognizer.ERROR_CLIENT
+
+    private class Recorder {
         val calls = mutableListOf<String>()
-        val close = RecognitionClose({ calls += "cancel" }, { calls += "destroy" }) { _, _ ->
-            fail("A pending connection must be unbound immediately")
+        var fallback: (() -> Unit)? = null
+        var delay = -1L
+        val close = RecognitionClose({ calls += "cancel" }, { calls += "stop" }, { calls += "destroy" }) { d, task ->
+            delay = d
+            fallback = task
         }
-        close.close()
-        close.onReady()
-        close.close()
-        assertEquals(listOf("cancel", "destroy"), calls)
+    }
+
+    @Test fun unbindWaitsForTheServiceToAnswerTheBarrierBehindCancel() {
+        val r = Recorder()
+        r.close.close()
+        assertEquals(listOf("cancel", "stop"), r.calls)
+        // Callbacks the provider sent before handling the cancel are swallowed and do not unbind.
+        assertTrue(r.close.onError(android.speech.SpeechRecognizer.ERROR_NO_MATCH))
+        assertEquals(listOf("cancel", "stop"), r.calls)
+        // ERROR_CLIENT answers the stop only once the cancel has cleared the session.
+        assertTrue(r.close.onError(errorClient))
+        assertEquals(listOf("cancel", "stop", "destroy"), r.calls)
+        r.fallback!!()
+        r.close.close()
+        assertTrue(r.close.onError(errorClient))
+        assertEquals(listOf("cancel", "stop", "destroy"), r.calls)
+    }
+
+    @Test fun silentServiceIsStillUnboundAfterTheFallback() {
+        val r = Recorder()
+        r.close.close()
+        assertEquals(RecognitionClose.FALLBACK_MS, r.delay)
+        r.fallback!!()
+        assertEquals(listOf("cancel", "stop", "destroy"), r.calls)
+    }
+
+    @Test fun errorsBeforeCloseBelongToTheCapture() {
+        val r = Recorder()
+        assertFalse(r.close.onError(errorClient))
+        assertTrue(r.calls.isEmpty())
     }
 
     @Test fun cancellationPrecedesUnbindAndOldCallbacksCannotEndTheNextTurn() {
-        val calls = mutableListOf<String>()
-        val session = VoiceSession { calls += "release" }
+        val r = Recorder()
+        val session = VoiceSession { r.calls += "release" }
         session.onEvent(Event.ON_RESUME)
         val old = session.begin()!!
-        lateinit var dispose: () -> Unit
-        val close = RecognitionClose({
+        session.closeCapture = {
             assertFalse(session.accepts(old))
-            calls += "cancel"
-        }, { calls += "destroy" }) { delay, task ->
-            assertEquals(750L, delay)
-            dispose = task
+            r.close.close()
         }
-        close.onReady()
-        session.closeCapture = close::close
         session.onEvent(Event.ON_PAUSE)
-        assertEquals(listOf("cancel", "release"), calls)
+        assertEquals(listOf("cancel", "stop", "release"), r.calls)
         session.onEvent(Event.ON_RESUME)
         val next = session.begin()!!
         assertFalse(session.finishCapture(old))
-        dispose()
+        r.close.onError(errorClient)
         assertTrue(session.accepts(next))
-        assertEquals(listOf("cancel", "release", "destroy"), calls)
+        assertEquals(listOf("cancel", "stop", "release", "destroy"), r.calls)
     }
 
-    @Test fun cancelFailureStillDestroysAndReleasesWork() {
-        var destroyed = false
-        var released = false
-        val session = VoiceSession { released = true }
-        val close = RecognitionClose({ error("disconnected") }, { destroyed = true }) { _, _ -> fail() }
-        session.onEvent(Event.ON_RESUME)
-        session.begin()
-        session.closeCapture = close::close
-        close.onReady()
-        session.pause()
-        assertTrue(destroyed && released)
+    @Test fun cancelOrBarrierFailureStillDestroysAndReleasesWork() {
+        for (failCancel in listOf(true, false)) {
+            var destroyed = false
+            var released = false
+            val session = VoiceSession { released = true }
+            val close = RecognitionClose(
+                { if (failCancel) error("disconnected") },
+                { error("disconnected") },
+                { destroyed = true },
+            ) { _, _ -> fail() }
+            session.onEvent(Event.ON_RESUME)
+            session.begin()
+            session.closeCapture = close::close
+            session.pause()
+            assertTrue(destroyed && released)
+        }
     }
 
     @Test fun returningFromHomeOrLockCannotConfirmAnOldReservation() {
