@@ -1,0 +1,55 @@
+### [a] Rama: origin/main 01-24 + 20261229000000 (#30). Fecha: 2026-12-29T11:39:10Z
+ACL previa: table_group_members:{postgres=arwdDxtm/postgres,authenticated=r/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=r/postgres}
+md5 ACL public previa: cbb78b13e18b22951900954203d1cbfe
+1. Antes de la migración (modo informe), FAIL: FAIL G1 FAIL G2 FAIL G3 FAIL G4 FAIL G5 
+2. Aplicar
+   ACL: table_group_members:{postgres=arwdDxtm/postgres,authenticated=ar/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=ard/postgres}
+   md5 ACL public: 05bf360598ff9854ed51a7516932d660
+table_groups_grants: exit 0, PASS=25
+3. Reaplicar
+   md5 ACL public: 05bf360598ff9854ed51a7516932d660
+   instantánea: table_groups INSERT had_before=false; table_groups DELETE had_before=false; table_group_members INSERT had_before=false
+4. Revertir
+psql:supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql:26: NOTICE:  table "group_grants_20261229_snapshot_reverted" does not exist, skipping
+   ACL: table_group_members:{postgres=arwdDxtm/postgres,authenticated=r/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=r/postgres}
+   md5 ACL public: cbb78b13e18b22951900954203d1cbfe (previa cbb78b13e18b22951900954203d1cbfe, iguales: sí)
+   FAIL tras revertir: FAIL G1 FAIL G2 FAIL G3 FAIL G4 FAIL G5 
+5. Revertir de nuevo (sin instantánea)
+psql:supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql:26: NOTICE:  Sin instantánea de 20261229020000: nada que revertir
+6. Aplicar de nuevo
+   md5 ACL public: 05bf360598ff9854ed51a7516932d660 (tras 1.ª aplicación 05bf360598ff9854ed51a7516932d660, iguales: sí)
+7. Suites con la migración aplicada
+   table_groups_grants: exit 0, PASS=25
+   tenant_isolation: exit 0, PASS=61
+   service_read: exit 0, PASS=0
+   table_status: exit 0, PASS=0
+   web_form_read: exit 0, PASS=0
+   ui_settings: exit 0, PASS=0
+   security_fingerprint: acl|9747173ce9de793bd5c7666aebb85449|137 policies|c03c0d9fb4618847bd61e51c60000b64|24 functions|675f4a17ef06729b0ba9d864399f0c17|16 columns|488b35a5eaaaf4679b67584e126d696a|142 rows|0417494a7e578249baa184161dac238b|0 
+
+### [b] Apilada con #32: 01-24 + #30 + 20261229010000 (#32) + 20261229020000
+   table_groups_grants: exit 0, PASS=25
+   tenant_isolation: exit 0, PASS=61
+   web_form_read: exit 0, PASS=0
+   table_status: exit 0, PASS=0
+ui_create_reservation reemplazado por #32: true
+   reservation_overlap (#32): exit 0, PASS=21
+
+### [c] Con #21: 01-24 + #21 (20261218000000) + #30 + 20261229020000
+   table_groups_grants: exit 0, PASS=25
+   FAIL (modo informe): 
+   web_form_read: exit 0, PASS=0
+   service_read: exit 3, PASS=0 -> psql:supabase/tests/service_read.sql:177: ERROR:  capacity
+
+### [d] ACL tipo remoto: GRANT ALL clásico a authenticated antes de la migración
+   ACL previa: table_group_members:{postgres=arwdDxtm/postgres,authenticated=arwd/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=arwd/postgres}
+   tras aplicar: table_group_members:{postgres=arwdDxtm/postgres,authenticated=arwd/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=arwd/postgres}; md5 iguales: sí
+   instantánea: table_groups INSERT had_before=true; table_groups DELETE had_before=true; table_group_members INSERT had_before=true
+psql:supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql:26: NOTICE:  table "group_grants_20261229_snapshot_reverted" does not exist, skipping
+   tras revertir: table_group_members:{postgres=arwdDxtm/postgres,authenticated=arwd/postgres} table_groups:{postgres=arwdDxtm/postgres,authenticated=arwd/postgres}; md5 iguales a la previa: sí
+FIN
+service_read (versión #21) en [c]: exit 0
+Notas:
+- PASS=0 con exit 0: service_read, table_status, web_form_read y ui_settings no imprimen PASS; abortan con RAISE si algo falla.
+- [c] service_read falla con la versión del test de esta rama porque #21 cambia la regla de capacidad y actualiza su propio supabase/tests/service_read.sql. Con la versión de #21 (fix/and006-reservas-r4c @0d0bf38) pasa (línea anterior). No lo causa esta migración.
+- Cluster: PostgreSQL 18.1 local, 127.0.0.1:58994, lc_messages=C, borrado al terminar. Docker no se ha tocado.

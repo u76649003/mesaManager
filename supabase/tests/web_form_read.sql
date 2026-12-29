@@ -1,7 +1,8 @@
 -- Run with psql -v ON_ERROR_STOP=1 against a migrated disposable local database.
 -- Checks that authenticated users can read user_profiles, table_groups,
 -- table_group_members, waiters, table_types and rooms for their own tenant only,
--- that anon gets no SELECT, and that no INSERT/UPDATE/DELETE was granted.
+-- that anon gets no SELECT, and that no INSERT/UPDATE/DELETE was granted
+-- beyond the table-group writes of 20261229020000.
 BEGIN;
 DO $$
 DECLARE
@@ -24,6 +25,10 @@ BEGIN
       RAISE EXCEPTION 'anon must not read %', rel;
     END IF;
     FOREACH priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE'] LOOP
+      -- Unir y separar mesas escribe directamente (20261229020000): solo
+      -- INSERT/DELETE en table_groups e INSERT en table_group_members.
+      CONTINUE WHEN (rel, priv) IN (('table_groups', 'INSERT'), ('table_groups', 'DELETE'),
+                                     ('table_group_members', 'INSERT'));
       IF has_table_privilege('authenticated', 'public.' || rel, priv) THEN
         RAISE EXCEPTION 'unexpected % on % for authenticated', priv, rel;
       END IF;
