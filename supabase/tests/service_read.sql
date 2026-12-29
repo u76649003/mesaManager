@@ -92,7 +92,9 @@ BEGIN
       PERFORM ui_create_reservation(payload);
       RAISE EXCEPTION 'Inactive staff created a reservation';
     EXCEPTION WHEN raise_exception THEN
-      IF SQLERRM <> 'not_authorized' THEN RAISE; END IF;
+      -- Since 20261229000000 current_tenant_id() ignores inactive staff, so the
+      -- RPC rejects them one step earlier (not_authenticated).
+      IF SQLERRM NOT IN ('not_authorized', 'not_authenticated') THEN RAISE; END IF;
     END;
 
     PERFORM set_config('request.jwt.claim.sub', fixture.account::text, true);
