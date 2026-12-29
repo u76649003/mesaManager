@@ -151,8 +151,12 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
                     is CreateOutcome.Failed -> {
                         if (!outcome.retryable) intents.release(slot, claimed.intent.id)
                         ReservationUiState.Error(
-                            if (outcome.retryable) "Sin conexión: no se pudo confirmar el alta. Pulsa Guardar de nuevo; no se duplicará."
-                            else "No se pudo guardar la reserva: ${outcome.message}"
+                            when {
+                                // La clave se conserva: el siguiente Guardar comprueba antes de enviar.
+                                outcome.unverified -> "No se ha podido comprobar si la reserva se guardó y no se ha vuelto a enviar para no duplicarla. Revisa las reservas cuando vuelva la conexión o pulsa Guardar de nuevo."
+                                outcome.retryable -> "Sin conexión: no se pudo confirmar el alta. Pulsa Guardar de nuevo; no se duplicará."
+                                else -> "No se pudo guardar la reserva: ${outcome.message}"
+                            }
                         )
                     }
                 }

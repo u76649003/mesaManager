@@ -18,14 +18,16 @@ class ReservationRequestTest {
     )
     private val intent = StoredIntent("k-1", base.fingerprint(), "2026-12-29T10:00:00Z", base)
 
-    private class FakeServer(var loseResponses: Int = 0, var failBefore: Int = 0) {
+    private class FakeServer(var loseResponses: Int = 0, var failBefore: Int = 0, var failChecks: Int = 0) {
+        var checks = 0
         val rows = mutableListOf<Reservation>()
         val keys = mutableListOf<String?>()
         suspend fun rpc(p: ReservationPayload): Reservation {
             keys += p.request_id
             if (failBefore > 0) { failBefore--; throw CallFailure.Transient("timeout") }
             synchronized(rows) {
-                if (rows.any { it.date == p.date && it.group_id == p.group_id && it.table_id == p.table_id && it.time.take(5) == p.time.take(5) }) {
+                // Como el servidor actual: sin mesa ni grupo no hay solape.
+                if ((p.table_id != null || p.group_id != null) && rows.any { it.date == p.date && it.group_id == p.group_id && it.table_id == p.table_id && it.time.take(5) == p.time.take(5) }) {
                     throw CallFailure.TableConflict("table_conflict")
                 }
                 val row = Reservation(
@@ -37,7 +39,13 @@ class ReservationRequestTest {
                 return row
             }
         }
-        fun creator() = IdempotentCreator(::rpc, { _, _ -> synchronized(rows) { rows.toList() } }, sleep = {})
+        suspend fun find(): List<Reservation> {
+            checks++
+            if (failChecks > 0) { failChecks--; throw java.io.IOException("Unable to resolve host") }
+            return synchronized(rows) { rows.toList() }
+        }
+        fun restoreNetwork() { loseResponses = 0; failBefore = 0; failChecks = 0 }
+        fun creator() = IdempotentCreator(::rpc, { _, _ -> find() }, sleep = {})
     }
 
     @Test fun classifiesFailures() {
@@ -155,5 +163,69 @@ class ReservationRequestTest {
         )
         assertEquals("g2", groups.exactGroup(listOf("a", "b"))?.id)
         assertNull(groups.exactGroup(listOf("a", "d")))
+    }
+
+    /* ── D1: respuestas perdidas y comprobación fallida (QA PR #31) ── */
+
+    private val sinMesa = base.copy(guest_name = "Alta Cambio 409", group_id = null, table_id = null, time = "23:00", party_size = 2)
+    private val sinMesaIntent = StoredIntent("k-1", sinMesa.fingerprint(), "2026-12-29T10:00:00Z", sinMesa)
+
+    @Test fun lostResponsesAndFailedCheckCreateOnlyOneAndDoNotResend() = runBlocking {
+        val s = FakeServer(loseResponses = 99, failChecks = 99)
+        val out = s.creator().create(sinMesa, sinMesaIntent, previous = null)
+        assertTrue(out is CreateOutcome.Failed && out.unverified && out.retryable)
+        assertEquals(1, s.rows.size)
+        assertEquals(listOf<String?>("k-1"), s.keys)
+    }
+
+    @Test fun checkRecoversAndReusesWithoutAnotherPost() = runBlocking {
+        val s = FakeServer(loseResponses = 1, failChecks = 2)
+        val out = s.creator().create(sinMesa, sinMesaIntent, previous = null)
+        assertTrue(out is CreateOutcome.Created && out.reconciled)
+        assertEquals(1, s.rows.size)
+        assertEquals(listOf<String?>("k-1"), s.keys)
+    }
+
+    @Test fun secondSaveWithCheckStillDownDoesNotResend() = runBlocking {
+        val s = FakeServer(loseResponses = 99, failChecks = 99)
+        s.creator().create(sinMesa, sinMesaIntent, previous = null)
+        val again = s.creator().create(sinMesa, sinMesaIntent, previous = sinMesa)
+        assertTrue(again is CreateOutcome.Failed && again.unverified)
+        assertEquals(1, s.rows.size)
+        assertEquals(listOf<String?>("k-1"), s.keys)
+    }
+
+    @Test fun networkBackNextSaveFindsTheReservation() = runBlocking {
+        val s = FakeServer(loseResponses = 99, failChecks = 99)
+        s.creator().create(sinMesa, sinMesaIntent, previous = null)
+        s.restoreNetwork()
+        val again = s.creator().create(sinMesa, sinMesaIntent, previous = sinMesa)
+        assertTrue(again is CreateOutcome.Created && again.reconciled)
+        assertEquals(1, s.rows.size)
+        assertEquals(listOf<String?>("k-1"), s.keys)
+    }
+
+    @Test fun resendsOnlyAfterCheckConfirmsAbsenceWithSameKey() = runBlocking {
+        val s = FakeServer(failBefore = 1)
+        val out = s.creator().create(sinMesa, sinMesaIntent, previous = null)
+        assertTrue(out is CreateOutcome.Created)
+        assertEquals(1, s.rows.size)
+        assertEquals(listOf<String?>("k-1", "k-1"), s.keys)
+    }
+
+    @Test fun changedBodyWithCheckDownIsNotSent() = runBlocking {
+        val s = FakeServer(loseResponses = 1, failChecks = 99)
+        runCatching { s.rpc(sinMesa.copy(request_id = "k-1")) }
+        val out = s.creator().create(sinMesa.copy(party_size = 3), sinMesaIntent, previous = sinMesa)
+        assertTrue(out is CreateOutcome.Failed && out.unverified)
+        assertEquals(1, s.rows.size)
+    }
+
+    @Test fun uncertainTableConflictWithCheckDownIsUnverified() = runBlocking {
+        val s = FakeServer(loseResponses = 1, failChecks = 99)
+        runCatching { s.rpc(base.copy(request_id = "k-1")) }
+        val out = s.creator().create(base, intent, previous = base)
+        assertTrue(out is CreateOutcome.Failed && out.unverified)
+        assertEquals(1, s.rows.size)
     }
 }

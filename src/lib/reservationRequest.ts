@@ -39,7 +39,25 @@ export type RpcResult = { data: unknown; error: RpcError; status?: number };
 export type CreateOutcome =
   | { kind: 'created'; row: ReservationRow; reconciled: boolean; attempts: number }
   | { kind: 'conflict'; reason: 'key_reused' | 'table_conflict'; attempts: number }
-  | { kind: 'failed'; retryable: boolean; message: string; attempts: number };
+  | {
+      kind: 'failed';
+      retryable: boolean;
+      message: string;
+      attempts: number;
+      /**
+       * El alta pudo guardarse y no se ha podido comprobar. No se ha vuelto a
+       * enviar: repetir sin saberlo duplicaría la reserva con el servidor actual.
+       */
+      unverified?: boolean;
+    };
+
+/** Resultado de buscar la reserva de un intento anterior. Un error de lectura no es "no existe". */
+export type CheckResult =
+  | { kind: 'found'; row: ReservationRow }
+  | { kind: 'absent' }
+  | { kind: 'unknown'; message: string };
+
+export const CHECK_ATTEMPTS = 3;
 
 export const DURATION_MIN = 15;
 export const DURATION_MAX = 720;
@@ -131,25 +149,43 @@ export async function createReservationWithRetry(
   // Un intento previo sin confirmar pudo crear la reserva sin que lo sepamos.
   let uncertain = previousBody !== undefined;
 
-  const reconcileWith = async (body: ReservationRequestPayload): Promise<ReservationRow | null> => {
-    try {
-      const rows = await deps.findExisting(body, startedAt);
-      return rows.find((r) => matchesPayload(r, body)) ?? null;
-    } catch {
-      return null;
+  // Comprueba si un intento anterior ya creó la reserva. Solo repite la lectura
+  // (nunca el alta) y distingue "no existe" de "no se ha podido leer".
+  const check = async (body: ReservationRequestPayload): Promise<CheckResult> => {
+    let message = 'No se ha podido comprobar el alta';
+    for (let i = 1; i <= CHECK_ATTEMPTS; i++) {
+      try {
+        const rows = await deps.findExisting(body, startedAt);
+        const row = rows.find((r) => matchesPayload(r, body));
+        return row ? { kind: 'found', row } : { kind: 'absent' };
+      } catch (e) {
+        message = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
+        if (i < CHECK_ATTEMPTS) await sleep(backoffMs(i));
+      }
     }
+    return { kind: 'unknown', message };
   };
-  const reconcile = () => reconcileWith(payload);
+  const unverified = (attempts: number): CreateOutcome => ({
+    kind: 'failed',
+    retryable: true,
+    unverified: true,
+    message: 'No se ha podido comprobar si el alta se guardó',
+    attempts,
+  });
 
   // La clave ya se usó con otros datos y ese alta existe: equivale al 409 del servidor.
   if (previousBody && fingerprint(previousBody) !== fingerprint(payload)) {
-    if (await reconcileWith(previousBody)) return { kind: 'conflict', reason: 'key_reused', attempts: 0 };
+    const prev = await check(previousBody);
+    if (prev.kind === 'found') return { kind: 'conflict', reason: 'key_reused', attempts: 0 };
+    if (prev.kind === 'unknown') return unverified(0);
   }
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (uncertain) {
-      const prior = await reconcile();
-      if (prior) return { kind: 'created', row: prior, reconciled: true, attempts: attempt - 1 };
+      // Un alta en duda solo se repite si la comprobación confirma que no existe.
+      const prior = await check(payload);
+      if (prior.kind === 'found') return { kind: 'created', row: prior.row, reconciled: true, attempts: attempt - 1 };
+      if (prior.kind === 'unknown') return unverified(attempt - 1);
     }
 
     let result: RpcResult;
@@ -169,8 +205,9 @@ export async function createReservationWithRetry(
     if (isTableConflict(error)) {
       // Sin claves en el servidor, nuestro propio alta perdida choca consigo misma.
       if (uncertain) {
-        const prior = await reconcile();
-        if (prior) return { kind: 'created', row: prior, reconciled: true, attempts: attempt };
+        const prior = await check(payload);
+        if (prior.kind === 'found') return { kind: 'created', row: prior.row, reconciled: true, attempts: attempt };
+        if (prior.kind === 'unknown') return unverified(attempt);
       }
       return { kind: 'conflict', reason: 'table_conflict', attempts: attempt };
     }
@@ -181,8 +218,9 @@ export async function createReservationWithRetry(
     if (attempt < maxAttempts) await sleep(backoffMs(attempt));
   }
 
-  const prior = await reconcile();
-  if (prior) return { kind: 'created', row: prior, reconciled: true, attempts: maxAttempts };
+  const prior = await check(payload);
+  if (prior.kind === 'found') return { kind: 'created', row: prior.row, reconciled: true, attempts: maxAttempts };
+  if (prior.kind === 'unknown') return unverified(maxAttempts);
   return {
     kind: 'failed',
     retryable: true,

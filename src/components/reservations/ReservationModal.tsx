@@ -18,9 +18,11 @@ import { createClient } from '@/lib/supabase/client';
 import { sendReservationConfirmationEmail, sendPaymentRequestEmail } from '@/app/actions/emails';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import {
-  claimIntent, createReservationWithRetry, intentSlot, releaseIntent, validateDuration,
+  claimIntent, createReservationWithRetry, intentSlot, isTransient, releaseIntent, validateDuration,
   type ReservationRequestPayload, type ReservationRow,
 } from '@/lib/reservationRequest';
+
+const OFFLINE_MESSAGE = 'Sin conexión: no se ha enviado la reserva. Revisa la red y pulsa Guardar de nuevo.';
 
 /** Postgres devuelve TIME como HH:MM:SS; el formulario y los huecos usan HH:MM. */
 const toHHMM = (t?: string | null) => (t ? t.slice(0, 5) : '');
@@ -410,6 +412,10 @@ export function ReservationModal() {
 
   /* ── Submit ──────────────────────────────────────── */
   const onSubmit = async (data: FormValues) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast.error(OFFLINE_MESSAGE);
+      return;
+    }
     const durationError = validateDuration(Number(data.duration_minutes ?? 90));
     if (durationError) {
       toast.error(durationError);
@@ -506,10 +512,29 @@ export function ReservationModal() {
       handleClose();
     } else {
       const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user) return;
-      const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', userData.user.id).single();
-      if (!profile) return;
+      // Sin red, getUser y la lectura del perfil fallan: avisar en vez de no hacer nada.
+      let userId: string;
+      let tenantId: string;
+      try {
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (!userData.user) {
+          toast.error(userError && isTransient({ message: userError.message }, (userError as { status?: number }).status ?? 0)
+            ? OFFLINE_MESSAGE
+            : 'Tu sesión ha caducado. Vuelve a iniciar sesión para guardar la reserva.');
+          return;
+        }
+        const { data: profile, error: profileError, status } = await supabase
+          .from('user_profiles').select('tenant_id').eq('id', userData.user.id).single();
+        if (!profile) {
+          toast.error(profileError && isTransient(profileError, status) ? OFFLINE_MESSAGE : 'No se ha podido cargar tu restaurante. Recarga la página.');
+          return;
+        }
+        userId = userData.user.id;
+        tenantId = profile.tenant_id;
+      } catch {
+        toast.error(OFFLINE_MESSAGE);
+        return;
+      }
 
       const sanitized: any = {
         guest_name: data.guest_name, guest_phone: data.guest_phone || null,
@@ -518,7 +543,7 @@ export function ReservationModal() {
         notes: data.notes || null, status: data.is_prepayment ? 'pending' : 'confirmed',
         table_id: finalTableId || null, group_id: finalGroupId || null,
         shift_id: data.shift_id || null, room_id: targetRoomId || null,
-        tenant_id: profile.tenant_id, send_email: data.send_email,
+        tenant_id: tenantId, send_email: data.send_email,
         is_prepayment: data.is_prepayment, prepayment_amount: data.prepayment_amount || 0,
         prepayment_reason: data.prepayment_reason || null,
         payment_status: data.is_prepayment ? 'pending' : 'no_payment_required',
@@ -534,7 +559,7 @@ export function ReservationModal() {
 
       // Clave estable hasta que el servidor confirme: un reintento tras perder la
       // respuesta (o tras recargar la página) no crea una segunda reserva.
-      const slot = intentSlot(profile.tenant_id, userData.user.id, 'web-modal');
+      const slot = intentSlot(tenantId, userId, 'web-modal');
       const { intent, resumed } = claimIntent(localStorage, slot, rpcPayload);
       const outcome = await createReservationWithRetry(
         {
@@ -577,7 +602,10 @@ export function ReservationModal() {
         return;
       }
       if (outcome.kind === 'failed') {
-        if (outcome.retryable) {
+        if (outcome.unverified) {
+          // La clave se conserva: el siguiente Guardar vuelve a comprobar antes de enviar.
+          toast.error('No se ha podido comprobar si la reserva se guardó y no se ha vuelto a enviar para no duplicarla. Revisa la agenda cuando vuelva la conexión o pulsa Guardar de nuevo.');
+        } else if (outcome.retryable) {
           toast.error('Sin conexión: no se ha podido confirmar el alta. Pulsa Guardar de nuevo; no se duplicará.');
         } else {
           releaseIntent(localStorage, slot, intent.id);

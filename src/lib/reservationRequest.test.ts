@@ -40,7 +40,7 @@ function memoryStore() {
 }
 
 /** Servidor simulado sin soporte de claves: inserta y comprueba solapes. */
-function fakeServer(opts: { loseResponses?: number; failBefore?: number } = {}) {
+function fakeServer(opts: { loseResponses?: number; failBefore?: number; failChecks?: number } = {}) {
   const rows: ReservationRow[] = [];
   let lose = opts.loseResponses ?? 0;
   let failBefore = opts.failBefore ?? 0;
@@ -52,7 +52,8 @@ function fakeServer(opts: { loseResponses?: number; failBefore?: number } = {}) 
       return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 };
     }
     const body = p as ReservationRequestPayload;
-    const overlap = rows.some(
+    // Como el servidor actual: solo choca si hay mesa o grupo; sin mesa no hay solape.
+    const overlap = (body.table_id != null || body.group_id != null) && rows.some(
       (r) => r.date === body.date && r.group_id === body.group_id && r.table_id === body.table_id && r.time.slice(0, 5) === body.time.slice(0, 5),
     );
     if (overlap) return { data: null, error: { message: 'table_conflict', code: 'P0001' }, status: 400 };
@@ -64,8 +65,21 @@ function fakeServer(opts: { loseResponses?: number; failBefore?: number } = {}) 
     }
     return { data: row, error: null, status: 200 };
   };
-  const findExisting = async () => rows.slice();
-  return { rows, rpc, findExisting, keys, sleep: async () => {} };
+  let failChecks = opts.failChecks ?? 0;
+  let checks = 0;
+  const findExisting = async () => {
+    checks++;
+    if (failChecks > 0) {
+      failChecks--;
+      throw new TypeError('Failed to fetch');
+    }
+    return rows.slice();
+  };
+  return {
+    rows, rpc, findExisting, keys, sleep: async () => {},
+    get checks() { return checks; },
+    restoreNetwork: () => { lose = 0; failBefore = 0; failChecks = 0; },
+  };
 }
 
 test('clasifica errores transitorios y de clave', () => {
@@ -200,4 +214,69 @@ test('reutiliza un grupo activo con exactamente las mismas mesas', () => {
   ];
   assert.equal(findExactGroup(groups, ['a', 'b'])?.id, 'g2');
   assert.equal(findExactGroup(groups, ['a', 'd']), undefined);
+});
+
+/* ── D1: respuestas perdidas y comprobación fallida (QA PR #31) ───── */
+
+const sinMesa: ReservationRequestPayload = { ...base, guest_name: 'Alta Cambio 409', table_id: null, group_id: null, time: '23:00', party_size: 2 };
+
+test('D1: se pierden las respuestas y falla la comprobación: una sola reserva y no se reenvía', async () => {
+  const s = fakeServer({ loseResponses: 99, failChecks: 99 });
+  const out = await createReservationWithRetry(s, sinMesa, opts);
+  assert.equal(out.kind, 'failed');
+  assert.equal(out.kind === 'failed' && out.unverified, true);
+  assert.equal(out.kind === 'failed' && out.retryable, true);
+  assert.equal(s.rows.length, 1);
+  assert.deepEqual(s.keys, ['k-1']); // un solo POST
+});
+
+test('D1: la comprobación se recupera tras fallar: reutiliza el alta sin otro POST', async () => {
+  const s = fakeServer({ loseResponses: 1, failChecks: 2 });
+  const out = await createReservationWithRetry(s, sinMesa, opts);
+  assert.equal(out.kind === 'created' && out.reconciled, true);
+  assert.equal(s.rows.length, 1);
+  assert.deepEqual(s.keys, ['k-1']);
+});
+
+test('D1: un segundo Guardar con la clave conservada y la comprobación aún caída no reenvía', async () => {
+  const s = fakeServer({ loseResponses: 99, failChecks: 99 });
+  await createReservationWithRetry(s, sinMesa, opts);
+  const again = await createReservationWithRetry(s, sinMesa, { ...opts, previousBody: sinMesa });
+  assert.equal(again.kind === 'failed' && again.unverified, true);
+  assert.equal(s.rows.length, 1);
+  assert.deepEqual(s.keys, ['k-1']);
+});
+
+test('D1: al volver la red, el siguiente Guardar encuentra el alta y deja una sola reserva', async () => {
+  const s = fakeServer({ loseResponses: 99, failChecks: 99 });
+  await createReservationWithRetry(s, sinMesa, opts);
+  s.restoreNetwork();
+  const again = await createReservationWithRetry(s, sinMesa, { ...opts, previousBody: sinMesa });
+  assert.equal(again.kind === 'created' && again.reconciled, true);
+  assert.equal(s.rows.length, 1);
+  assert.deepEqual(s.keys, ['k-1']);
+});
+
+test('D1: sin respuesta pero sin alta creada: solo reenvía cuando la comprobación confirma que no existe', async () => {
+  const s = fakeServer({ failBefore: 1, failChecks: 0 });
+  const out = await createReservationWithRetry(s, sinMesa, opts);
+  assert.equal(out.kind, 'created');
+  assert.equal(s.rows.length, 1);
+  assert.deepEqual(s.keys, ['k-1', 'k-1']); // la misma clave
+});
+
+test('D1: cambio de datos con la clave pendiente y comprobación caída: no envía el nuevo cuerpo', async () => {
+  const s = fakeServer({ loseResponses: 1, failChecks: 99 });
+  await s.rpc({ ...sinMesa, request_id: 'k-1' });
+  const out = await createReservationWithRetry(s, { ...sinMesa, party_size: 3 }, { ...opts, previousBody: sinMesa });
+  assert.equal(out.kind === 'failed' && out.unverified, true);
+  assert.equal(s.rows.length, 1);
+});
+
+test('D1: conflicto de mesa en duda con comprobación caída: no se informa como mesa de otro', async () => {
+  const s = fakeServer({ loseResponses: 1, failChecks: 99 });
+  await s.rpc({ ...base, request_id: 'k-1' });
+  const out = await createReservationWithRetry(s, base, { ...opts, previousBody: base });
+  assert.equal(out.kind === 'failed' && out.unverified, true);
+  assert.equal(s.rows.length, 1);
 });

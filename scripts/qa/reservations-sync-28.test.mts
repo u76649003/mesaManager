@@ -15,7 +15,7 @@ import {
   type ReservationRequestPayload,
   type ReservationRow,
   type RpcResult,
-} from '../../src/lib/reservationRequest.ts';
+} from '../../src/lib/reservationRequest';
 
 const REST = process.env.QA28_REST ?? 'http://127.0.0.1:2811';
 const SECRET = process.env.QA28_JWT_SECRET ?? 'res28-local-only-secret-0123456789abcdef';

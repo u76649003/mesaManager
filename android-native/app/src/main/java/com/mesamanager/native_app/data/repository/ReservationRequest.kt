@@ -48,8 +48,21 @@ sealed class CreateOutcome {
     data class Created(val reservation: Reservation, val reconciled: Boolean) : CreateOutcome()
     object KeyReused : CreateOutcome()
     object TableConflict : CreateOutcome()
-    data class Failed(val retryable: Boolean, val message: String) : CreateOutcome()
+    /**
+     * [unverified]: el alta pudo guardarse y no se ha podido comprobar. No se ha
+     * vuelto a enviar, porque con el servidor actual eso la duplicaría.
+     */
+    data class Failed(val retryable: Boolean, val message: String, val unverified: Boolean = false) : CreateOutcome()
 }
+
+/** Búsqueda del alta de un intento anterior. Un error de lectura no equivale a "no existe". */
+sealed class CheckResult {
+    data class Found(val reservation: Reservation) : CheckResult()
+    object Absent : CheckResult()
+    data class Unknown(val message: String) : CheckResult()
+}
+
+const val CHECK_ATTEMPTS = 3
 
 private val fingerprintJson = Json { encodeDefaults = true }
 
@@ -87,20 +100,41 @@ class IdempotentCreator(
     ): CreateOutcome {
         var uncertain = previous != null
 
-        suspend fun reconcileWith(body: ReservationPayload): Reservation? = try {
-            findExisting(body, intent.startedAt).firstOrNull { it.matches(body) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
+        // Solo se repite la lectura, nunca el alta.
+        suspend fun check(body: ReservationPayload): CheckResult {
+            var message = "No se ha podido comprobar el alta"
+            for (i in 1..CHECK_ATTEMPTS) {
+                try {
+                    val found = findExisting(body, intent.startedAt).firstOrNull { it.matches(body) }
+                    return if (found != null) CheckResult.Found(found) else CheckResult.Absent
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    message = e.message ?: message
+                    if (i < CHECK_ATTEMPTS) sleep(backoffMillis(i))
+                }
+            }
+            return CheckResult.Unknown(message)
         }
+        val unverified = CreateOutcome.Failed(true, "No se ha podido comprobar si el alta se guardó", unverified = true)
 
-        if (previous != null && previous.fingerprint() != payload.fingerprint() && reconcileWith(previous) != null) {
-            return CreateOutcome.KeyReused
+        if (previous != null && previous.fingerprint() != payload.fingerprint()) {
+            when (check(previous)) {
+                is CheckResult.Found -> return CreateOutcome.KeyReused
+                is CheckResult.Unknown -> return unverified
+                CheckResult.Absent -> Unit
+            }
         }
 
         for (attempt in 1..maxAttempts) {
-            if (uncertain) reconcileWith(payload)?.let { return CreateOutcome.Created(it, true) }
+            if (uncertain) {
+                // Un alta en duda solo se repite si la comprobación confirma que no existe.
+                when (val prior = check(payload)) {
+                    is CheckResult.Found -> return CreateOutcome.Created(prior.reservation, true)
+                    is CheckResult.Unknown -> return unverified
+                    CheckResult.Absent -> Unit
+                }
+            }
             try {
                 return CreateOutcome.Created(rpc(payload.copy(request_id = intent.id)), false)
             } catch (e: CancellationException) {
@@ -108,7 +142,13 @@ class IdempotentCreator(
             } catch (e: CallFailure.KeyReused) {
                 return CreateOutcome.KeyReused
             } catch (e: CallFailure.TableConflict) {
-                if (uncertain) reconcileWith(payload)?.let { return CreateOutcome.Created(it, true) }
+                if (uncertain) {
+                    when (val prior = check(payload)) {
+                        is CheckResult.Found -> return CreateOutcome.Created(prior.reservation, true)
+                        is CheckResult.Unknown -> return unverified
+                        CheckResult.Absent -> Unit
+                    }
+                }
                 return CreateOutcome.TableConflict
             } catch (e: CallFailure.Rejected) {
                 return CreateOutcome.Failed(false, e.message.orEmpty())
@@ -117,8 +157,11 @@ class IdempotentCreator(
             }
             if (attempt < maxAttempts) sleep(backoffMillis(attempt))
         }
-        reconcileWith(payload)?.let { return CreateOutcome.Created(it, true) }
-        return CreateOutcome.Failed(true, "Sin conexión con el servidor")
+        return when (val prior = check(payload)) {
+            is CheckResult.Found -> CreateOutcome.Created(prior.reservation, true)
+            is CheckResult.Unknown -> unverified
+            CheckResult.Absent -> CreateOutcome.Failed(true, "Sin conexión con el servidor")
+        }
     }
 }
 
