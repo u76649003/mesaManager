@@ -44,12 +44,10 @@ class WaiterRepository {
         }
     }
 
-    suspend fun deleteWaiter(id: String) = setActive(id, false)
-
-    suspend fun setActive(id: String, active: Boolean) {
+    suspend fun deleteWaiter(id: String) {
         db["waiters"].update(
             {
-                set("is_active", active)
+                set("is_active", false)
             }
         ) {
             filter {

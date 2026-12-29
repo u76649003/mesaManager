@@ -41,13 +41,11 @@ class EquipoViewModel : ViewModel() {
     }
 
     fun showCreate() {
-        errorMessage.value = null
         editingWaiter.value = null
         showForm.value = true
     }
 
     fun showEdit(waiter: Waiter) {
-        errorMessage.value = null
         editingWaiter.value = waiter
         showForm.value = true
     }
@@ -90,16 +88,12 @@ class EquipoViewModel : ViewModel() {
         }
     }
 
-    fun delete(id: String) = setActive(id, false)
-
-    fun reactivate(id: String) = setActive(id, true)
-
-    private fun setActive(id: String, active: Boolean) {
+    fun delete(id: String) {
         viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
             try {
-                repo.setActive(id, active)
+                repo.deleteWaiter(id)
                 dismissForm()
                 load()
             } catch (e: Exception) {
