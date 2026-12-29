@@ -80,12 +80,14 @@ fun VoiceFab(
     fun startListening() {
         if (!hasPermission || vm.mode.value != VoiceMode.IDLE) return
         val token = session.begin() ?: return
-        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }
+        // Application context: an Activity being destroyed unbinds its services
+        // itself, which would race the cancel below.
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context.applicationContext) }
             .getOrElse { session.stop(); return }
-        session.closeCapture = {
-            runCatching { recognizer.cancel() }
-            runCatching { recognizer.destroy() }
+        val close = RecognitionClose(recognizer::cancel, recognizer::stopListening, recognizer::destroy) { delay, dispose ->
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ dispose() }, delay)
         }
+        session.closeCapture = close::close
         try {
             vm.onStartListening()
             recognizer.setRecognitionListener(object : RecognitionListener {
@@ -95,6 +97,7 @@ fun VoiceFab(
                 override fun onBufferReceived(b: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onError(e: Int) {
+                    if (close.onError(e)) return
                     if (!session.finishCapture(token)) return
                     if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) vm.hasMicPermission.value = false
                     vm.onRecognitionError()

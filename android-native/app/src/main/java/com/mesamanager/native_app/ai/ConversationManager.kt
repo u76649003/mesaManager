@@ -47,7 +47,6 @@ class ConversationManager {
     fun endSession() {
         history.clear()
         context = ConversationContext.EMPTY
-        Log.d(TAG, "Session ended, context cleared")
     }
 
     fun touchSession() {
