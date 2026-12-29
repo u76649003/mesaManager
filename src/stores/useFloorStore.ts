@@ -6,6 +6,35 @@ import type { Table, TableGroup, FloorMode, Room } from '@/types';
 import { createClient } from '@/lib/supabase/client';
 import { useReservationStore } from './useReservationStore';
 
+// Campos del plano que guarda ui_upsert_table. El estado de la mesa nunca se
+// escribe directo: authenticated no tiene UPDATE/DELETE en tables
+// (20261216010000_revoke_tables_write); va por ui_set_table_status y
+// ui_transition_reservation.
+const EDITABLE_TABLE_FIELDS = ['label', 'position_x', 'position_y', 'rotation', 'table_type_id', 'sort_order'] as const;
+
+function pickEditable(updates: Partial<Table>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of EDITABLE_TABLE_FIELDS) {
+    if (key in updates) out[key] = (updates as Record<string, unknown>)[key] ?? null;
+  }
+  return out;
+}
+
+function floorRpcMessage(error: { message?: string } | null | undefined): string {
+  const msg = error?.message || '';
+  if (msg.includes('table_in_use')) return 'La mesa está ocupada o tiene reservas pendientes.';
+  if (msg.includes('table_has_seated_reservation')) return 'La mesa tiene una reserva sentada: termínala primero.';
+  if (msg.includes('table_transition_rejected')) return 'La mesa ya no está en ese estado. Recarga el plano.';
+  if (msg.includes('settings_forbidden')) return 'No tienes permiso para editar el plano.';
+  if (msg.includes('table_invalid')) return 'Datos de mesa no válidos.';
+  return msg || 'Error desconocido';
+}
+
+async function notifyError(prefix: string, error: { message?: string } | null | undefined) {
+  const { toast } = await import('sonner');
+  toast.error(`${prefix}: ${floorRpcMessage(error)}`);
+}
+
 // ============================================================
 // FLOOR STORE — Estado del plano de sala conectado a Supabase
 // ============================================================
@@ -50,7 +79,8 @@ interface FloorState {
   updateTable: (id: string, updates: Partial<Table>) => Promise<void>;
   moveTable: (id: string, x: number, y: number) => Promise<void>;
   addTable: (table: Omit<Table, 'id' | 'created_at' | 'updated_at'>) => Promise<void>;
-  deleteTable: (id: string) => Promise<void>;
+  /** Baja lógica por RPC. Devuelve false si el servidor la rechaza. */
+  deleteTable: (id: string) => Promise<boolean>;
   
   selectTable: (id: string | null) => void;
   hoverTable: (id: string | null) => void;
@@ -67,7 +97,8 @@ interface FloorState {
   // Merge / Split
   setTableGroups: (groups: TableGroup[]) => void;
   mergeTables: (tableIds: string[], label?: string) => Promise<void>;
-  splitGroup: (groupId: string) => Promise<void>;
+  /** Deshace la unión en el servidor. false si sigue en uso o falla; el estado local solo cambia si se deshizo. */
+  splitGroup: (groupId: string) => Promise<boolean>;
   
   // Canvas
   setZoom: (zoom: number) => void;
@@ -284,55 +315,70 @@ export const useFloorStore = create<FloorState>()(
         },
 
         updateTable: async (id, updates) => {
-          // Update locally
+          const previous = get().tables.find((t) => t.id === id);
           set((state) => ({
             tables: state.tables.map((t) => (t.id === id ? { ...t, ...updates } : t)),
           }));
 
-          // Sanitize relations
-          const dbUpdates = { ...updates } as any;
-          delete dbUpdates.table_type;
-          delete dbUpdates.current_reservation;
+          const patch = pickEditable(updates);
+          if (Object.keys(patch).length === 0) return;
 
-          const supabase = createClient();
-          const { error } = await supabase
-            .from('tables')
-            .update(dbUpdates)
-            .eq('id', id);
-
+          const { error } = await createClient().rpc('ui_upsert_table', { p_id: id, p_data: patch });
           if (error) {
             console.error('Error updating table in Supabase:', error);
+            if (previous) {
+              set((state) => ({ tables: state.tables.map((t) => (t.id === id ? previous : t)) }));
+            }
+            await notifyError('No se pudo guardar la mesa', error);
           }
         },
 
         moveTable: async (id, x, y) => {
+          const previous = get().tables.find((t) => t.id === id);
           set((state) => ({
             tables: state.tables.map((t) =>
               t.id === id ? { ...t, position_x: x, position_y: y } : t
             ),
           }));
 
-          const supabase = createClient();
-          const { error } = await supabase
-            .from('tables')
-            .update({ position_x: x, position_y: y })
-            .eq('id', id);
+          const { error } = await createClient().rpc('ui_upsert_table', {
+            p_id: id,
+            p_data: { position_x: x, position_y: y },
+          });
 
           if (error) {
             console.error('Error moving table in Supabase:', error);
+            if (previous) {
+              set((state) => ({
+                tables: state.tables.map((t) =>
+                  t.id === id ? { ...t, position_x: previous.position_x, position_y: previous.position_y } : t
+                ),
+              }));
+            }
+            await notifyError('No se pudo mover la mesa', error);
           }
         },
 
         addTable: async (table) => {
           const supabase = createClient();
-          const { data, error } = await supabase
-            .from('tables')
-            .insert(table)
-            .select('*, table_type:table_types(*)')
-            .single();
+          const { data: newId, error } = await supabase.rpc('ui_upsert_table', {
+            p_id: null,
+            p_data: { room_id: table.room_id, ...pickEditable(table) },
+          });
 
-          if (error) {
+          if (error || !newId) {
             console.error('Error adding table in Supabase:', error);
+            await notifyError('No se pudo crear la mesa', error);
+            return;
+          }
+
+          const { data, error: readError } = await supabase
+            .from('tables')
+            .select('*, table_type:table_types(*)')
+            .eq('id', newId as string)
+            .single();
+          if (readError || !data) {
+            await get().fetchTables(table.room_id);
             return;
           }
 
@@ -342,21 +388,20 @@ export const useFloorStore = create<FloorState>()(
         },
 
         deleteTable: async (id) => {
-          const supabase = createClient();
-          const { error } = await supabase
-            .from('tables')
-            .delete()
-            .eq('id', id);
+          const { error } = await createClient().rpc('ui_delete_table', { p_id: id });
 
           if (error) {
             console.error('Error deleting table in Supabase:', error);
-            return;
+            await notifyError('No se pudo eliminar la mesa', error);
+            return false;
           }
 
           set((state) => ({
             tables: state.tables.filter((t) => t.id !== id),
+            tableGroups: state.tableGroups.filter((g) => !g.member_table_ids.includes(id)),
             selectedTableId: state.selectedTableId === id ? null : state.selectedTableId,
           }));
+          return true;
         },
 
         selectTable: (id) => set({ selectedTableId: id }),
@@ -378,101 +423,78 @@ export const useFloorStore = create<FloorState>()(
         setMode: (mode) => set({ mode, selectedTableIds: [] }),
 
         seatTable: async (tableId, reservationId) => {
-          const now = new Date().toISOString();
-          set((state) => ({
-            tables: state.tables.map((t) =>
-              t.id === tableId
-                ? {
-                    ...t,
-                    status: 'occupied',
-                    occupied_since: now,
-                    current_reservation_id: reservationId,
-                  }
-                : t
-            ),
-            occupiedSince: { ...state.occupiedSince, [tableId]: now },
-          }));
+          const table = get().tables.find((t) => t.id === tableId);
+          // Ya sentada por la misma reserva (otra mesa del grupo la sentó entera).
+          if (table && reservationId && table.status === 'occupied' && table.current_reservation_id === reservationId) return;
 
           const supabase = createClient();
-          const { error } = await supabase
-            .from('tables')
-            .update({
-              status: 'occupied',
-              occupied_since: now,
-              current_reservation_id: reservationId || null,
-            })
-            .eq('id', tableId);
+          // Con reserva: el RPC sienta la reserva y ocupa todas sus mesas a la vez.
+          const { error } = reservationId
+            ? await supabase.rpc('ui_transition_reservation', { p_id: reservationId, p_status: 'seated' })
+            : await supabase.rpc('ui_set_table_status', { p_id: tableId, p_status: 'occupied' });
 
           if (error) {
             console.error('Error seating table:', error);
+            await notifyError('No se pudo sentar la mesa', error);
+            return;
           }
+
+          if (table) await get().fetchTables(table.room_id);
         },
 
         clearTable: async (tableId) => {
-          // Buscar si la mesa pertenece a algún grupo de mesas unidas
-          const group = get().tableGroups.find((g) => g.member_table_ids.includes(tableId));
-          if (group) {
-            await get().splitGroup(group.id);
-          }
-
+          const supabase = createClient();
           const table = get().tables.find((t) => t.id === tableId);
           const reservationId = table?.current_reservation_id;
-          const nowISO = new Date().toISOString();
+
+          // 1. Liberar: terminar la reserva sentada pasa sus mesas a limpieza en
+          //    una transacción. Si ya no está sentada (otra pantalla la terminó),
+          //    se limpia solo esta mesa.
+          let released = false;
+          if (reservationId) {
+            const { error } = await supabase.rpc('ui_transition_reservation', { p_id: reservationId, p_status: 'completed' });
+            released = !error;
+          }
+          if (!released && table?.status === 'occupied') {
+            const { error } = await supabase.rpc('ui_set_table_status', { p_id: tableId, p_status: 'cleaning' });
+            if (error) {
+              console.error('Error clearing table:', error);
+              await notifyError('No se pudo liberar la mesa', error);
+              return;
+            }
+          }
+
+          // 2. Deshacer la unión solo después de liberar, y solo si nadie más la usa.
+          const group = get().tableGroups.find((g) => g.member_table_ids.includes(tableId));
+          if (group) await get().splitGroup(group.id);
 
           set((state) => {
             const newOccupied = { ...state.occupiedSince };
             delete newOccupied[tableId];
             return {
-              tables: state.tables.map((t) =>
-                t.id === tableId
-                  ? {
-                      ...t,
-                      status: 'cleaning',
-                      occupied_since: undefined,
-                      current_reservation_id: undefined,
-                      updated_at: nowISO,
-                    }
-                  : t
-              ),
               occupiedSince: newOccupied,
               selectedTableId: state.selectedTableId === tableId ? null : state.selectedTableId,
             };
           });
-
-          const supabase = createClient();
-          const { error } = await supabase
-            .from('tables')
-            .update({
-              status: 'cleaning',
-              occupied_since: null,
-              current_reservation_id: null,
-              updated_at: nowISO,
-            })
-            .eq('id', tableId);
-
-          if (error) {
-            console.error('Error clearing table:', error);
-          }
-
-          if (reservationId) {
-            await useReservationStore.getState().updateReservation(reservationId, { status: 'completed' });
-          }
+          if (table) await get().fetchTables(table.room_id);
+          if (released) await useReservationStore.getState().fetchReservations();
         },
 
         setTableStatus: async (tableId, status) => {
+          const previous = get().tables.find((t) => t.id === tableId);
           const nowISO = new Date().toISOString();
           set((state) => ({
             tables: state.tables.map((t) => (t.id === tableId ? { ...t, status, updated_at: nowISO } : t)),
           }));
 
-          const supabase = createClient();
-          const { error } = await supabase
-            .from('tables')
-            .update({ status })
-            .eq('id', tableId);
+          const { error } = await createClient().rpc('ui_set_table_status', { p_id: tableId, p_status: status });
 
           if (error) {
             console.error('Error setting table status:', error);
+            if (previous) {
+              set((state) => ({ tables: state.tables.map((t) => (t.id === tableId ? previous : t)) }));
+            }
+            await notifyError('No se pudo cambiar el estado de la mesa', error);
           }
         },
 
@@ -532,19 +554,21 @@ export const useFloorStore = create<FloorState>()(
         },
 
         splitGroup: async (groupId) => {
-          set((state) => ({
-            tableGroups: state.tableGroups.filter((g) => g.id !== groupId),
-          }));
-
-          const supabase = createClient();
-          const { error } = await supabase
-            .from('table_groups')
-            .delete()
-            .eq('id', groupId);
+          // Sin cambio optimista: si el servidor no la deshace, la unión sigue
+          // visible y coherente con la base de datos.
+          const { data: split, error } = await createClient().rpc('ui_split_group', { p_group_id: groupId });
 
           if (error) {
             console.error('Error splitting group:', error);
+            await notifyError('No se pudo separar las mesas', error);
+            return false;
           }
+          if (split !== true) return false; // otra reserva viva usa la unión
+
+          set((state) => ({
+            tableGroups: state.tableGroups.filter((g) => g.id !== groupId),
+          }));
+          return true;
         },
 
         setZoom: (zoom) => set({ zoom: Math.max(0.3, Math.min(2, zoom)) }),

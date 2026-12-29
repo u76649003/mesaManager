@@ -1,0 +1,117 @@
+[
+  {
+    "id": "F7 ajustes por URL directa muestran salas",
+    "ok": true,
+    "detail": "Salón QA + Terraza QA visibles"
+  },
+  {
+    "id": "F2 mover mesa (ui_upsert_table)",
+    "ok": true,
+    "detail": "150,150 -> 350,316.666768391927"
+  },
+  {
+    "id": "F2 renombrar mesa (ui_upsert_table)",
+    "ok": true,
+    "detail": "M4 QA"
+  },
+  {
+    "id": "F2 eliminar mesa (ui_delete_table)",
+    "ok": true,
+    "detail": "is_active=f"
+  },
+  {
+    "id": "F2 la mesa eliminada desaparece del plano",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "id": "F2 no elimina mesa de una unión con reserva viva",
+    "ok": true,
+    "detail": "M2 is_active=t"
+  },
+  {
+    "id": "F2 añadir mesa (ui_upsert_table)",
+    "ok": true,
+    "detail": "5 -> 6"
+  },
+  {
+    "id": "F3 la hora se muestra 20:30 (no 20:30:00)",
+    "ok": true,
+    "detail": "valor=20:30"
+  },
+  {
+    "id": "F3 fallo al guardar: reserva sin cambios",
+    "ok": true,
+    "detail": "55555555-5555-4555-8555-555555555555|-"
+  },
+  {
+    "id": "F3 fallo al guardar: la unión antigua sigue activa",
+    "ok": true,
+    "detail": "is_active=t"
+  },
+  {
+    "id": "F3 fallo al guardar: la unión creada en el intento se deshace",
+    "ok": true,
+    "detail": "creadas/activas=1/0"
+  },
+  {
+    "id": "F3 fallo al guardar: el modal sigue abierto",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "id": "F3 editar reserva a otra unión guarda (sin custom_message)",
+    "ok": true,
+    "detail": "55555555-5555-4555-8555-666666666666|-|20:30:00"
+  },
+  {
+    "id": "F3 reutiliza la unión existente (sin grupos nuevos)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "id": "F3 splitGroup: la unión antigua M2+M3 se deshace tras guardar",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "id": "F3 sin errores HTTP al guardar (unión)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "id": "F3 editar reserva a mesa suelta guarda",
+    "ok": true,
+    "detail": "-|66666666-6666-4666-8666-000000000001|20:30:00"
+  },
+  {
+    "id": "F3 sin errores HTTP al guardar (mesa)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "id": "F3 splitGroup: M5+M6 se deshace y conserva miembros (histórico)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "id": "Servicio ocupar mesa (ui_set_table_status)",
+    "ok": true,
+    "detail": "occupied"
+  },
+  {
+    "id": "Servicio liberar mesa (ui_set_table_status)",
+    "ok": true,
+    "detail": "cleaning"
+  },
+  {
+    "id": "Rechazo de eliminar mesa en uso llega como 409",
+    "ok": true,
+    "detail": "POST 409 rpc/ui_delete_table"
+  },
+  {
+    "id": "Sin 4xx/5xx inesperados de PostgREST",
+    "ok": true,
+    "detail": "ninguno"
+  }
+]

@@ -147,6 +147,15 @@ export default function SettingsPage() {
   const [bizumName, setBizumName] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
 
+  // Entrando por URL directa (/dashboard/settings) los stores llegan vacíos:
+  // salas, tipos de mesa y turnos solo se cargaban desde el plano o la agenda.
+  useEffect(() => {
+    const floor = useFloorStore.getState();
+    floor.fetchRooms();
+    floor.fetchTableTypes();
+    useReservationStore.getState().fetchShifts();
+  }, []);
+
   useEffect(() => {
     if (rooms && rooms.length > 0 && (!activeRoom || activeRoom.id === 'temp')) {
       setActiveRoom(rooms[0]);
