@@ -1,13 +1,17 @@
 package com.mesamanager.native_app.ui.service
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
+import com.mesamanager.native_app.data.model.withResolvedCapacity
 import com.mesamanager.native_app.data.repository.FloorRepository
 import com.mesamanager.native_app.data.repository.ReservationRepository
+import com.mesamanager.native_app.ui.Handoff
+import com.mesamanager.native_app.ui.isTimeInShift
 import com.mesamanager.native_app.ui.reportFailure
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -16,10 +20,10 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
 
 private val fallbackShifts = listOf(
-    Shift("breakfast", "Desayuno", "07:00", "12:00"),
-    Shift("lunch", "Comida", "12:00", "16:30"),
-    Shift("dinner", "Cena", "16:30", "21:30"),
-    Shift("night", "Noche", "21:30", "07:00"),
+    Shift("breakfast", "Desayuno", "07:00", "12:00", days_of_week = listOf(1, 2, 3, 4, 5, 6, 7)),
+    Shift("lunch", "Comida", "12:00", "16:30", days_of_week = listOf(1, 2, 3, 4, 5, 6, 7)),
+    Shift("dinner", "Cena", "16:30", "21:30", days_of_week = listOf(1, 2, 3, 4, 5, 6, 7)),
+    Shift("night", "Noche", "21:30", "07:00", days_of_week = listOf(1, 2, 3, 4, 5, 6, 7)),
 )
 
 internal fun List<Reservation>.arrivals(shift: Shift, roomId: String, tables: List<Table>): List<Reservation> =
@@ -30,34 +34,63 @@ internal fun List<Reservation>.arrivals(shift: Shift, roomId: String, tables: Li
             isTimeInShift(reservation.time, shift.start_time, shift.end_time)
     }.sortedBy { it.time }
 
-internal fun List<Table>.forShift(arrivals: List<Reservation>): List<Table> {
-    val reserved = arrivals.mapNotNull { it.table_id }.toSet()
+/**
+ * Table states for the selected slot: a table becomes `reserved` when an
+ * active reservation overlaps that slot (date + time + `duration_minutes`,
+ * web parity), including the member tables of a group reservation. Tables
+ * physically in `occupied`/`cleaning`/`blocked` keep their state, and a
+ * seated reservation paints the table `occupied`.
+ */
+internal fun List<Table>.forShift(
+    arrivals: List<Reservation>,
+    groupMembers: Map<String, List<String>> = emptyMap(),
+): List<Table> {
+    val stateByTable = mutableMapOf<String, String>()
+    arrivals.forEach { reservation ->
+        val tableIds = listOfNotNull(reservation.table_id) +
+            (reservation.group_id?.let { groupMembers[it].orEmpty() } ?: emptyList())
+        val state = if (reservation.status == "seated") "occupied" else "reserved"
+        tableIds.forEach { id ->
+            if (state == "occupied" || stateByTable[id] == null) stateByTable[id] = state
+        }
+    }
     return map { table ->
         when {
             table.status !in listOf("available", "reserved") -> table
-            table.id in reserved -> table.copy(status = "reserved")
+            stateByTable[table.id] != null -> table.copy(status = stateByTable[table.id]!!)
             else -> table.copy(status = "available")
         }
     }
 }
 
-class ServiceViewModel : ViewModel() {
+class ServiceViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel() {
     private val floorRepo = FloorRepository()
     private val reservationRepo = ReservationRepository()
 
     val rooms = MutableStateFlow<List<Room>>(emptyList())
     val tables = MutableStateFlow<List<Table>>(emptyList())
     val shifts = MutableStateFlow(fallbackShifts)
-    val selectedRoomId = MutableStateFlow("")
+    val selectedRoomId = MutableStateFlow(savedStateHandle.get<String>(KEY_ROOM) ?: "")
     val selectedShift = MutableStateFlow<Shift?>(null)
     val selectedDate = MutableStateFlow(
-        Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
+        savedStateHandle.get<String>(KEY_DATE)
+            ?: Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
     )
+
+    /**
+     * Selected 30-minute slot of the shift; null means "Tiempo real" (the
+     * current wall-clock time), the same default the web plan uses.
+     */
+    val selectedSlot = MutableStateFlow(savedStateHandle.get<String>(KEY_SLOT))
     val selectedTableIds = MutableStateFlow<List<String>>(emptyList())
     val showNewReservation = MutableStateFlow(false)
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
     val reservations = MutableStateFlow<List<Reservation>>(emptyList())
+
+    /** group_id -> member table ids, to resolve group reservations (web parity). */
+    val groupMembers = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
     private var request: kotlinx.coroutines.Job? = null
 
     fun load() {
@@ -66,16 +99,33 @@ class ServiceViewModel : ViewModel() {
             isLoading.value = true
             errorMessage.value = null
             reportFailure({ errorMessage.value = "No se pudo cargar el servicio. Vuelve a intentarlo." }) {
-                rooms.value = floorRepo.getRooms()
-                if (rooms.value.none { it.id == selectedRoomId.value }) {
-                    selectRoom(rooms.value.firstOrNull()?.id.orEmpty())
+                // Agenda -> Service handoff: open the plan with the same date and filters.
+                val handoff = Handoff.takeToService()
+                handoff?.date?.takeIf { it.isNotBlank() }?.let {
+                    selectedDate.value = it
+                    persist(KEY_DATE, it)
                 }
-                tables.value = floorRepo.getAllTables()
+                rooms.value = floorRepo.getRooms()
+                when {
+                    handoff?.roomId != null && rooms.value.any { it.id == handoff.roomId } ->
+                        selectRoom(handoff.roomId!!)
+                    rooms.value.none { it.id == selectedRoomId.value } ->
+                        selectRoom(rooms.value.firstOrNull()?.id.orEmpty())
+                }
+                // Explicit capacity, then table_type.capacity, then 4 (web parity).
+                tables.value = floorRepo.getAllTables().map { it.withResolvedCapacity() }
+                groupMembers.value = floorRepo.getTableGroupMembers()
                 shifts.value = floorRepo.getShifts().ifEmpty { fallbackShifts }
+                val savedShiftId = savedStateHandle.get<String>(KEY_SHIFT)
                 val now = java.time.LocalTime.now().toString()
-                selectedShift.value = shifts.value.find { it.id == selectedShift.value?.id }
+                val wantedShiftId = handoff?.shiftId ?: selectedShift.value?.id ?: savedShiftId
+                val resolvedShift = shifts.value.find { it.id == wantedShiftId }
                     ?: shifts.value.find { isTimeInShift(now, it.start_time, it.end_time) }
                     ?: shifts.value.first()
+                // A slot only makes sense inside its own shift (web resets it too).
+                if (savedShiftId != null && savedShiftId != resolvedShift.id) selectSlot(null)
+                selectedShift.value = resolvedShift
+                persist(KEY_SHIFT, selectedShift.value?.id)
                 reservations.value = reservationRepo.getReservationsByDate(selectedDate.value)
             }
             isLoading.value = false
@@ -84,11 +134,21 @@ class ServiceViewModel : ViewModel() {
 
     fun selectRoom(id: String) {
         selectedRoomId.value = id
+        persist(KEY_ROOM, id)
         selectedTableIds.value = emptyList()
     }
 
     fun selectShift(shift: Shift) {
         selectedShift.value = shift
+        persist(KEY_SHIFT, shift.id)
+        // The slot belongs to the previous shift's timeline (web resets it too).
+        selectSlot(null)
+    }
+
+    /** null = "Tiempo real"; otherwise an "HH:mm" slot of the selected shift. */
+    fun selectSlot(slot: String?) {
+        selectedSlot.value = slot
+        persist(KEY_SLOT, slot)
     }
 
     fun toggleTableSelection(id: String) {
@@ -98,6 +158,7 @@ class ServiceViewModel : ViewModel() {
 
     fun setDate(date: String) {
         selectedDate.value = date
+        persist(KEY_DATE, date)
         reservations.value = emptyList()
         load()
     }
@@ -125,7 +186,7 @@ class ServiceViewModel : ViewModel() {
                 return@launch
             }
             reportFailure({ errorMessage.value = "No se pudo cargar el servicio. Vuelve a intentarlo." }) {
-                tables.value = floorRepo.getAllTables()
+                tables.value = floorRepo.getAllTables().map { it.withResolvedCapacity() }
             }
         }
     }
@@ -140,19 +201,15 @@ class ServiceViewModel : ViewModel() {
             }
         }
     }
-}
 
-private fun parseTimeMinutes(raw: String): Int? {
-    val parts = raw.trim().split(":")
-    if (parts.size < 2) return null
-    val hours = parts[0].toIntOrNull() ?: return null
-    val minutes = parts[1].toIntOrNull() ?: return null
-    return hours * 60 + minutes
-}
+    private fun persist(key: String, value: String?) {
+        if (value == null) savedStateHandle.remove<String>(key) else savedStateHandle[key] = value
+    }
 
-private fun isTimeInShift(time: String, start: String, end: String): Boolean {
-    val t = parseTimeMinutes(time) ?: return true
-    val s = parseTimeMinutes(start) ?: return true
-    val e = parseTimeMinutes(end) ?: return true
-    return if (e > s) t in s until e else t >= s || t < e
+    companion object {
+        private const val KEY_DATE = "service_selected_date"
+        private const val KEY_ROOM = "service_selected_room"
+        private const val KEY_SHIFT = "service_selected_shift"
+        private const val KEY_SLOT = "service_selected_slot"
+    }
 }

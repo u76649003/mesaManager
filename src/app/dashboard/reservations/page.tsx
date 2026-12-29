@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
+import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 import { motion, AnimatePresence } from 'framer-motion';
@@ -45,7 +46,7 @@ import { cn, getStatusColor, getStatusLabel } from '@/lib/utils';
 import Link from 'next/link';
 import type { Reservation, Room, Shift, Table, TableGroup } from '@/types';
 
-export default function ReservationsCalendarPage() {
+function ReservationsCalendarPageInner() {
   const {
     reservations,
     shifts,
@@ -114,6 +115,76 @@ export default function ReservationsCalendarPage() {
   useEffect(() => {
     setSelectedDate(format(currentDate, 'yyyy-MM-dd'));
   }, [currentDate, setSelectedDate]);
+
+  // Restore date/view/room/time/q: URL wins, sessionStorage is the fallback,
+  // so reload and back/forward keep the Agenda state (issue #27, P1).
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const paramsReadRef = useRef(false);
+  // Becomes true once the URL/sessionStorage state has been applied, so the
+  // mirror effect below never writes defaults over it (StrictMode-safe).
+  const [urlReady, setUrlReady] = useState(false);
+  useEffect(() => {
+    if (paramsReadRef.current) return;
+    paramsReadRef.current = true;
+    const read = (key: string): string | null => {
+      const fromUrl = searchParams.get(key);
+      if (fromUrl !== null) return fromUrl;
+      try {
+        return sessionStorage.getItem(`agenda:${key}`);
+      } catch {
+        return null;
+      }
+    };
+    const dateParam = read('date');
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      setCurrentDate(parseISO(dateParam));
+    }
+    const viewParam = read('view');
+    if (viewParam === 'day' || viewParam === 'week' || viewParam === 'month') {
+      setViewMode(viewParam);
+    }
+    const roomParam = read('room');
+    if (roomParam) setSelectedRoomFilter(roomParam);
+    const timeParam = read('time');
+    if (timeParam) setSelectedTimeFilter(timeParam);
+    const qParam = read('q');
+    if (qParam) setSearchQuery(qParam);
+    setUrlReady(true);
+  }, [searchParams]);
+
+  // Mirror the Agenda state into the URL and sessionStorage (issue #27, P1).
+  // Gated on urlReady so the restore above is never overwritten by defaults.
+  const currentDateStr = format(currentDate, 'yyyy-MM-dd');
+  useEffect(() => {
+    if (!urlReady) return;
+    const params = new URLSearchParams(window.location.search);
+    const persist = (key: string, value: string | null) => {
+      if (value) {
+        params.set(key, value);
+        try {
+          sessionStorage.setItem(`agenda:${key}`, value);
+        } catch {
+          /* storage may be unavailable */
+        }
+      } else {
+        params.delete(key);
+        try {
+          sessionStorage.removeItem(`agenda:${key}`);
+        } catch {
+          /* storage may be unavailable */
+        }
+      }
+    };
+    persist('date', currentDateStr);
+    persist('view', viewMode);
+    persist('room', selectedRoomFilter === 'all' ? null : selectedRoomFilter);
+    persist('time', selectedTimeFilter === 'all' ? null : selectedTimeFilter);
+    persist('q', searchQuery.trim() || null);
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [urlReady, currentDateStr, viewMode, selectedRoomFilter, selectedTimeFilter, searchQuery, router, pathname]);
 
   const isDateClosed = (dateStr: string) => {
     if (!shifts || shifts.length === 0) return false;
@@ -422,6 +493,7 @@ export default function ReservationsCalendarPage() {
                   tables={allTables}
                   tableGroups={allGroups}
                   selectedRoomFilter={selectedRoomFilter}
+                  selectedTimeFilter={selectedTimeFilter}
                 />
               )}
 
@@ -640,6 +712,7 @@ function DayCalendarView({
   tables,
   tableGroups,
   selectedRoomFilter,
+  selectedTimeFilter,
 }: {
   date: Date;
   reservations: Reservation[];
@@ -650,6 +723,7 @@ function DayCalendarView({
   tables: Table[];
   tableGroups: TableGroup[];
   selectedRoomFilter: string;
+  selectedTimeFilter: string;
 }) {
   const dateStr = format(date, 'yyyy-MM-dd');
   const closed = isDateClosed(dateStr);
@@ -866,7 +940,11 @@ function DayCalendarView({
           {format(date, "EEEE, d 'de' MMMM", { locale: es })}
         </p>
         <Link
-          href={`/?date=${dateStr}`}
+          href={`/?date=${encodeURIComponent(dateStr)}${
+            selectedRoomFilter !== 'all' ? `&room=${encodeURIComponent(selectedRoomFilter)}` : ''
+          }${
+            selectedTimeFilter !== 'all' ? `&time=${encodeURIComponent(selectedTimeFilter)}` : ''
+          }`}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-800 text-white text-xs font-black hover:bg-green-700 transition-colors shadow-sm"
         >
           🗺️ Ver plano
@@ -1226,5 +1304,14 @@ function MonthCalendarView({
         })}
       </div>
     </div>
+  );
+}
+
+// useSearchParams needs a Suspense boundary (Next.js App Router).
+export default function ReservationsCalendarPage() {
+  return (
+    <Suspense fallback={null}>
+      <ReservationsCalendarPageInner />
+    </Suspense>
   );
 }

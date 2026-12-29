@@ -5,6 +5,7 @@ import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.data.model.TableGroup
+import com.mesamanager.native_app.data.model.TableGroupMember
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.rpc
@@ -41,7 +42,9 @@ class FloorRepository {
         }.decodeList()
 
     suspend fun getAllTables(): List<Table> =
-        db["tables"].select {
+        db["tables"].select(
+            columns = Columns.raw("*, table_type:table_types(capacity)"),
+        ) {
             filter {
                 eq("is_active", true)
             }
@@ -49,6 +52,17 @@ class FloorRepository {
 
     suspend fun getTableGroups(): List<TableGroup> =
         db["table_groups"].select().decodeList()
+
+    /**
+     * group_id -> member table ids, read from `table_group_members` so table
+     * states and availability can resolve group reservations like the web does.
+     */
+    suspend fun getTableGroupMembers(): Map<String, List<String>> {
+        val rows: List<TableGroupMember> = db["table_group_members"]
+            .select(columns = Columns.list("group_id", "table_id"))
+            .decodeList()
+        return rows.groupBy({ it.group_id }, { it.table_id })
+    }
 
     suspend fun getShifts(): List<Shift> =
         db["shifts"].select {

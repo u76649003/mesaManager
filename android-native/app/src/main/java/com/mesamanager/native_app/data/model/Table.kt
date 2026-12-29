@@ -15,4 +15,21 @@ data class Table(
     val shape: String = "circle",     // circle | square | rectangle
     val is_active: Boolean = true,
     val current_reservation_id: String? = null,
+    /** Embedded `table_types(capacity)` when the query requests it (issue #27). */
+    val table_type: TableTypeCapacity? = null,
 )
+
+/** Capacity of the table's type, embedded from `tables -> table_types`. */
+@Serializable
+data class TableTypeCapacity(val capacity: Int? = null)
+
+/** Web parity (`capacity ?? table_type?.capacity ?? 4`). */
+const val DEFAULT_TABLE_CAPACITY = 4
+
+/**
+ * Explicit capacity wins, then the table type, then 4 — the same rule the web
+ * and Nueva reserva use (issue #27 P2: Service used to draw `capacity ?: 2`
+ * and never loaded `table_type`).
+ */
+fun Table.withResolvedCapacity(): Table =
+    if (capacity != null) this else copy(capacity = table_type?.capacity ?: DEFAULT_TABLE_CAPACITY)

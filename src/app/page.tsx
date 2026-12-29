@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -48,14 +48,30 @@ function DashboardPageInner() {
     setSelectedDate,
   } = useReservationStore();
 
-  // Apply ?date= param from Agenda "Ver plano" link
+  // Apply ?date= / ?room= / ?time= params from Agenda "Ver plano" (issue #27, P1)
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const pendingRoomRef = useRef<string | null>(null);
+  const paramsReadRef = useRef(false);
+  // True once the incoming params have been applied: the URL mirror below
+  // waits for it so it never writes defaults over them (StrictMode-safe).
+  const [urlReady, setUrlReady] = useState(false);
   useEffect(() => {
     const dateParam = searchParams.get('date');
     if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
       setSelectedDate(dateParam);
     }
-  }, [searchParams, setSelectedDate]);
+    if (paramsReadRef.current) return;
+    paramsReadRef.current = true;
+    const timeParam = searchParams.get('time');
+    if (timeParam && /^([01]\d|2[0-3]):[0-5]\d$/.test(timeParam)) {
+      setSelectedTime(timeParam);
+    }
+    const roomParam = searchParams.get('room');
+    if (roomParam) pendingRoomRef.current = roomParam;
+    setUrlReady(true);
+  }, [searchParams, setSelectedDate, setSelectedTime]);
 
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
   const isMobile = useIsMobile();
@@ -94,13 +110,17 @@ function DashboardPageInner() {
       try {
         const loadedRooms = await fetchRooms();
         if (loadedRooms && loadedRooms.length > 0) {
-          const defaultRoom = loadedRooms[0];
-          setActiveRoom(defaultRoom);
+          // Prefer the salón passed by Agenda's "Ver plano" (?room=) (issue #27)
+          const wantedRoomId = pendingRoomRef.current;
+          pendingRoomRef.current = null;
+          const targetRoom =
+            (wantedRoomId && loadedRooms.find((r) => r.id === wantedRoomId)) || loadedRooms[0];
+          setActiveRoom(targetRoom);
           
           // Concurrent fetches for the default room and general store data
           await Promise.all([
-            fetchTables(defaultRoom.id),
-            fetchTableGroups(defaultRoom.id),
+            fetchTables(targetRoom.id),
+            fetchTableGroups(targetRoom.id),
             fetchTableTypes(),
             fetchReservations(),
             fetchShifts(),
@@ -115,6 +135,21 @@ function DashboardPageInner() {
 
     loadInitialData();
   }, [fetchRooms, fetchTables, fetchTableGroups, fetchTableTypes, fetchReservations, fetchShifts]);
+
+  // Mirror date/room/time into the URL so reload and back/forward keep the plan
+  // state (issue #27, P1). Waits for urlReady; the room param is kept until the
+  // rooms have loaded so a pending ?room= is not dropped.
+  useEffect(() => {
+    if (!urlReady) return;
+    const params = new URLSearchParams(window.location.search);
+    if (selectedDate) params.set('date', selectedDate);
+    else params.delete('date');
+    if (activeRoom) params.set('room', activeRoom.id);
+    if (selectedTime) params.set('time', selectedTime);
+    else params.delete('time');
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [urlReady, selectedDate, activeRoom, selectedTime, router, pathname]);
 
   // 2. Fetch tables and groups when active room changes
   useEffect(() => {
