@@ -5,7 +5,7 @@ Tarea `task_59506bc03aca` (dispatch `ctx_c0e40010ad90`). Fecha del ensayo: 2026-
 Todo el ensayo se hizo en local:
 - No se tocó el remoto, no se usaron credenciales reales y no se publicó ni se editó ningún issue.
 - Se usó una pila Supabase propia, `p025dw` (API 47921, BD 47922). Solo tenía los servicios db, auth, rest, kong y storage.
-- No se tocó ninguna otra pila: and006qa, bar y p025v35 siguieron corriendo.
+- No se paró ni se modificó ninguna otra pila (and006qa, bar, p025v35 y las demás).
 - Las claves efímeras de la pila solo se usaron en memoria.
 
 **Resumen.**
@@ -14,11 +14,11 @@ Todo el ensayo se hizo en local:
 - No hay fallos en las migraciones de #30, #35 ni #37, así que no propongo ningún commit en esas ramas.
 
 **Bloqueantes de la ventana.** Hay tres, y ninguno está en esas migraciones:
-- **F1:** falta en el repo la versión remota `20261215121301`, y la CLI se niega a hacer `db push`.
-- **F2:** `revoke_tables_write` rompe el editor del plano de la web de main.
-- **F3:** la edición de reservas en la web de main falla y deja la reserva sin su grupo.
+- **F1:** falta en el repo la versión remota `20261215121301`, y la CLI se niega a hacer `db push`. **Corrección propuesta en el PR en borrador #42** (marcador idempotente), verificada.
+- **F2:** `revoke_tables_write` rompe el editor del plano de la web de main. Lo lleva el worker de web.
+- **F3:** la edición de reservas en la web de main falla y deja la reserva sin su grupo. Confirmado contra el remoto, que no tiene `reservations.custom_message`. Lo lleva el worker de web.
 
-Hay otro hallazgo de procedimiento (**F4**): la restauración no debe borrar el esquema `public`.
+Hay otro hallazgo de procedimiento (**F4**): la restauración no debe borrar el esquema `public`. Ya es un **paso obligatorio** de §3.1. **F5** queda aceptado.
 
 ## 1. Entorno y supuestos
 
@@ -182,16 +182,27 @@ Las reversiones de #30 y #35 en ese orden dejan el remoto con los grants amplios
 
 ### 3.1 Restauración completa (procedimiento validado)
 
+> **Paso OBLIGATORIO (decisión del Líder Técnico, F4).** En la restauración **está prohibido `DROP SCHEMA public`** (y `pg_restore --clean` sobre el esquema, o cualquier otra forma de recrearlo). Se restaura **solo** con `pg_restore` y la lista filtrada de abajo.
+>
+> **Motivo:** el esquema `public` guarda los privilegios por defecto de `supabase_admin` (`ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public …`). Si se borra el esquema, desaparecen con él. El rol `postgres` no es superusuario y no puede recrearlos: `pg_restore` falla con "permission denied to change default privileges". En el ensayo se perdieron 48 entradas, y en el remoto solo podría reponerlas el soporte de Supabase. La lista filtrada excluye el esquema `public`, su ACL y comentario, y las entradas `DEFAULT ACL … supabase_admin`, que se conservan porque el esquema nunca se borra.
+
 ```bash
-# 1) vaciar sin borrar el esquema public: DROP SCHEMA app_private y supabase_migrations;
+# 0) ANTES de tocar nada: foto de los privilegios por defecto de supabase_admin en public
+psql "$DB_URL" -Atc "select d.defaclobjtype||'|'||a.grantee::regrole||'|'||a.privilege_type from pg_default_acl d, aclexplode(d.defaclacl) a
+  where d.defaclrole='supabase_admin'::regrole and d.defaclnamespace='public'::regnamespace order by 1" > defacl_supabase_admin_pre.txt
+# 1) vaciar SIN borrar el esquema public: DROP SCHEMA app_private y supabase_migrations;
 #    DROP de tablas, vistas, secuencias, funciones y tipos de public (bloque DO en run-ensayo.sh, fase restore);
 #    DROP de las políticas de storage.objects
-# 2) restaurar con lista filtrada
+# 2) restaurar con la lista filtrada
 pg_restore -l dump_P1.pgc | grep -vE 'SCHEMA - public |COMMENT - SCHEMA public|ACL - SCHEMA public|DEFAULT ACL .* supabase_admin$' > restore.list
 pg_restore -d "$DB_URL" --exit-on-error -L restore.list dump_P1.pgc
 psql "$DB_URL" -f storage_policies_P1.sql
 psql "$DB_URL" -c "NOTIFY pgrst, 'reload schema'"
-# 3) comparar huella con fp_pre_P1
+# 3) comprobación OBLIGATORIA: los default privileges de supabase_admin siguen intactos
+psql "$DB_URL" -Atc "<la misma consulta del paso 0>" > defacl_supabase_admin_post.txt
+diff defacl_supabase_admin_pre.txt defacl_supabase_admin_post.txt && echo "default privileges de supabase_admin: intactos"
+#    (cualquier diferencia o un fichero vacío = PARAR y escalar; no seguir con la ventana)
+# 4) comparar la huella con fp_pre_P1 (incluye los default privileges de public en la parte acl)
 ```
 
 Resultados:
@@ -251,11 +262,11 @@ En su lugar ejecuté las llamadas REST/RPC equivalentes de §4.1 con JWT reales.
 
 | Id | Severidad | Fallo | Dueño | Propuesta |
 |---|---|---|---|---|
-| F1 | **P1 (bloqueante)** | El remoto tiene `20261215121301` (assigned_tables), que no existe en `supabase/migrations`. Tras reparar P1, `supabase db push --dry-run` falla: "Remote migration versions not found in local migrations directory… repair --status reverted 20261215121301" | Líder Técnico | Añadir al repo `supabase/migrations/20261215121301_add_waiter_assigned_tables.sql` con `ALTER TABLE public.waiters ADD COLUMN IF NOT EXISTS assigned_tables text NOT NULL DEFAULT '';`, confirmando antes el tipo y default reales en el remoto. **No** marcarla como reverted, porque la columna existe y la usa Android |
-| F2 | **P1** | P12 (`revoke_tables_write`) rompe el editor del plano de la web de main, que actualiza y borra `tables` directamente. Hoy funciona en producción porque el remoto no tiene P12, así que aplicarla es una regresión | Líder Técnico + web | Decidir antes de la ventana entre dos opciones: (a) aplazar P12 a cuando el editor use RPC; (b) añadir RPC (`ui_update_table`/`ui_delete_table`) y desplegar la web antes de P12. En el ensayo, P12 se aplicó y se revirtió sin problema (`revert_20261216010000_lab.sql`) |
-| F3 | **P1** | La edición de reservas en la web de main falla con `Could not find the 'custom_message' column of 'reservations'`. `ReservationModal` envía `custom_message` y el fallback de `useReservationStore` no lo filtra. Además, `splitGroup` se ejecuta antes del update, así que la reserva **pierde su grupo** (`group_id` null, grupo borrado) aunque la edición falle. El modal carga la hora `20:30:00` frente a las opciones `20:30`: la hora aparece vacía y sale "Sin mesas disponibles" | Web (#31/#28); Líder Técnico confirma si el remoto tiene `reservations.custom_message` | No depende de este despliegue: existe hoy en main. Si el remoto tiene la columna, en producción solo quedan la hora y el orden de `splitGroup`. Corregir en la web; no bloquea las migraciones, pero sí el smoke de «editar reserva» |
-| F4 | P2 (procedimiento) | La restauración con `DROP SCHEMA public` + `pg_restore` falla con el rol postgres: "permission denied to change default privileges" por las entradas `DEFAULT ACL … supabase_admin`. Y, peor, **borra los privilegios por defecto de supabase_admin sobre public**: 48 entradas en el ensayo, irrecuperables sin superusuario. En el remoto habría que pedírselo a soporte | Yo (procedimiento) / Líder Técnico | Usar solo el procedimiento de §3.1, que no borra el esquema public y filtra la lista. Validado sin datos y con datos |
-| F5 | P3 | El rollback de #30 deja el esquema `app_private` con la copia archivada: la huella `schema_acl` difiere de `pre`. Es intencionado y está documentado en #30 | Líder Técnico (aceptado) | Ninguna. Borrar `app_private` a mano solo cuando ya no haga falta la copia |
+| F1 | **P1 (bloqueante)** | El remoto tiene `20261215121301` (assigned_tables), que no existe en `supabase/migrations`. Tras reparar P1, `supabase db push --dry-run` falla: "Remote migration versions not found in local migrations directory… repair --status reverted 20261215121301" | Yo (PR) / Líder Técnico (revisión) | **Corrección propuesta en el PR en borrador [#42](https://github.com/u76649003/mesaManager/pull/42)** (rama `u76649003/p0-25-marcador-assigned-tables` @ `a6fc3d0`, base main).<br>Añade `20261215121301_add_waiter_assigned_tables.sql` con `ADD COLUMN IF NOT EXISTS assigned_tables text NOT NULL DEFAULT ''` y una reversión no-op que no borra la columna.<br>Verificado en `verificar-marcador.log`: dry-run falla sin el marcador y pasa con él; huella igual al aplicarlo en el remoto emulado; forward completo con huella final idéntica; base desde el repo con las 7 suites en verde; sin colisiones de versión con main, #14, #21, #30, #35 ni #37.<br>Ni la web ni Android de main leen ni escriben `waiters.assigned_tables`. **No** marcarla como reverted. Pendiente: confirmar el `column_default` real en el remoto (F8) |
+| F2 | **P1** | P12 (`revoke_tables_write`) rompe el editor del plano de la web de main, que actualiza y borra `tables` directamente. Hoy funciona en producción porque el remoto no tiene P12, así que aplicarla es una regresión | Worker de web (asignado por el Líder Técnico) | **Fuera de mi alcance.** Lo lleva el worker de web. Hasta que se resuelva, P12 no debe aplicarse sin que el editor use RPC. En el ensayo, P12 se aplicó y se revirtió sin problema (`revert_20261216010000_lab.sql`) |
+| F3 | **P1** | La edición de reservas en la web de main falla con `Could not find the 'custom_message' column of 'reservations'`. `ReservationModal` envía `custom_message` y el fallback de `useReservationStore` no lo filtra. Además, `splitGroup` se ejecuta antes del update, así que la reserva **pierde su grupo** (`group_id` null, grupo borrado) aunque la edición falle. El modal carga la hora `20:30:00` frente a las opciones `20:30`: la hora aparece vacía y sale "Sin mesas disponibles" | Worker de web (asignado por el Líder Técnico) | **Confirmado** como fallo de la web de main contra el remoto: según el inventario del Líder Técnico, `reservations` **no tiene** `custom_message` en el remoto, así que en producción falla igual que en el ensayo. **Fuera de mi alcance;** lo lleva el worker de web. No bloquea las migraciones, pero sí el smoke de «editar reserva» |
+| F4 | P2 (procedimiento) | La restauración con `DROP SCHEMA public` + `pg_restore` falla con el rol postgres: "permission denied to change default privileges" por las entradas `DEFAULT ACL … supabase_admin`. Y, peor, **borra los privilegios por defecto de supabase_admin sobre public**: 48 entradas en el ensayo, irrecuperables sin superusuario. En el remoto habría que pedírselo a soporte | Yo (procedimiento) / Líder Técnico | **Incorporado como paso obligatorio** en §3.1: nada de `DROP SCHEMA public`, `pg_restore` con lista filtrada y comprobación antes/después de los default privileges de `supabase_admin`. Validado sin datos y con datos |
+| F5 | P3 · **ACEPTADO** | El rollback de #30 deja el esquema `app_private` con la copia archivada: la huella `schema_acl` difiere de `pre`. Es intencionado y está documentado en #30 | Líder Técnico | **Aceptado** por el Líder Técnico: comportamiento esperado, sin cambios. Borrar `app_private` a mano solo cuando ya no haga falta la copia |
 | F6 | P3 | Las suites `table_groups_grants` (G23), `service_role_grants` (S16), `service_read` y `web_form_read` fallan con los grants amplios del remoto, porque comprueban la ACL mínima del repo | QA (yo) | Añadir a esas suites un modo «grants remotos», o documentarlas como no aplicables a producción. En la ventana usar `tenant_isolation`, `table_status`, `ui_settings` y el smoke HTTP. Ninguna suite debe ejecutarse contra producción: crean datos y consumen secuencias aunque hagan rollback |
 | F7 | P3 | Ajustes abierto directamente por URL muestra cero salas (depende de que `useFloorStore` lo cargue el plano) | Web | Cargar las salas en la propia página de Ajustes |
 | F8 | P3 | Supuestos sin confirmar: el default de `assigned_tables` y los privilegios por defecto del remoto (§1) | Líder Técnico | Consulta de solo lectura en el remoto antes de la ventana |
@@ -292,13 +303,15 @@ Todos los ficheros están en `audit/lab/deploy-rehearsal/`.
 - `huella.sql`;
 - `storage_policies_dump.sql`;
 - `revert_20261216010000_lab.sql`;
-- `run-clientes.sh` y `clientes-main.mjs`.
+- `run-clientes.sh` y `clientes-main.mjs`;
+- `verificar-marcador.sh` (verificación de F1, PR #42).
 
 **Logs:**
 - `ensayo-base.log`;
 - `ensayo-forward.log`;
 - `ensayo-restore.log`;
 - `ensayo-restore-datos.log`;
-- `clientes-main.log`.
+- `clientes-main.log`;
+- `verificar-marcador.log`.
 
 Uso: `SUPA_WORKDIR=<workdir de la pila> bash audit/lab/deploy-rehearsal/run-ensayo.sh <fase>`, con `pg_dump`/`pg_restore`/`psql` en el PATH. Las claves de la pila se leen de `supabase status` en memoria.

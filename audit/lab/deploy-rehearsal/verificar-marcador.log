@@ -1,0 +1,93 @@
+# Verificación del marcador · 2026-12-29T16:26:52Z · marcador a6fc3d0 · main 7ffe72e
+
+## A) Base remota emulada
+  pila vacía (db reset sin migraciones)
+  base construida en 52189 ms
+  historial: 20260630000000 20260630000001 20260630000002 20260701000001 20260708000000 20260708120000 20260710100000 20261215121301
+  waiters.assigned_tables: text NOT NULL default=''::text
+  P1 reparación de las 9 versiones: OK
+  A1 db push --dry-run SIN marcador (esperado: falla por 20261215121301):
+    Remote migration versions not found in local migrations directory.
+    
+    Make sure your local git repo is up-to-date. If the error persists, try repairing the migration history table:
+    supabase migration repair --status reverted 20261215121301
+    
+    And update local migrations to match remote database:
+  A2 db push --dry-run CON marcador (esperado: pasa; 20261215121301 no aparece como pendiente):
+    Would push these migrations:
+     • 20260831000000_add_tenant_gemini_api_key.sql
+     • 20261215000000_service_read.sql
+     • 20261215010000_reservation_transitions.sql
+     • 20261216000000_ui_set_table_status.sql
+     • 20261216010000_revoke_tables_write.sql
+     • 20261216100000_web_form_read_grants.sql
+     • 20261217000000_ui_settings.sql
+     • 20261217010000_ui_tenant_settings_partial.sql
+     • 20261229000000_tenant_isolation_hardening.sql
+     • 20261229020000_table_groups_write_grants.sql
+     • 20261229030000_service_role_grants.sql
+    Finished supabase db push.
+    psql:C:/Users/JUSTO/AppData/Local/Temp/p025mk_deploy/supabase/migrations/20261215121301_add_waiter_assigned_tables.sql:11: NOTICE:  column "assigned_tables" of relation "waiters" already exists, skipping
+  A3 aplicar el marcador con psql: 284 ms
+  A3 huella mk_post = mk_pre
+  waiters.assigned_tables: text NOT NULL default=''::text
+  A4 forward completo del ensayo (P1–P12) con el marcador en la carpeta de despliegue:
+    suites: tenant_isolation=OK(61) table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [true] expecte] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRUNCATE/REFE] service_read=FALLA[ERROR:  Unexpected privileges] table_status=OK(0) web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] ui_set
+    huella rev_P12 = pre_P12
+    huella reapp_P12 = post_P12
+  ## Estado final
+    supabase db push --dry-run:
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025mk_deploy
+      DRY RUN: migrations will *not* be pushed to the database.
+      Connecting to local database...
+    pasos aplicados OK: 14
+  ## Estado final
+    acl|779762772ea85a01b2188a0903356af2|351
+    policies|c03c0d9fb4618847bd61e51c60000b64|24
+    functions|972e61a58ed5456fb092d2371d423bdf|16
+    columns|6aeb1ab96a58e84798aaf77d748aea8f|143
+    rows|0417494a7e578249baa184161dac238b|0
+    schema_acl|925a64887f2dc2e8344a6ea5699bcad3|3
+    triggers|f36ebb3edd9bfdc0ee64e908ca151a07|7
+    history|e0a4ee72eebcfd7d697a9c2b3d9b8da6|28
+    supabase migration list:
+         20260822020000 | 20260822020000 | 2026-08-22 02:00:00 
+         20260831000000 | 20260831000000 | 2026-08-31 00:00:00 
+         20261211000000 | 20261211000000 | 2026-12-11 00:00:00 
+         20261215000000 | 20261215000000 | 2026-12-15 00:00:00 
+         20261215010000 | 20261215010000 | 2026-12-15 01:00:00 
+         20261215121301 | 20261215121301 | 2026-12-15 12:13:01 
+         20261216000000 | 20261216000000 | 2026-12-16 00:00:00 
+         20261216010000 | 20261216010000 | 2026-12-16 01:00:00 
+         20261216100000 | 20261216100000 | 2026-12-16 10:00:00 
+         20261217000000 | 20261217000000 | 2026-12-17 00:00:00 
+         20261217010000 | 20261217010000 | 2026-12-17 01:00:00 
+         20261229000000 | 20261229000000 | 2026-12-29 00:00:00 
+         20261229020000 | 20261229020000 | 2026-12-29 02:00:00 
+         20261229030000 | 20261229030000 | 2026-12-29 03:00:00 
+  A5 huella final frente a la del ensayo sin marcador (fp_final del informe):
+  huella final_A = ensayo_final
+  A6 supabase migration list tras el forward:
+       20261215000000 | 20261215000000 | 2026-12-15 00:00:00 
+       20261215010000 | 20261215010000 | 2026-12-15 01:00:00 
+       20261215121301 | 20261215121301 | 2026-12-15 12:13:01 
+
+## B) Base construida desde el repositorio (main + marcador + #37) con supabase db reset
+  migraciones: 28 (marcador: 1)
+  db reset: OK en 130 s
+    Applying migration 20261215121301_add_waiter_assigned_tables.sql...
+  waiters.assigned_tables: text NOT NULL default=''::text
+  historial: 28 versiones, marcador=1
+  B1 alta de camarero sin assigned_tables (como Android): ''
+    psql:C:/Users/JUSTO/AppData/Local/Temp/p025mk/supabase/migrations/20261215121301_add_waiter_assigned_tables.sql:11: NOTICE:  column "assigned_tables" of relation "waiters" already exists, skipping
+  B2 reaplicar el marcador: huella repo_post = repo_pre
+    psql: error: /proc/12588/fd/63: No such file or directory
+  B3 reversión (no-op): huella repo_down = repo_pre; waiters.assigned_tables: text NOT NULL default=''::text
+  B4 suites sobre la base del repositorio:
+    suites: tenant_isolation=OK(61) table_groups_grants=OK(25) service_role_grants=OK(20) service_read=OK(0) service_read=FALLA[] table_status=OK(0) table_status=FALLA[] web_form_read=OK(0) web_form_read=FALLA[] ui_settings=OK(0) ui_settings=FALLA[] 
+
+## B3–B4 repetidos (corrección del script: rollback leído de fichero y recuento de suites) · 2026-12-29T16:50:46Z
+    psql:C:/Users/JUSTO/AppData/Local/Temp/p025mk_run/marcador.down.sql:13: NOTICE:  20261215121301: reversión no-op; waiters.assigned_tables se conserva
+  B3 reversión (no-op): huella repo_down = repo_pre
+  waiters.assigned_tables: text NO ''::text
+  B4 suites sobre la base del repositorio: tenant_isolation=OK(61) table_groups_grants=OK(25) service_role_grants=OK(20) service_read=OK(0) table_status=OK(0) web_form_read=OK(0) ui_settings=OK(0) 

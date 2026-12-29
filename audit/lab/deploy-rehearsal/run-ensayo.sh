@@ -18,7 +18,7 @@ RUN=${RUN_DIR:-$TEMP/p025dw_run}; mkdir -p "$RUN"
 PSQL="psql -X -q -d $DB_URL -v ON_ERROR_STOP=1"
 MAIN=origin/main
 B37=origin/u76649003/p0-25-grants-service-role
-DEPLOY=$TEMP/p025dw_deploy   # carpeta tipo «supabase/» con las migraciones a desplegar, para la CLI
+DEPLOY=${DEPLOY_DIR:-$TEMP/p025dw_deploy}   # carpeta tipo «supabase/» con las migraciones a desplegar, para la CLI
 now(){ date +%s%3N; }
 ms(){ echo "$(( $2 - $1 )) ms"; }
 src(){ # src <versión> -> ruta local del fichero de migración en su rama de origen
