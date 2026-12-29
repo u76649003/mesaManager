@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavDestination
@@ -130,12 +131,22 @@ private fun SessionNavigation(isLoggedIn: Boolean) {
         Scaffold(
             bottomBar = {
                 if (showNav) {
+                    val compactLabels = LocalConfiguration.current.screenWidthDp < 360
                     NavigationBar {
                         mainNavItems.forEach { screen ->
                             NavigationBarItem(
                                 icon = { Icon(screen.icon, contentDescription = screen.label) },
-                                // Six tabs: keep every label on one line on narrow phones.
-                                label = { Text(screen.label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                label = {
+                                    // Use the full tab width, including Material's label padding.
+                                    Text(
+                                        screen.label,
+                                        modifier = Modifier.wrapContentWidth(unbounded = true),
+                                        fontSize = if (compactLabels) 10.sp else 11.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        letterSpacing = 0.sp,
+                                        maxLines = 1,
+                                    )
+                                },
                                 selected = currentDestination.isOn(screen),
                                 onClick = { navController.openTab(screen.tabRoute()) },
                             )
