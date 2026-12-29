@@ -332,7 +332,8 @@ export async function sendAssistantPaymentRequest(
   const bizumName = reservation.bizum_name || reservation.tenant?.bizum_name;
   if (method === 'bizum' && (!bizumPhone || !bizumName)) return { success: false, error: 'Configura el teléfono y beneficiario de Bizum en Ajustes.' };
 
-  const { data: updated, error: updateError } = await supabase.from('reservations').update({
+  // Por RPC: no depende del grant UPDATE en reservations (20261229120000).
+  const { data: updated, error: updateError } = await supabase.rpc('ui_update_reservation', { p_id: reservationId, p_data: {
     is_prepayment: true,
     prepayment_amount: amount,
     prepayment_reason: 'Garantía de reserva',
@@ -342,7 +343,7 @@ export async function sendAssistantPaymentRequest(
     send_email: true,
     bizum_phone: method === 'bizum' ? bizumPhone : null,
     bizum_name: method === 'bizum' ? bizumName : null,
-  }).eq('id', reservationId).select('*').single();
+  } });
   if (updateError || !updated) return { success: false, error: updateError?.message || 'No se pudo preparar el pago.' };
 
   const baseUrl = origin.includes('localhost') || origin.includes('capacitor') ? 'https://mesa-manager.vercel.app' : origin;
