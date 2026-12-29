@@ -1,0 +1,368 @@
+# Supabase local p025iso (supabase_db_p025iso, PostgreSQL 17.6 on x86_64-pc-linux-gnu, ), 2026-12-29T08:17:12Z
+## H0 huella base (01-24, privilegios por defecto de Supabase local)
+psql:supabase/tests/security_fingerprint.sql:40: ERROR:  operator is not unique: text || "char"
+L�NEA 10:   SELECT d.defaclrole::regrole::text || ':' || d.defaclobjty...
+                                                     ^
+SUGERENCIA:  Could not choose a best candidate operator. You might need to add explicit type casts.
+## Estado previo: tenant_isolation.sql en modo informe
+NOTICE: FAIL A1 anon sin privilegios en tablas de public  -> got [12] expected /^0$/
+NOTICE: FAIL A2 authenticated sin TRUNCATE/REFERENCES/TRIGGER  -> got [11] expected /^0$/
+NOTICE: FAIL A3 sin MAINTAIN (LOCK/VACUUM) para clientes  -> got [11] expected /^0$/
+NOTICE: FAIL A4 sin setval de clientes en secuencias  -> got [1] expected /^0$/
+NOTICE: FAIL A5 ninguna SECURITY DEFINER de public ejecutable por anon  -> got [1] expected /^0$/
+NOTICE: PASS A6 authenticated sin INSERT/UPDATE/DELETE en user_profiles  -> false
+NOTICE: PASS A7 authenticated sin INSERT/DELETE en tenants  -> false
+NOTICE: PASS A8 authenticated conserva public.current_tenant_id()  -> true
+NOTICE: PASS A8 authenticated conserva public.current_user_role()  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_create_reservation(jsonb)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_transition_reservation(uuid,text,uuid)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_set_table_status(uuid,text)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_get_settings()  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_update_tenant_settings(integer,text,text,text)  -> true
+NOTICE: PASS A8 authenticated conserva public.assistant_execute_reservation(jsonb)  -> true
+NOTICE: PASS A8 authenticated conserva public.assistant_table_candidates(date,time without time zone,integer,integer,uuid,uuid)  -> true
+NOTICE: PASS A9 helper privado no ejecutable por authenticated  -> false
+NOTICE: PASS [repo] B1 usuario sin perfil no se une a A como owner  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B2 anon no crea tenants  -> 42501 permission denied for table tenants
+NOTICE: PASS [repo] B3 camarero no se asciende  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B4 inactivo no se reactiva  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B5 owner A no ve reservas de B  -> 0
+NOTICE: PASS [repo] B6 owner A solo ve su sala  -> 1
+NOTICE: FAIL [repo] B7 inactivo sin tenant  -> got [96d3aa5a-6125-4c8f-8669-9795700652a9] expected /^null$/
+NOTICE: FAIL [repo] B8 inactivo no lee salas  -> got [1] expected /^0$/
+NOTICE: FAIL [repo] B9 inactivo no reserva por voz  -> got [ok] expected /^(42501|P0001 not_authenticated|P0001 not_authorized)/
+NOTICE: PASS [repo] B10 inactivo no reserva por formulario  -> P0001 not_authorized
+NOTICE: PASS [repo] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+NOTICE: FAIL [repo] B12 anon no vacía tablas  -> got [ok] expected /^42501/
+NOTICE: FAIL [repo] B13 personal no reinicia la numeración  -> got [ok] expected /^42501/
+NOTICE: PASS [repo] B14 insert directo con sala/mesa de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B15 insert directo con turno/camarero de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B16 mesa de B en grupo de A  -> 42501 permission denied for table table_group_members
+NOTICE: PASS [repo] B17 mesa de A con tipo de B  -> 42501 permission denied for table tables
+NOTICE: PASS [repo] B18 mesa en sala de B  -> 42501 permission denied for table tables
+NOTICE: PASS [repo] B19 owner A no modifica reservas de B  -> 42501 permission denied for table reservations
+NOTICE: FAIL [repo] B20 owner A reserva en su mesa  -> got [23505 duplicate key value violates unique constraint "reservations_reservation_number_key"] expected /^confirmed$/
+NOTICE: PASS [repo] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+NOTICE: FAIL [grants-remotos] B1 usuario sin perfil no se une a A como owner  -> got [ok] expected /^42501/
+NOTICE: FAIL [grants-remotos] B2 anon no crea tenants  -> got [ok] expected /^42501/
+NOTICE: FAIL [grants-remotos] B3 camarero no se asciende  -> got [owner] expected /^waiter$/
+NOTICE: FAIL [grants-remotos] B4 inactivo no se reactiva  -> got [true] expected /^(false|42501)/
+NOTICE: PASS [grants-remotos] B5 owner A no ve reservas de B  -> 0
+NOTICE: PASS [grants-remotos] B6 owner A solo ve su sala  -> 1
+NOTICE: FAIL [grants-remotos] B7 inactivo sin tenant  -> got [96d3aa5a-6125-4c8f-8669-9795700652a9] expected /^null$/
+NOTICE: FAIL [grants-remotos] B8 inactivo no lee salas  -> got [1] expected /^0$/
+NOTICE: FAIL [grants-remotos] B9 inactivo no reserva por voz  -> got [ok] expected /^(42501|P0001 not_authenticated|P0001 not_authorized)/
+NOTICE: FAIL [grants-remotos] B10 inactivo no reserva por formulario  -> got [ok] expected /^(42501|P0001 not_authenticated|P0001 not_authorized)/
+NOTICE: PASS [grants-remotos] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+NOTICE: FAIL [grants-remotos] B12 anon no vacía tablas  -> got [ok] expected /^42501/
+NOTICE: FAIL [grants-remotos] B13 personal no reinicia la numeración  -> got [ok] expected /^42501/
+NOTICE: FAIL [grants-remotos] B14 insert directo con sala/mesa de B  -> got [23505 duplicate key value violates unique constraint "reservations_reservation_number_key"] expected /^42501/
+NOTICE: FAIL [grants-remotos] B15 insert directo con turno/camarero de B  -> got [23505 duplicate key value violates unique constraint "reservations_reservation_number_key"] expected /^42501/
+NOTICE: FAIL [grants-remotos] B16 mesa de B en grupo de A  -> got [ok] expected /^42501/
+NOTICE: FAIL [grants-remotos] B17 mesa de A con tipo de B  -> got [ok] expected /^42501/
+NOTICE: PASS [grants-remotos] B18 mesa en sala de B  -> 42501 new row violates row-level security policy for table "tables"
+NOTICE: PASS [grants-remotos] B19 owner A no modifica reservas de B  -> Cliente B ficticio
+NOTICE: FAIL [grants-remotos] B20 owner A reserva en su mesa  -> got [23505 duplicate key value violates unique constraint "reservations_reservation_number_key"] expected /^confirmed$/
+NOTICE: PASS [grants-remotos] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+NOTICE: FAIL [grants-remotos] C1 UPDATE directo a sala de B  -> got [ok] expected /^42501/
+NOTICE: PASS [grants-remotos] C2 UPDATE directo propio permitido  -> ok
+tenant_isolation: OK
+## Aplicar migración (1ª vez)
+psql:supabase/migrations/20261229000000_tenant_isolation_hardening.sql:174: NOTICE:  policy "tenant_insert_public" for relation "public.tenants" does not exist, skipping
+psql:supabase/migrations/20261229000000_tenant_isolation_hardening.sql:176: NOTICE:  policy "users_insert_public" for relation "public.user_profiles" does not exist, skipping
+psql:supabase/migrations/20261229000000_tenant_isolation_hardening.sql:177: NOTICE:  policy "users_insert" for relation "public.user_profiles" does not exist, skipping
+psql:supabase/migrations/20261229000000_tenant_isolation_hardening.sql:182: NOTICE:  policy "users_update" for relation "public.user_profiles" does not exist, skipping
+ enforce_rpc_acl 
+-----------------
+              14
+(1 fila)
+
+exit=0
+## H1 huella tras aplicar
+psql:supabase/tests/security_fingerprint.sql:40: ERROR:  operator is not unique: text || "char"
+L�NEA 10:   SELECT d.defaclrole::regrole::text || ':' || d.defaclobjty...
+                                                     ^
+SUGERENCIA:  Could not choose a best candidate operator. You might need to add explicit type casts.
+## tenant_isolation.sql (estricto)
+NOTICE: PASS A1 anon sin privilegios en tablas de public  -> 0
+NOTICE: PASS A2 authenticated sin TRUNCATE/REFERENCES/TRIGGER  -> 0
+NOTICE: PASS A3 sin MAINTAIN (LOCK/VACUUM) para clientes  -> 0
+NOTICE: PASS A4 sin setval de clientes en secuencias  -> 0
+NOTICE: PASS A5 ninguna SECURITY DEFINER de public ejecutable por anon  -> 0
+NOTICE: PASS A6 authenticated sin INSERT/UPDATE/DELETE en user_profiles  -> false
+NOTICE: PASS A7 authenticated sin INSERT/DELETE en tenants  -> false
+NOTICE: PASS A8 authenticated conserva public.current_tenant_id()  -> true
+NOTICE: PASS A8 authenticated conserva public.current_user_role()  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_create_reservation(jsonb)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_transition_reservation(uuid,text,uuid)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_set_table_status(uuid,text)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_get_settings()  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_update_tenant_settings(integer,text,text,text)  -> true
+NOTICE: PASS A8 authenticated conserva public.assistant_execute_reservation(jsonb)  -> true
+NOTICE: PASS A8 authenticated conserva public.assistant_table_candidates(date,time without time zone,integer,integer,uuid,uuid)  -> true
+NOTICE: PASS A9 helper privado no ejecutable por authenticated  -> false
+NOTICE: PASS [repo] B1 usuario sin perfil no se une a A como owner  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B2 anon no crea tenants  -> 42501 permission denied for table tenants
+NOTICE: PASS [repo] B3 camarero no se asciende  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B4 inactivo no se reactiva  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B5 owner A no ve reservas de B  -> 0
+NOTICE: PASS [repo] B6 owner A solo ve su sala  -> 1
+NOTICE: PASS [repo] B7 inactivo sin tenant  -> null
+NOTICE: PASS [repo] B8 inactivo no lee salas  -> 0
+NOTICE: PASS [repo] B9 inactivo no reserva por voz  -> P0001 not_authorized
+NOTICE: PASS [repo] B10 inactivo no reserva por formulario  -> P0001 not_authenticated
+NOTICE: PASS [repo] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+NOTICE: PASS [repo] B12 anon no vacía tablas  -> 42501 permission denied for table reservation_logs
+NOTICE: PASS [repo] B13 personal no reinicia la numeración  -> 42501 permission denied for sequence reservation_number_seq
+NOTICE: PASS [repo] B14 insert directo con sala/mesa de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B15 insert directo con turno/camarero de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B16 mesa de B en grupo de A  -> 42501 permission denied for table table_group_members
+NOTICE: PASS [repo] B17 mesa de A con tipo de B  -> 42501 permission denied for table tables
+NOTICE: PASS [repo] B18 mesa en sala de B  -> 42501 permission denied for table tables
+NOTICE: PASS [repo] B19 owner A no modifica reservas de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B20 owner A reserva en su mesa  -> confirmed
+NOTICE: PASS [repo] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+NOTICE: PASS [grants-remotos] B1 usuario sin perfil no se une a A como owner  -> 42501 new row violates row-level security policy for table "user_profiles"
+NOTICE: PASS [grants-remotos] B2 anon no crea tenants  -> 42501 new row violates row-level security policy for table "tenants"
+NOTICE: PASS [grants-remotos] B3 camarero no se asciende  -> 42501 new row violates row-level security policy for table "user_profiles"
+NOTICE: PASS [grants-remotos] B4 inactivo no se reactiva  -> false
+NOTICE: PASS [grants-remotos] B5 owner A no ve reservas de B  -> 0
+NOTICE: PASS [grants-remotos] B6 owner A solo ve su sala  -> 1
+NOTICE: PASS [grants-remotos] B7 inactivo sin tenant  -> null
+NOTICE: PASS [grants-remotos] B8 inactivo no lee salas  -> 0
+NOTICE: PASS [grants-remotos] B9 inactivo no reserva por voz  -> P0001 not_authorized
+NOTICE: PASS [grants-remotos] B10 inactivo no reserva por formulario  -> P0001 not_authenticated
+NOTICE: PASS [grants-remotos] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+NOTICE: PASS [grants-remotos] B12 anon no vacía tablas  -> 42501 permission denied for table reservation_logs
+NOTICE: PASS [grants-remotos] B13 personal no reinicia la numeración  -> 42501 permission denied for sequence reservation_number_seq
+NOTICE: PASS [grants-remotos] B14 insert directo con sala/mesa de B  -> 42501 new row violates row-level security policy for table "reservations"
+NOTICE: PASS [grants-remotos] B15 insert directo con turno/camarero de B  -> 42501 new row violates row-level security policy for table "reservations"
+NOTICE: PASS [grants-remotos] B16 mesa de B en grupo de A  -> 42501 new row violates row-level security policy for table "table_group_members"
+NOTICE: PASS [grants-remotos] B17 mesa de A con tipo de B  -> 42501 new row violates row-level security policy for table "tables"
+NOTICE: PASS [grants-remotos] B18 mesa en sala de B  -> 42501 new row violates row-level security policy for table "tables"
+NOTICE: PASS [grants-remotos] B19 owner A no modifica reservas de B  -> Cliente B ficticio
+NOTICE: PASS [grants-remotos] B20 owner A reserva en su mesa  -> confirmed
+NOTICE: PASS [grants-remotos] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+NOTICE: PASS [grants-remotos] C1 UPDATE directo a sala de B  -> 42501 new row violates row-level security policy for table "reservations"
+NOTICE: PASS [grants-remotos] C2 UPDATE directo propio permitido  -> ok
+tenant_isolation: OK
+## Reaplicar sin revertir (idempotencia)
+exit=0
+## H1' tras reaplicar (debe = H1)
+acl|7dc727347d6cb9f2fd1029400d59565b|244
+policies|c03c0d9fb4618847bd61e51c60000b64|24
+functions|641544aa62621db6477e957e213d1af8|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|0417494a7e578249baa184161dac238b|0
+## Datos ficticios persistentes para comprobar conservación
+## H1b
+acl|7dc727347d6cb9f2fd1029400d59565b|244
+policies|c03c0d9fb4618847bd61e51c60000b64|24
+functions|641544aa62621db6477e957e213d1af8|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|e9d956398b659953700d9c02f8aae813|3
+## Revertir (1ª)
+exit=0
+## H0r tras revertir
+acl|c8468044775cd97203106870e55f660f|341
+policies|4c41313d33c3bd968d143c6bbf3a4a29|26
+functions|b4f62ea641deae7e560ac38f898097d6|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|e9d956398b659953700d9c02f8aae813|3
+## Comparación con la instantánea (0 = exacto)
+psql:audit/lab/snapshot_vs_live.sql:36: ERROR:  cannot extract elements from a scalar
+## Estado revertido: tenant_isolation en modo informe (deben reaparecer los FAIL)
+26
+## Comparación con la instantánea tras la 1ª reversión (0 = exacto)
+diferencias_acl_vs_instantanea|0
+diferencias_politicas_vs_instantanea|0
+current_tenant_id_igual_a_instantanea|1
+## Aplicar (2ª)
+exit=0
+## H1c (debe = H1b)
+acl|7dc727347d6cb9f2fd1029400d59565b|244
+policies|c03c0d9fb4618847bd61e51c60000b64|24
+functions|641544aa62621db6477e957e213d1af8|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|e9d956398b659953700d9c02f8aae813|3
+## tenant_isolation estricto
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A1 anon sin privilegios en tablas de public  -> 0
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A2 authenticated sin TRUNCATE/REFERENCES/TRIGGER  -> 0
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A3 sin MAINTAIN (LOCK/VACUUM) para clientes  -> 0
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A4 sin setval de clientes en secuencias  -> 0
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A5 ninguna SECURITY DEFINER de public ejecutable por anon  -> 0
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A6 authenticated sin INSERT/UPDATE/DELETE en user_profiles  -> false
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A7 authenticated sin INSERT/DELETE en tenants  -> false
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.current_tenant_id()  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.current_user_role()  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.ui_create_reservation(jsonb)  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.ui_transition_reservation(uuid,text,uuid)  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.ui_set_table_status(uuid,text)  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.ui_get_settings()  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.ui_update_tenant_settings(integer,text,text,text)  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.assistant_execute_reservation(jsonb)  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A8 authenticated conserva public.assistant_table_candidates(date,time without time zone,integer,integer,uuid,uuid)  -> true
+psql:supabase/tests/tenant_isolation.sql:118: NOTICE:  PASS A9 helper privado no ejecutable por authenticated  -> false
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B1 usuario sin perfil no se une a A como owner  -> 42501 permission denied for table user_profiles
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B2 anon no crea tenants  -> 42501 permission denied for table tenants
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B3 camarero no se asciende  -> 42501 permission denied for table user_profiles
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B4 inactivo no se reactiva  -> 42501 permission denied for table user_profiles
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B5 owner A no ve reservas de B  -> 0
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B6 owner A solo ve su sala  -> 1
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B7 inactivo sin tenant  -> null
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B8 inactivo no lee salas  -> 0
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B9 inactivo no reserva por voz  -> P0001 not_authorized
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B10 inactivo no reserva por formulario  -> P0001 not_authenticated
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B12 anon no vacía tablas  -> 42501 permission denied for table reservation_logs
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B13 personal no reinicia la numeración  -> 42501 permission denied for sequence reservation_number_seq
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B14 insert directo con sala/mesa de B  -> 42501 permission denied for table reservations
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B15 insert directo con turno/camarero de B  -> 42501 permission denied for table reservations
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B16 mesa de B en grupo de A  -> 42501 permission denied for table table_group_members
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B17 mesa de A con tipo de B  -> 42501 permission denied for table tables
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B18 mesa en sala de B  -> 42501 permission denied for table tables
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B19 owner A no modifica reservas de B  -> 42501 permission denied for table reservations
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B20 owner A reserva en su mesa  -> confirmed
+psql:supabase/tests/tenant_isolation.sql:252: NOTICE:  PASS [repo] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B1 usuario sin perfil no se une a A como owner  -> 42501 new row violates row-level security policy for table "user_profiles"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B2 anon no crea tenants  -> 42501 new row violates row-level security policy for table "tenants"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B3 camarero no se asciende  -> 42501 new row violates row-level security policy for table "user_profiles"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B4 inactivo no se reactiva  -> false
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B5 owner A no ve reservas de B  -> 0
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B6 owner A solo ve su sala  -> 1
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B7 inactivo sin tenant  -> null
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B8 inactivo no lee salas  -> 0
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B9 inactivo no reserva por voz  -> P0001 not_authorized
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B10 inactivo no reserva por formulario  -> P0001 not_authenticated
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B12 anon no vacía tablas  -> 42501 permission denied for table reservation_logs
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B13 personal no reinicia la numeración  -> 42501 permission denied for sequence reservation_number_seq
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B14 insert directo con sala/mesa de B  -> 42501 new row violates row-level security policy for table "reservations"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B15 insert directo con turno/camarero de B  -> 42501 new row violates row-level security policy for table "reservations"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B16 mesa de B en grupo de A  -> 42501 new row violates row-level security policy for table "table_group_members"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B17 mesa de A con tipo de B  -> 42501 new row violates row-level security policy for table "tables"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B18 mesa en sala de B  -> 42501 new row violates row-level security policy for table "tables"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B19 owner A no modifica reservas de B  -> Cliente B ficticio
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B20 owner A reserva en su mesa  -> confirmed
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] C1 UPDATE directo a sala de B  -> 42501 new row violates row-level security policy for table "reservations"
+psql:supabase/tests/tenant_isolation.sql:269: NOTICE:  PASS [grants-remotos] C2 UPDATE directo propio permitido  -> ok
+tenant_isolation: OK
+## Revertir (2ª)
+exit=0
+## H0r' (debe = H0r)
+acl|c8468044775cd97203106870e55f660f|341
+policies|4c41313d33c3bd968d143c6bbf3a4a29|26
+functions|b4f62ea641deae7e560ac38f898097d6|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|e9d956398b659953700d9c02f8aae813|3
+diferencias_acl_vs_instantanea|0
+diferencias_politicas_vs_instantanea|0
+current_tenant_id_igual_a_instantanea|1
+## Aplicar (3ª, estado final)
+exit=0
+## H1d (debe = H1b)
+acl|7dc727347d6cb9f2fd1029400d59565b|244
+policies|c03c0d9fb4618847bd61e51c60000b64|24
+functions|641544aa62621db6477e957e213d1af8|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|e9d956398b659953700d9c02f8aae813|3
+## tenant_isolation estricto (salida completa)
+NOTICE: PASS A1 anon sin privilegios en tablas de public  -> 0
+NOTICE: PASS A2 authenticated sin TRUNCATE/REFERENCES/TRIGGER  -> 0
+NOTICE: PASS A3 sin MAINTAIN (LOCK/VACUUM) para clientes  -> 0
+NOTICE: PASS A4 sin setval de clientes en secuencias  -> 0
+NOTICE: PASS A5 ninguna SECURITY DEFINER de public ejecutable por anon  -> 0
+NOTICE: PASS A6 authenticated sin INSERT/UPDATE/DELETE en user_profiles  -> false
+NOTICE: PASS A7 authenticated sin INSERT/DELETE en tenants  -> false
+NOTICE: PASS A8 authenticated conserva public.current_tenant_id()  -> true
+NOTICE: PASS A8 authenticated conserva public.current_user_role()  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_create_reservation(jsonb)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_transition_reservation(uuid,text,uuid)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_set_table_status(uuid,text)  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_get_settings()  -> true
+NOTICE: PASS A8 authenticated conserva public.ui_update_tenant_settings(integer,text,text,text)  -> true
+NOTICE: PASS A8 authenticated conserva public.assistant_execute_reservation(jsonb)  -> true
+NOTICE: PASS A8 authenticated conserva public.assistant_table_candidates(date,time without time zone,integer,integer,uuid,uuid)  -> true
+NOTICE: PASS A9 helper privado no ejecutable por authenticated  -> false
+NOTICE: PASS [repo] B1 usuario sin perfil no se une a A como owner  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B2 anon no crea tenants  -> 42501 permission denied for table tenants
+NOTICE: PASS [repo] B3 camarero no se asciende  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B4 inactivo no se reactiva  -> 42501 permission denied for table user_profiles
+NOTICE: PASS [repo] B5 owner A no ve reservas de B  -> 0
+NOTICE: PASS [repo] B6 owner A solo ve su sala  -> 1
+NOTICE: PASS [repo] B7 inactivo sin tenant  -> null
+NOTICE: PASS [repo] B8 inactivo no lee salas  -> 0
+NOTICE: PASS [repo] B9 inactivo no reserva por voz  -> P0001 not_authorized
+NOTICE: PASS [repo] B10 inactivo no reserva por formulario  -> P0001 not_authenticated
+NOTICE: PASS [repo] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+NOTICE: PASS [repo] B12 anon no vacía tablas  -> 42501 permission denied for table reservation_logs
+NOTICE: PASS [repo] B13 personal no reinicia la numeración  -> 42501 permission denied for sequence reservation_number_seq
+NOTICE: PASS [repo] B14 insert directo con sala/mesa de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B15 insert directo con turno/camarero de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B16 mesa de B en grupo de A  -> 42501 permission denied for table table_group_members
+NOTICE: PASS [repo] B17 mesa de A con tipo de B  -> 42501 permission denied for table tables
+NOTICE: PASS [repo] B18 mesa en sala de B  -> 42501 permission denied for table tables
+NOTICE: PASS [repo] B19 owner A no modifica reservas de B  -> 42501 permission denied for table reservations
+NOTICE: PASS [repo] B20 owner A reserva en su mesa  -> confirmed
+NOTICE: PASS [repo] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+NOTICE: PASS [grants-remotos] B1 usuario sin perfil no se une a A como owner  -> 42501 new row violates row-level security policy for table "user_profiles"
+NOTICE: PASS [grants-remotos] B2 anon no crea tenants  -> 42501 new row violates row-level security policy for table "tenants"
+NOTICE: PASS [grants-remotos] B3 camarero no se asciende  -> 42501 new row violates row-level security policy for table "user_profiles"
+NOTICE: PASS [grants-remotos] B4 inactivo no se reactiva  -> false
+NOTICE: PASS [grants-remotos] B5 owner A no ve reservas de B  -> 0
+NOTICE: PASS [grants-remotos] B6 owner A solo ve su sala  -> 1
+NOTICE: PASS [grants-remotos] B7 inactivo sin tenant  -> null
+NOTICE: PASS [grants-remotos] B8 inactivo no lee salas  -> 0
+NOTICE: PASS [grants-remotos] B9 inactivo no reserva por voz  -> P0001 not_authorized
+NOTICE: PASS [grants-remotos] B10 inactivo no reserva por formulario  -> P0001 not_authenticated
+NOTICE: PASS [grants-remotos] B11 anon no ejecuta ui_create_reservation  -> 42501 permission denied for function ui_create_reservation
+NOTICE: PASS [grants-remotos] B12 anon no vacía tablas  -> 42501 permission denied for table reservation_logs
+NOTICE: PASS [grants-remotos] B13 personal no reinicia la numeración  -> 42501 permission denied for sequence reservation_number_seq
+NOTICE: PASS [grants-remotos] B14 insert directo con sala/mesa de B  -> 42501 new row violates row-level security policy for table "reservations"
+NOTICE: PASS [grants-remotos] B15 insert directo con turno/camarero de B  -> 42501 new row violates row-level security policy for table "reservations"
+NOTICE: PASS [grants-remotos] B16 mesa de B en grupo de A  -> 42501 new row violates row-level security policy for table "table_group_members"
+NOTICE: PASS [grants-remotos] B17 mesa de A con tipo de B  -> 42501 new row violates row-level security policy for table "tables"
+NOTICE: PASS [grants-remotos] B18 mesa en sala de B  -> 42501 new row violates row-level security policy for table "tables"
+NOTICE: PASS [grants-remotos] B19 owner A no modifica reservas de B  -> Cliente B ficticio
+NOTICE: PASS [grants-remotos] B20 owner A reserva en su mesa  -> confirmed
+NOTICE: PASS [grants-remotos] B21 camarero A lee Ajustes por RPC  -> Ficticio A
+NOTICE: PASS [grants-remotos] C1 UPDATE directo a sala de B  -> 42501 new row violates row-level security policy for table "reservations"
+NOTICE: PASS [grants-remotos] C2 UPDATE directo propio permitido  -> ok
+tenant_isolation: OK
+## Suites existentes en el estado final (migración aplicada)
+service_read: FALLA
+psql:supabase/tests/service_read.sql:175: ERROR:  not_authenticated
+table_status: OK
+web_form_read: OK
+ui_settings: OK
+tenant_isolation: OK
+## service_read falla solo en la aserción del mensaje de error del inactivo (not_authorized -> not_authenticated); se ajusta la línea 94-97 y se repiten las suites
+## Huella del estado final
+acl|7dc727347d6cb9f2fd1029400d59565b|244
+policies|c03c0d9fb4618847bd61e51c60000b64|24
+functions|641544aa62621db6477e957e213d1af8|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|e9d956398b659953700d9c02f8aae813|3
+service_read: OK
+table_status: OK
+web_form_read: OK
+ui_settings: OK
+tenant_isolation: OK
+## Verificación en estado revertido de que las suites existentes no dependían de la migración
+revertido service_read: OK
+revertido table_status: OK
+revertido web_form_read: OK
+revertido ui_settings: OK
+reaplicada (estado final)
+acl|7dc727347d6cb9f2fd1029400d59565b|244
+policies|c03c0d9fb4618847bd61e51c60000b64|24
+functions|641544aa62621db6477e957e213d1af8|16
+columns|488b35a5eaaaf4679b67584e126d696a|142
+rows|e9d956398b659953700d9c02f8aae813|3
+## Compatibilidad con PR #21 (0d0bf38) aplicada encima, en BEGIN/ROLLBACK
+pr21_secdef_anon_exec_antes_de_enforce|0
+pr21_ui_edit_authenticated|t
+enforce_rpc_acl|18
+pr21_secdef_anon_exec_despues|0
+politicas_endurecidas_intactas|5
