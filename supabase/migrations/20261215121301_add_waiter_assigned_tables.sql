@@ -1,0 +1,11 @@
+-- Marcador de la versión remota 20261215121301 (add_waiter_assigned_tables).
+-- Esta versión ya está aplicada en el remoto pero faltaba en el repositorio, y por
+-- eso `supabase db push` se negaba a continuar (historial divergente).
+--
+-- Idempotente y sin cambios de datos:
+-- - en el remoto la columna ya existe y IF NOT EXISTS no hace nada (no toca tipo,
+--   nulabilidad ni default);
+-- - en una base construida desde el repositorio crea la columna como la tiene el
+--   remoto: text NOT NULL. El DEFAULT '' permite altas de camareros que no envían
+--   el campo (Android createWaiter) y que la columna se añada con filas existentes.
+ALTER TABLE public.waiters ADD COLUMN IF NOT EXISTS assigned_tables text NOT NULL DEFAULT '';
