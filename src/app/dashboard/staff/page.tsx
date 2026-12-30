@@ -19,7 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { Room } from '@/types';
 import { toast } from 'sonner';
-import { settingsErrorMessage } from '@/lib/supabase/settingsErrors';
+import { settingsErrorKind, settingsErrorMessage, WAITER_ACTIVE_MESSAGE } from '@/lib/supabase/settingsErrors';
 
 interface Waiter {
   id: string;
@@ -136,7 +136,10 @@ export default function StaffPage() {
       fetchWaiters();
     } catch (err: any) {
       console.error('Error deleting waiter:', err);
-      toast.error('No se pudo eliminar el camarero. ' + settingsErrorMessage(err, 'personal'));
+      // waiter_active (409, #73): solo se elimina personal dado de baja.
+      toast.error(settingsErrorKind(err) === 'waiter_active'
+        ? WAITER_ACTIVE_MESSAGE
+        : 'No se pudo eliminar el camarero. ' + settingsErrorMessage(err, 'personal'));
     }
   };
 

@@ -4,6 +4,7 @@ import {
   GENERIC_MESSAGE,
   NETWORK_MESSAGE,
   SESSION_EXPIRED_MESSAGE,
+  WAITER_ACTIVE_MESSAGE,
   settingsErrorKind,
   settingsErrorMessage,
   type SettingsArea,
@@ -14,7 +15,7 @@ const forbidden = { code: '42501', message: 'settings_forbidden', details: null,
 const invalid = { code: '22023', message: 'settings_invalid', details: null, hint: null };
 const roomInUse = { code: 'PT409', message: 'room_in_use', details: null, hint: null };
 const AREAS: SettingsArea[] = ['ajustes', 'personal', 'plano', 'importador'];
-const RAW = /settings_forbidden|settings_invalid|room_in_use|table_in_use|table_invalid|42501|22023|PT409|PGRST|jwt/i;
+const RAW = /settings_forbidden|settings_invalid|room_in_use|waiter_active|table_in_use|table_invalid|42501|22023|PT409|PGRST|jwt/i;
 
 test('settings_forbidden / 42501 → sin permiso, con el texto de cada pantalla', () => {
   assert.equal(settingsErrorMessage(forbidden, 'personal'),
@@ -40,10 +41,23 @@ test('settings_invalid / 22023 y claves desconocidas → revisar datos', () => {
 
 test('room_in_use / PT409 y códigos del plano', () => {
   assert.equal(settingsErrorMessage(roomInUse, 'ajustes'), 'No se puede eliminar el salón: tiene reservas o mesas ocupadas.');
-  assert.equal(settingsErrorKind({ code: 'PT409', message: '' }), 'room_in_use');
+  // PT409 sin texto conocido: genérico, no se atribuye al salón.
+  assert.equal(settingsErrorKind({ code: 'PT409', message: '' }), 'in_use');
+  assert.equal(settingsErrorMessage({ code: 'PT409', message: 'otro' }, 'personal'), 'No se puede eliminar porque está en uso.');
   assert.equal(settingsErrorMessage({ code: 'PT409', message: 'table_in_use' }, 'plano'), 'La mesa está ocupada o tiene reservas pendientes.');
   assert.equal(settingsErrorMessage({ message: 'table_has_seated_reservation' }, 'plano'), 'La mesa tiene una reserva sentada: termínala primero.');
   assert.equal(settingsErrorMessage({ message: 'table_transition_rejected' }, 'plano'), 'La mesa ya no está en ese estado. Recarga el plano.');
+});
+
+test('waiter_active (409 de ui_delete_waiter, #73) → dar de baja antes de eliminar', () => {
+  const active = {
+    code: 'PT409', message: 'waiter_active', details: null,
+    hint: 'Da de baja al camarero (is_active = false) antes de borrarlo',
+  };
+  assert.equal(settingsErrorKind(active), 'waiter_active');
+  assert.equal(settingsErrorMessage(active, 'personal'), 'Da de baja al camarero antes de eliminarlo.');
+  assert.equal(WAITER_ACTIVE_MESSAGE, 'Da de baja al camarero antes de eliminarlo.');
+  assert.equal(settingsErrorMessage({ message: 'waiter_active', status: 409 }, 'personal'), WAITER_ACTIVE_MESSAGE);
 });
 
 test('sesión caducada, red y desconocido', () => {
@@ -59,6 +73,7 @@ test('sesión caducada, red y desconocido', () => {
 
 test('nunca se muestra el código crudo', () => {
   const samples: unknown[] = [forbidden, invalid, roomInUse, { code: 'PT409', message: 'table_in_use' },
+    { code: 'PT409', message: 'waiter_active' },
     { code: 'PGRST301', message: 'JWT expired' }, { code: 'XX000', message: 'settings_whatever 42501' },
     { code: '42P01', message: 'relation "x" does not exist' }, new Error('PGRST116'), {}, 42];
   for (const area of AREAS) {

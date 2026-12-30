@@ -22,6 +22,7 @@ const OWNER_HINT = ' Solo el propietario o un encargado pueden hacerlo.';
 
 export const SESSION_EXPIRED_MESSAGE = 'Tu sesión ha caducado. Vuelve a iniciar sesión.';
 export const NETWORK_MESSAGE = 'No se pudo conectar con el servidor. Revisa la conexión y vuelve a intentarlo.';
+export const WAITER_ACTIVE_MESSAGE = 'Da de baja al camarero antes de eliminarlo.';
 export const GENERIC_MESSAGE = 'No se pudo completar la operación. Vuelve a intentarlo.';
 
 type ErrorLike = { code?: unknown; message?: unknown; status?: unknown; name?: unknown };
@@ -40,7 +41,7 @@ function parts(error: unknown): { code: string; message: string; status: number 
 
 /** Clasifica el error de una RPC. Exportado para las pruebas y para decidir (p. ej. abortar el importador). */
 export function settingsErrorKind(error: unknown):
-  | 'forbidden' | 'invalid' | 'room_in_use' | 'table_in_use' | 'table_seated' | 'table_stale'
+  | 'forbidden' | 'invalid' | 'room_in_use' | 'waiter_active' | 'in_use' | 'table_in_use' | 'table_seated' | 'table_stale'
   | 'session' | 'network' | 'unknown' {
   const { code, message, status, name } = parts(error);
   const msg = message.toLowerCase();
@@ -48,6 +49,8 @@ export function settingsErrorKind(error: unknown):
     return 'forbidden';
   }
   if (msg.includes('room_in_use')) return 'room_in_use';
+  // 409 de ui_delete_waiter (#73): solo se borra personal dado de baja.
+  if (msg.includes('waiter_active')) return 'waiter_active';
   if (msg.includes('table_in_use')) return 'table_in_use';
   if (msg.includes('table_has_seated_reservation')) return 'table_seated';
   if (msg.includes('table_transition_rejected')) return 'table_stale';
@@ -55,7 +58,7 @@ export function settingsErrorKind(error: unknown):
       || code === '22P02' || code === '23514' || code === '23502') {
     return 'invalid';
   }
-  if (code === 'PT409') return 'room_in_use';
+  if (code === 'PT409' || status === 409) return 'in_use';
   if (code === 'PGRST301' || code === 'PGRST303' || status === 401 || msg.includes('jwt expired')
       || msg.includes('not authenticated')) {
     return 'session';
@@ -73,6 +76,8 @@ export function settingsErrorMessage(error: unknown, area: SettingsArea): string
     case 'forbidden': return FORBIDDEN[area] + OWNER_HINT;
     case 'invalid': return INVALID[area];
     case 'room_in_use': return 'No se puede eliminar el salón: tiene reservas o mesas ocupadas.';
+    case 'waiter_active': return WAITER_ACTIVE_MESSAGE;
+    case 'in_use': return 'No se puede eliminar porque está en uso.';
     case 'table_in_use': return 'La mesa está ocupada o tiene reservas pendientes.';
     case 'table_seated': return 'La mesa tiene una reserva sentada: termínala primero.';
     case 'table_stale': return 'La mesa ya no está en ese estado. Recarga el plano.';
