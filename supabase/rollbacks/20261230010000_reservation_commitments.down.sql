@@ -1,17 +1,41 @@
 -- Reversión de 20261230010000_reservation_commitments (#46 sobre main; antes 20261218000000 y 20261229040000).
 -- Archiva asignaciones y claves en rollback_archive, quita disparadores y vuelve a las funciones de main 64b2406
 -- (incluida ui_update_reservation de 20261229120000). Antes, detener los clientes que envían table_ids en ediciones.
+-- Repetible (issue 58): se puede revertir, reaplicar y volver a revertir con rollback_archive ya creado, y
+-- ejecutarla dos veces seguidas no falla. Cada ejecución archiva en tablas nuevas con sufijo de fecha y hora
+-- (rollback_archive.alloc_<AAAAMMDD_HHMMSS_us>, rollback_archive.requests_<…>, también sus índices); no borra
+-- archivos anteriores.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 CREATE SCHEMA IF NOT EXISTS rollback_archive; REVOKE ALL ON SCHEMA rollback_archive FROM PUBLIC, anon, authenticated;
-CREATE TABLE rollback_archive.alloc_20261230 AS SELECT id, assigned_tables, assigned_capacity FROM public.reservations;
-ALTER TABLE reservation_internal.requests SET SCHEMA rollback_archive;
-DROP TRIGGER guard_booking ON public.reservations;
-DROP TRIGGER protect_members ON public.table_group_members;
-DROP TRIGGER protect_group_delete ON public.table_groups;
-DROP FUNCTION public.guard_booking();
-DROP FUNCTION public.guard_membership();
-DROP TABLE reservation_internal.allocation_edits;
+DO $archive$
+DECLARE
+  sfx text := to_char(clock_timestamp(), 'YYYYMMDD_HH24MISS_US');
+  ix record;
+BEGIN
+  IF EXISTS (SELECT FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'reservations' AND column_name = 'assigned_tables') THEN
+    EXECUTE format('CREATE TABLE rollback_archive.%I AS SELECT id, assigned_tables, assigned_capacity FROM public.reservations',
+                   'alloc_' || sfx);
+    EXECUTE format('REVOKE ALL ON rollback_archive.%I FROM PUBLIC, anon, authenticated', 'alloc_' || sfx);
+  END IF;
+  IF to_regclass('reservation_internal.requests') IS NOT NULL THEN
+    -- Los índices (y la PK) viajan con la tabla: se renombran para no chocar con los de un archivo anterior.
+    FOR ix IN SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+              WHERE i.indrelid = 'reservation_internal.requests'::regclass LOOP
+      EXECUTE format('ALTER INDEX reservation_internal.%I RENAME TO %I', ix.relname, left(ix.relname, 30) || '_' || sfx);
+    END LOOP;
+    EXECUTE format('ALTER TABLE reservation_internal.requests RENAME TO %I', 'requests_' || sfx);
+    EXECUTE format('ALTER TABLE reservation_internal.%I SET SCHEMA rollback_archive', 'requests_' || sfx);
+    EXECUTE format('REVOKE ALL ON rollback_archive.%I FROM PUBLIC, anon, authenticated', 'requests_' || sfx);
+  END IF;
+END $archive$;
+DROP TRIGGER IF EXISTS guard_booking ON public.reservations;
+DROP TRIGGER IF EXISTS protect_members ON public.table_group_members;
+DROP TRIGGER IF EXISTS protect_group_delete ON public.table_groups;
+DROP FUNCTION IF EXISTS public.guard_booking();
+DROP FUNCTION IF EXISTS public.guard_membership();
+DROP TABLE IF EXISTS reservation_internal.allocation_edits;
 CREATE OR REPLACE FUNCTION assistant_table_candidates(
   p_date DATE,
   p_time TIME,
@@ -511,13 +535,13 @@ $$;
 REVOKE ALL ON FUNCTION public.ui_update_reservation(uuid, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ui_update_reservation(uuid, jsonb) TO authenticated;
 
-DROP FUNCTION reservation_internal.execute_request(jsonb,boolean);
-DROP FUNCTION reservation_internal.voice(jsonb);
-DROP FUNCTION reservation_internal.create_ui(jsonb);
-DROP FUNCTION reservation_internal.resolve_group(uuid,uuid,jsonb);
-DROP FUNCTION reservation_internal.validate_staff_refs(uuid,uuid,uuid);
-DROP SCHEMA reservation_internal;
-DROP INDEX public.reservations_active_desks;
-ALTER TABLE public.reservations DROP COLUMN assigned_tables, DROP COLUMN assigned_capacity;
+DROP FUNCTION IF EXISTS reservation_internal.execute_request(jsonb,boolean);
+DROP FUNCTION IF EXISTS reservation_internal.voice(jsonb);
+DROP FUNCTION IF EXISTS reservation_internal.create_ui(jsonb);
+DROP FUNCTION IF EXISTS reservation_internal.resolve_group(uuid,uuid,jsonb);
+DROP FUNCTION IF EXISTS reservation_internal.validate_staff_refs(uuid,uuid,uuid);
+DROP SCHEMA IF EXISTS reservation_internal;
+DROP INDEX IF EXISTS public.reservations_active_desks;
+ALTER TABLE public.reservations DROP COLUMN IF EXISTS assigned_tables, DROP COLUMN IF EXISTS assigned_capacity;
 NOTIFY pgrst, 'reload schema';
 COMMIT;
