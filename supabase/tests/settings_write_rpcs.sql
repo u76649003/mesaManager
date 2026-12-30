@@ -104,8 +104,58 @@ BEGIN
       '^true/false$');
   END LOOP;
   PERFORM pg_temp.check_that('G2 auxiliares de app_private no ejecutables por clientes',
-    (has_function_privilege('authenticated', 'app_private.staff_tenant()', 'EXECUTE')
+    (has_function_privilege('authenticated', 'app_private.tenant_public_columns()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'app_private.jsonb_only_keys(jsonb,text[])', 'EXECUTE'))::text, '^false$');
+
+  -- N · El camarero no escribe con ninguna RPC (H6): 42501 en todas.
+  FOREACH fn IN ARRAY ARRAY[
+    $q$SELECT public.ui_save_room(NULL, '{"name":"x"}')::text$q$,
+    format($q$SELECT public.ui_save_room(%L, '{"name":"x"}')::text$q$, f->>'room_a'),
+    format($q$SELECT public.ui_delete_room(%L)::text$q$, f->>'room_a'),
+    $q$SELECT public.ui_save_table_type(NULL, '{"name":"x","shape":"square","capacity":2}')::text$q$,
+    format($q$SELECT public.ui_save_table_type(%L, '{"capacity":2}')::text$q$, f->>'type_a'),
+    $q$SELECT public.ui_save_shift(NULL, '{"name":"x","start_time":"10:00","end_time":"11:00"}')::text$q$,
+    format($q$SELECT public.ui_save_shift(%L, '{"name":"x"}')::text$q$, f->>'shift_a'),
+    format($q$SELECT public.ui_delete_shift(%L)::text$q$, f->>'shift_a'),
+    $q$SELECT public.ui_upsert_waiter(NULL, '{"name":"x"}')::text$q$,
+    format($q$SELECT public.ui_upsert_waiter(%L, '{"is_active":false}')::text$q$, f->>'waiter_row_a'),
+    format($q$SELECT public.ui_delete_waiter(%L)::text$q$, f->>'waiter_row_a'),
+    $q$SELECT public.ui_update_tenant_integrations('{"assistant_name":"x"}')::text$q$] LOOP
+    got := pg_temp.scalar_as('authenticated', wa, fn);
+    PERFORM pg_temp.check_that('N1 camarero rechazado: ' || left(fn, 60), got, '^42501');
+  END LOOP;
+  PERFORM pg_temp.check_that('N1b nada cambió',
+    (SELECT count(*)::text FROM waiters WHERE id = (f->>'waiter_row_a')::uuid AND is_active) || '/' ||
+    (SELECT count(*)::text FROM shifts WHERE id = (f->>'shift_a')::uuid) || '/' ||
+    (SELECT count(*)::text FROM rooms WHERE tenant_id = (f->>'ta')::uuid), '^1/1/2$');
+
+  -- H · Secretos del restaurante (H2): nadie los lee con su sesión; ui_get_settings solo da booleanos.
+  UPDATE tenants SET smtp_pass = 'secreto-smtp', stripe_secret_key = 'sk_secreta', gemini_api_key = 'gem-secreta',
+                     google_access_token = 'tok-secreto', google_refresh_token = 'ref-secreto', smtp_host = 'smtp.example.test',
+                     smtp_user = 'u', stripe_publishable_key = 'pk_publica'
+  WHERE id = (f->>'ta')::uuid;
+  FOREACH fn IN ARRAY ARRAY['smtp_pass', 'stripe_secret_key', 'gemini_api_key', 'google_access_token', 'google_refresh_token'] LOOP
+    PERFORM pg_temp.check_that('H1 sin SELECT de ' || fn || ' para authenticated ni anon',
+      (has_column_privilege('authenticated', 'public.tenants', fn, 'SELECT') OR has_column_privilege('anon', 'public.tenants', fn, 'SELECT'))::text, '^false$');
+    got := pg_temp.scalar_as('authenticated', oa, format('SELECT %I::text FROM public.tenants LIMIT 1', fn));
+    PERFORM pg_temp.check_that('H2 owner no lee ' || fn, got, '^42501');
+    got := pg_temp.scalar_as('authenticated', wa, format('SELECT %I::text FROM public.tenants LIMIT 1', fn));
+    PERFORM pg_temp.check_that('H3 camarero no lee ' || fn, got, '^42501');
+  END LOOP;
+  got := pg_temp.scalar_as('authenticated', wa, $q$SELECT count(*)::text FROM (SELECT * FROM public.tenants) s$q$);
+  PERFORM pg_temp.check_that('H4 SELECT * sobre tenants rechazado', got, '^42501');
+  got := pg_temp.scalar_as('authenticated', wa, $q$SELECT name || '/' || smtp_host || '/' || stripe_publishable_key FROM public.tenants$q$);
+  PERFORM pg_temp.check_that('H5 camarero lee las columnas no secretas de su restaurante', got, '^Ficticio A/smtp.example.test/pk_publica$');
+  got := pg_temp.scalar_as('authenticated', ob, format($q$SELECT count(*)::text FROM public.tenants WHERE id = %L$q$, f->>'ta'));
+  PERFORM pg_temp.check_that('H6 owner B no ve el restaurante A', got, '^0$');
+  FOREACH fn IN ARRAY ARRAY[oa::text, wa::text] LOOP
+    got := pg_temp.scalar_as('authenticated', fn::uuid, $q$SELECT public.ui_get_settings()::text$q$);
+    PERFORM pg_temp.check_that('H7 ui_get_settings: booleanos y ningún secreto en claro',
+      CASE WHEN got ~ '(secreto|sk_secreta|gem-secreta|tok-secreto|ref-secreto)' THEN 'FUGA ' || got
+           ELSE substring(got from '"smtp_configured": (true|false)') || '/' || substring(got from '"stripe_configured": (true|false)') || '/' ||
+                substring(got from '"gemini_configured": (true|false)') END,
+      '^true/true/true$');
+  END LOOP;
   got := pg_temp.scalar_as('anon', NULL, $q$SELECT public.ui_save_room(NULL, '{"name":"x"}')::text$q$);
   PERFORM pg_temp.check_that('G3 anon no puede llamar', got, '^42501');
 
@@ -195,14 +245,16 @@ BEGIN
   got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_delete_shift(%L)::text$q$, shift_new));
   PERFORM pg_temp.check_that('S5 owner A borra turno', got, shift_new);
 
-  -- W · Personal: cualquier miembro activo del restaurante.
-  waiter_new := pg_temp.scalar_as('authenticated', wa,
+  -- W · Personal: owner y manager (H6: el camarero solo lee; ver N1).
+  waiter_new := pg_temp.scalar_as('authenticated', ma,
     $q$SELECT public.ui_upsert_waiter(NULL, '{"name":" Carla ","phone":"600000000","color":"#6366f1"}')::text$q$);
-  PERFORM pg_temp.check_that('W1 camarero A da de alta personal', waiter_new, '^[0-9a-f-]{36}$');
+  PERFORM pg_temp.check_that('W1 manager A da de alta personal', waiter_new, '^[0-9a-f-]{36}$');
   PERFORM pg_temp.check_that('W1b en A y con nombre limpio',
     (SELECT tenant_id::text || '/' || name || '/' || is_active FROM waiters WHERE id = waiter_new::uuid), '^' || (f->>'ta') || '/Carla/true$');
-  got := pg_temp.scalar_as('authenticated', wa, format($q$SELECT public.ui_upsert_waiter(%L, '{"is_active":false}')::text$q$, waiter_new));
-  PERFORM pg_temp.check_that('W2 baja lógica (Android)', got, waiter_new);
+  got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_upsert_waiter(%L, '{"is_active":false}')::text$q$, waiter_new));
+  PERFORM pg_temp.check_that('W2 baja lógica (Android) por owner', got, waiter_new);
+  got := pg_temp.scalar_as('authenticated', wa, $q$SELECT count(*)::text FROM public.waiters$q$);
+  PERFORM pg_temp.check_that('W2b el camarero sigue leyendo el personal', got, '^[1-9]');
   got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_upsert_waiter(%L, '{"name":"Robo"}')::text$q$, f->>'waiter_row_b'));
   PERFORM pg_temp.check_that('W3 owner A no edita personal de B', got, '^42501');
   got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_delete_waiter(%L)::text$q$, f->>'waiter_row_b'));

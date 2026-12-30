@@ -133,10 +133,15 @@ async function main() {
   await ok('AJ15 asistente de voz: nombre (saveAssistantConfiguration)', () => rpc.updateTenantIntegrations(managerA, { assistant_name: 'Pepa', assistant_enabled: true }));
 
   // ---------------- Personal (/dashboard/staff y Android Equipo) ----------------
-  const w1 = await ok('PE1 camarero da de alta personal', () => rpc.saveWaiter(waiterA, null,
+  await expectError('PE0 camarero no da de alta personal (H6)', rpc.saveWaiter(waiterA, null, { name: 'No' }), '42501');
+  const w1 = await ok('PE1 manager da de alta personal', () => rpc.saveWaiter(managerA, null,
     { name: 'Carla', phone: null, email: null, color: '#6366f1', is_active: true }));
   await ok('PE2 editar personal', () => rpc.saveWaiter(ownerA, w1, { name: 'Carla R.', phone: '600', email: null, color: '#6366f1', is_active: true }));
-  await ok('PE3 baja lógica (Android)', () => rpc.saveWaiter(waiterA, w1, { is_active: false }));
+  await expectError('PE2b camarero no edita personal', rpc.saveWaiter(waiterA, w1, { name: 'x' }), '42501');
+  await expectError('PE2c camarero no borra personal', rpc.deleteWaiter(waiterA, w1), '42501');
+  const { data: seen, error: seenErr } = await waiterA.from('waiters').select('id,name').eq('id', w1);
+  check('PE2d camarero sigue leyendo el personal', !seenErr && seen?.length === 1, seenErr?.message);
+  await ok('PE3 baja lógica (Android)', () => rpc.saveWaiter(managerA, w1, { is_active: false }));
   await expectError('PE4 owner B no edita personal de A', rpc.saveWaiter(ownerB, w1, { name: 'x' }), '42501');
   await expectError('PE5 owner B no borra personal de A', rpc.deleteWaiter(ownerB, w1), '42501');
   await ok('PE6 borrar personal (web)', () => rpc.deleteWaiter(ownerA, w1));
@@ -182,6 +187,23 @@ async function main() {
   }
   check('IM3 tres mesas importadas', imported === 3, String(imported));
   await expectError('IM4 camarero no importa', rpc.saveRoom(waiterA, null, { name: 'x' }), '42501');
+
+  // ---------------- Secretos del restaurante (H2) ----------------
+  await admin.from('tenants').update({ smtp_pass: 'secreto-e2e', stripe_secret_key: 'sk_e2e', gemini_api_key: 'gem-e2e',
+    google_refresh_token: 'ref-e2e', smtp_host: 'smtp.example.test', smtp_user: 'u@example.test' }).eq('id', ta);
+  for (const [who, client] of [['owner', ownerA], ['camarero', waiterA]]) {
+    for (const col of ['smtp_pass', 'stripe_secret_key', 'gemini_api_key', 'google_access_token', 'google_refresh_token']) {
+      await expectError(`SE1 ${who} no lee ${col}`, client.from('tenants').select(col).eq('id', ta), '42501');
+    }
+    await expectError(`SE2 ${who}: select('*') sobre tenants rechazado`, client.from('tenants').select('*').eq('id', ta), '42501');
+    const { data: pub, error: pubErr } = await client.from('tenants').select('name, smtp_host, assistant_name').eq('id', ta).single();
+    check(`SE3 ${who} lee columnas no secretas`, !pubErr && pub?.smtp_host === 'smtp.example.test', pubErr?.message);
+    const { data: flags, error: flagsErr } = await client.rpc('ui_get_settings');
+    const text = JSON.stringify(flags || {});
+    check(`SE4 ${who}: ui_get_settings da booleanos y ningún secreto`,
+      !flagsErr && flags?.smtp_configured === true && flags?.stripe_configured === true && flags?.gemini_configured === true
+        && !/secreto-e2e|sk_e2e|gem-e2e|ref-e2e/.test(text), flagsErr?.message || text);
+  }
 
   // ---------------- Vía directa cerrada ----------------
   if (GATE === 'after') {
