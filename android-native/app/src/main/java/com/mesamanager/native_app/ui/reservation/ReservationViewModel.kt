@@ -66,12 +66,9 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 rooms.value = floorRepo.getRooms()
-                tables.value = floorRepo.getAllTables()
+                tables.value = floorRepo.getReservationTables()
+                selectTables(selectedTableIds.value)
                 shifts.value = floorRepo.getShifts()
-                val preselected = tables.value.find { it.id == selectedTableIds.value.firstOrNull() }
-                if (selectedRoomId.value.isEmpty()) {
-                    selectedRoomId.value = preselected?.room_id ?: rooms.value.firstOrNull()?.id.orEmpty()
-                }
             } catch (_: Exception) {
                 uiState.value = ReservationUiState.Error("No se pudieron cargar las mesas.")
             }
@@ -80,16 +77,32 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
 
     fun prefill(date: String, tableIds: List<String> = emptyList()) {
         selectedDate.value = date
-        selectedTableIds.value = tableIds
-        if (tableIds.isNotEmpty()) {
-            val room = tables.value.find { it.id == tableIds[0] }?.room_id ?: ""
-            if (room.isNotEmpty()) selectedRoomId.value = room
+        selectTables(tableIds)
+    }
+
+    fun selectRoom(id: String) {
+        val next = TableSelection(selectedRoomId.value, selectedTableIds.value, partySize.value).inRoom(id)
+        selectedRoomId.value = next.room
+        selectedTableIds.value = next.ids
+    }
+
+    private fun selectTables(ids: List<String>) {
+        if (tables.value.isEmpty()) {
+            selectedTableIds.value = ids
+            if (selectedRoomId.value.isEmpty()) selectedRoomId.value = rooms.value.firstOrNull()?.id.orEmpty()
+            return
         }
+        val selection = resolveTables(tables.value, ids, selectedRoomId.value.ifEmpty {
+            rooms.value.firstOrNull()?.id.orEmpty()
+        }, partySize.value)
+        selectedRoomId.value = selection.room
+        selectedTableIds.value = selection.ids
+        partySize.value = selection.people
     }
 
     fun toggleTable(id: String) {
         val current = selectedTableIds.value
-        selectedTableIds.value = if (current.contains(id)) current - id else current + id
+        selectTables(if (id in current) current - id else current + id)
     }
 
     fun save() {
@@ -186,4 +199,19 @@ sealed class ReservationUiState {
     /** 409: la clave ya creó una reserva con los datos anteriores. */
     data class KeyReused(val slot: String, val intentId: String) : ReservationUiState()
     data class Error(val message: String) : ReservationUiState()
+}
+
+internal val Table.places: Int get() = capacity ?: table_type?.capacity ?: 4
+
+internal data class TableSelection(val room: String, val ids: List<String>, val people: Int) {
+    fun inRoom(id: String) = if (room == id) this else copy(room = id, ids = emptyList())
+}
+
+internal fun resolveTables(tables: List<Table>, ids: List<String>, room: String, people: Int): TableSelection {
+    val byId = tables.associateBy { it.id }
+    val selected = ids.distinct().mapNotNull(byId::get)
+    val zone = selected.firstOrNull()?.room_id ?: room
+    val inZone = selected.filter { it.room_id == zone }
+    val capacity = inZone.sumOf { it.places }
+    return TableSelection(zone, inZone.map { it.id }, if (capacity > 0) capacity else people)
 }
