@@ -1,8 +1,8 @@
-######## [01:17:50] INICIO ensayo plan B
+######## [12:26:25] INICIO plan B (main ae27855 + PR #77 4da91f1): grabar verificar
 
-######## [01:17:52] FASE grabar: huellas esperadas a partir de la base remota emulada
-release B: 33 migraciones (main 64b2406, #54 f2a5714, #55 1774fe1)
-suites: commitments.sql create_reservation_tables.sql floor_editor.sql reservations_rpc_only.sql service_read.sql service_role_grants.sql table_groups_grants.sql table_status.sql tenant_isolation.sql ui_settings.sql update_reservation.sql web_form_read.sql 
+######## [12:26:26] FASE grabar: huellas esperadas a partir de la base remota emulada
+release B: 36 migraciones de main 4da91f117a011886ad73a8ada13d91d15853e38f
+suites: commitments.sql create_reservation_tables.sql floor_editor.sql reservations_rpc_only.sql service_read.sql service_role_grants.sql settings_write_rpcs.sql table_groups_grants.sql table_status.sql tenant_isolation.sql ui_settings.sql update_reservation.sql web_form_read.sql 
 NOTICE:  constraint "tenants_assistant_name_length" of relation "tenants" does not exist, skipping
 NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
 NOTICE:  column "assistant_name" of relation "tenants" already exists, skipping
@@ -11,140 +11,168 @@ NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
 NOTICE:  constraint "tenants_bizum_phone_length" of relation "tenants" does not exist, skipping
 NOTICE:  constraint "tenants_bizum_name_length" of relation "tenants" does not exist, skipping
 base remota emulada: 8 versiones registradas
-[2026-12-30T01:28:29Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T01:31:48Z] == S01 · Reparar el registro: 9 versiones presentes sin registrar
-[2026-12-30T01:32:42Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|8 
-[2026-12-30T01:34:07Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
-[2026-12-30T01:34:07Z]   tiempos: acción 64762 ms · huellas 70459 ms
-[2026-12-30T01:34:34Z] == S02 · Marcador #42 (ya registrado en remoto; solo se comprueba)
-[2026-12-30T01:35:09Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
-[2026-12-30T01:36:11Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
-[2026-12-30T01:36:11Z]   tiempos: acción 8097 ms · huellas 85894 ms
-[2026-12-30T01:36:28Z] == S03 · tenants.gemini_api_key
-[2026-12-30T01:37:23Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
-[2026-12-30T01:39:34Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 
-[2026-12-30T01:39:34Z]   tiempos: acción 112790 ms · huellas 71323 ms
-[2026-12-30T01:39:40Z] == S04 · service_read
-[2026-12-30T01:40:03Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 
-[2026-12-30T01:41:58Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 
-[2026-12-30T01:41:58Z]   tiempos: acción 73141 ms · huellas 60646 ms
-[2026-12-30T01:42:05Z] == S05 · reservation_transitions
-[2026-12-30T01:42:34Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 
-[2026-12-30T01:45:00Z]   huella post registrada: acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 
-[2026-12-30T01:45:00Z]   tiempos: acción 102519 ms · huellas 71438 ms
-[2026-12-30T01:45:05Z] == S06 · ui_set_table_status
-[2026-12-30T01:45:50Z]   huella pre registrada: acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 
-[2026-12-30T01:47:10Z]   huella post registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 
-[2026-12-30T01:47:10Z]   tiempos: acción 48750 ms · huellas 74785 ms
-[2026-12-30T01:47:16Z] == S07 · web_form_read_grants
-[2026-12-30T01:47:53Z]   huella pre registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 
-[2026-12-30T01:49:36Z]   huella post registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 
-[2026-12-30T01:49:36Z]   tiempos: acción 77343 ms · huellas 59513 ms
-[2026-12-30T01:49:40Z] == S08 · ui_settings
-[2026-12-30T01:50:05Z]   huella pre registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 
-[2026-12-30T01:51:20Z]   huella post registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 
-[2026-12-30T01:51:20Z]   tiempos: acción 52863 ms · huellas 45433 ms
-[2026-12-30T01:51:36Z] == S09 · ui_settings parcial
-[2026-12-30T01:52:06Z]   huella pre registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 
-[2026-12-30T01:53:28Z]   huella post registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 
-[2026-12-30T01:53:28Z]   tiempos: acción 56885 ms · huellas 53485 ms
-[2026-12-30T01:53:40Z] == S10 · #30 aislamiento de restaurantes
-[2026-12-30T01:53:56Z]   huella pre registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 
-[2026-12-30T01:55:17Z]   huella post registrada: acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 
-[2026-12-30T01:55:17Z]   tiempos: acción 57428 ms · huellas 37507 ms
-[2026-12-30T01:55:27Z] == S11 · #35 grants de unir mesas
-[2026-12-30T01:56:02Z]   huella pre registrada: acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 
-[2026-12-30T01:57:22Z]   huella post registrada: acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 
-[2026-12-30T01:57:22Z]   tiempos: acción 62610 ms · huellas 50802 ms
-[2026-12-30T01:57:30Z] == S12 · #37 service_role
-[2026-12-30T01:57:49Z]   huella pre registrada: acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 
-[2026-12-30T01:59:36Z]   huella post registrada: acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 
-[2026-12-30T01:59:36Z]   tiempos: acción 74837 ms · huellas 49914 ms
-[2026-12-30T01:59:40Z] == S13 · #43 RPC del editor del plano
-[2026-12-30T02:00:04Z]   huella pre registrada: acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 
-[2026-12-30T02:01:42Z]   huella post registrada: acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 
-[2026-12-30T02:01:42Z]   tiempos: acción 79241 ms · huellas 40850 ms
-[2026-12-30T02:01:47Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
-[2026-12-30T02:02:11Z]   huella pre registrada: acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 
-[2026-12-30T02:03:58Z]   huella post registrada: acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 
-[2026-12-30T02:03:58Z]   tiempos: acción 75008 ms · huellas 54432 ms
-[2026-12-30T02:04:21Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
-[2026-12-30T02:04:58Z]   huella pre registrada: acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 
-[2026-12-30T02:06:44Z]   huella post registrada: acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 
-[2026-12-30T02:06:44Z]   tiempos: acción 78003 ms · huellas 62611 ms
-[2026-12-30T02:06:49Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
-[2026-12-30T02:07:28Z]   huella pre registrada: acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 
-[2026-12-30T02:09:37Z]   huella post registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 
-[2026-12-30T02:09:37Z]   tiempos: acción 95593 ms · huellas 64864 ms
-[2026-12-30T02:09:46Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
-[2026-12-30T02:10:16Z]   huella pre registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 
-[2026-12-30T02:12:22Z]   huella post registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 
-[2026-12-30T02:12:22Z]   tiempos: acción 97755 ms · huellas 55778 ms
-[2026-12-30T02:12:27Z] == S18 · revoke_tables_write (SOLO con la web nueva desplegada)
-[2026-12-30T02:12:41Z]   huella pre registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 
-[2026-12-30T02:13:55Z]   huella post registrada: acl|119 policies|32 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|33 
-[2026-12-30T02:13:55Z]   tiempos: acción 54780 ms · huellas 32130 ms
-[2026-12-30T02:14:04Z] Ventana terminada en 2555 s.
-[2026-12-30T02:14:11Z] huellas esperadas escritas en /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt
-[2026-12-30T02:15:36Z]   S18 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
-[2026-12-30T02:16:03Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (288 líneas)
-[2026-12-30T02:16:03Z] Plan:
-[2026-12-30T02:16:04Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
-[2026-12-30T02:16:04Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
-[2026-12-30T02:16:04Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
-[2026-12-30T02:16:04Z]   S04 [apply] 20261215000000 service_read
-[2026-12-30T02:16:04Z]   S05 [apply] 20261215010000 reservation_transitions
-[2026-12-30T02:16:04Z]   S06 [apply] 20261216000000 ui_set_table_status
-[2026-12-30T02:16:05Z]   S07 [apply] 20261216100000 web_form_read_grants
-[2026-12-30T02:16:05Z]   S08 [apply] 20261217000000 ui_settings
-[2026-12-30T02:16:05Z]   S09 [apply] 20261217010000 ui_settings parcial
-[2026-12-30T02:16:05Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
-[2026-12-30T02:16:05Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
-[2026-12-30T02:16:05Z]   S12 [apply] 20261229030000 #37 service_role
-[2026-12-30T02:16:06Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
-[2026-12-30T02:16:06Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
-[2026-12-30T02:16:06Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
-[2026-12-30T02:16:06Z]   S16 [apply] 20261230010000 #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
-[2026-12-30T02:16:07Z]   S17 [apply] 20261230020000 #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
-[2026-12-30T02:16:07Z]   S18 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
-[2026-12-30T02:16:07Z] Comprobación terminada sin conectar a ninguna base de datos.
-[2026-12-30T02:16:09Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:17:29Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (288 líneas)
-[2026-12-30T02:17:39Z] == Revertir S18 con audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql
-[2026-12-30T02:20:15Z]   huella rev registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 
-[2026-12-30T02:20:23Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:21:45Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (296 líneas)
-[2026-12-30T02:22:14Z] == Revertir S17 con audit/runbook/rollbacks/20261230020000_ui_create_reservation_tables.down.sql
-[2026-12-30T02:23:49Z]   huella rev registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 
-[2026-12-30T02:23:57Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:25:17Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (304 líneas)
-[2026-12-30T02:25:35Z] == Revertir S16 con audit/runbook/rollbacks/20261230010000_reservation_commitments.down.sql
-[2026-12-30T02:28:14Z]   huella rev registrada: acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 
-[2026-12-30T02:28:27Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:29:57Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (312 líneas)
-[2026-12-30T02:30:08Z] == Revertir S15 con supabase/rollbacks/20261229130000_ui_delete_reservation.down.sql
-[2026-12-30T02:32:17Z]   huella rev registrada: acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 
-[2026-12-30T02:32:25Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:33:59Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (320 líneas)
-[2026-12-30T02:34:14Z] == Revertir S14 con supabase/rollbacks/20261229120000_ui_update_reservation.down.sql
-[2026-12-30T02:37:19Z]   huella rev registrada: acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 
-[2026-12-30T02:37:21Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:38:59Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (328 líneas)
-[2026-12-30T02:39:13Z] == Revertir S13 con supabase/rollbacks/20261229100000_ui_floor_editor_rpcs.down.sql
-[2026-12-30T02:40:58Z]   huella rev registrada: acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 
-[2026-12-30T02:41:00Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:42:31Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (336 líneas)
-[2026-12-30T02:42:39Z] == Revertir S12 con supabase/rollbacks/20261229030000_service_role_grants.down.sql
-[2026-12-30T02:44:20Z]   huella rev registrada: acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 
-[2026-12-30T02:44:24Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:45:40Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (344 líneas)
-[2026-12-30T02:45:48Z] == Revertir S11 con supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql
-[2026-12-30T02:48:00Z]   huella rev registrada: acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 
-[2026-12-30T02:48:06Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:50:35Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (352 líneas)
-[2026-12-30T02:51:07Z] == Revertir S10 con supabase/rollbacks/20261229000000_tenant_isolation_hardening.down.sql
-[2026-12-30T02:54:18Z]   huella rev registrada: acl|104 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|2 history|24 
+[2026-12-30T12:29:13Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T12:30:36Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (328 líneas)
+[2026-12-30T12:30:43Z] == S01 · Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-30T12:30:54Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|8 
+[2026-12-30T12:31:22Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
+[2026-12-30T12:31:22Z]   tiempos: acción 15818 ms · huellas 22133 ms
+[2026-12-30T12:31:26Z] == S02 · Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-30T12:31:45Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
+[2026-12-30T12:32:10Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
+[2026-12-30T12:32:10Z]   tiempos: acción 3250 ms · huellas 39353 ms
+[2026-12-30T12:32:14Z] == S03 · tenants.gemini_api_key
+[2026-12-30T12:32:32Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 
+[2026-12-30T12:33:32Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 
+[2026-12-30T12:33:32Z]   tiempos: acción 42288 ms · huellas 34197 ms
+[2026-12-30T12:33:39Z] == S04 · service_read
+[2026-12-30T12:33:51Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 
+[2026-12-30T12:34:43Z]   huella post registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 
+[2026-12-30T12:34:44Z]   tiempos: acción 39258 ms · huellas 23566 ms
+[2026-12-30T12:34:48Z] == S05 · reservation_transitions
+[2026-12-30T12:35:07Z]   huella pre registrada: acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 
+[2026-12-30T12:36:04Z]   huella post registrada: acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 
+[2026-12-30T12:36:04Z]   tiempos: acción 30081 ms · huellas 44240 ms
+[2026-12-30T12:36:11Z] == S06 · ui_set_table_status
+[2026-12-30T12:36:30Z]   huella pre registrada: acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 
+[2026-12-30T12:37:10Z]   huella post registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 
+[2026-12-30T12:37:10Z]   tiempos: acción 29574 ms · huellas 27514 ms
+[2026-12-30T12:37:15Z] == S07 · web_form_read_grants
+[2026-12-30T12:37:27Z]   huella pre registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 
+[2026-12-30T12:38:22Z]   huella post registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 
+[2026-12-30T12:38:22Z]   tiempos: acción 37031 ms · huellas 28354 ms
+[2026-12-30T12:38:26Z] == S08 · ui_settings
+[2026-12-30T12:38:45Z]   huella pre registrada: acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 
+[2026-12-30T12:39:33Z]   huella post registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 
+[2026-12-30T12:39:33Z]   tiempos: acción 37142 ms · huellas 28830 ms
+[2026-12-30T12:39:40Z] == S09 · ui_settings parcial
+[2026-12-30T12:39:52Z]   huella pre registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 
+[2026-12-30T12:40:41Z]   huella post registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 
+[2026-12-30T12:40:41Z]   tiempos: acción 24193 ms · huellas 35037 ms
+[2026-12-30T12:40:44Z] == S10 · #30 aislamiento de restaurantes
+[2026-12-30T12:41:07Z]   huella pre registrada: acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 
+[2026-12-30T12:41:56Z]   huella post registrada: acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 
+[2026-12-30T12:41:56Z]   tiempos: acción 29890 ms · huellas 35023 ms
+[2026-12-30T12:42:00Z] == S11 · #35 grants de unir mesas
+[2026-12-30T12:42:17Z]   huella pre registrada: acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 
+[2026-12-30T12:43:01Z]   huella post registrada: acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 
+[2026-12-30T12:43:01Z]   tiempos: acción 33733 ms · huellas 25862 ms
+[2026-12-30T12:43:04Z] == S12 · #37 service_role
+[2026-12-30T12:43:27Z]   huella pre registrada: acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 
+[2026-12-30T12:44:16Z]   huella post registrada: acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 
+[2026-12-30T12:44:16Z]   tiempos: acción 33057 ms · huellas 31864 ms
+[2026-12-30T12:44:26Z] == S13 · #43 RPC del editor del plano
+[2026-12-30T12:44:36Z]   huella pre registrada: acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 
+[2026-12-30T12:45:19Z]   huella post registrada: acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 
+[2026-12-30T12:45:20Z]   tiempos: acción 33881 ms · huellas 19039 ms
+[2026-12-30T12:45:28Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-30T12:45:37Z]   huella pre registrada: acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 
+[2026-12-30T12:46:21Z]   huella post registrada: acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 
+[2026-12-30T12:46:21Z]   tiempos: acción 29633 ms · huellas 22637 ms
+[2026-12-30T12:46:24Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-30T12:46:41Z]   huella pre registrada: acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 
+[2026-12-30T12:47:18Z]   huella post registrada: acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 
+[2026-12-30T12:47:18Z]   tiempos: acción 28663 ms · huellas 23461 ms
+[2026-12-30T12:47:21Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T12:47:29Z]   huella pre registrada: acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 
+[2026-12-30T12:47:54Z]   huella post registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 
+[2026-12-30T12:47:55Z]   tiempos: acción 16816 ms · huellas 15680 ms
+[2026-12-30T12:47:58Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T12:48:06Z]   huella pre registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 
+[2026-12-30T12:48:32Z]   huella post registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 
+[2026-12-30T12:48:32Z]   tiempos: acción 17076 ms · huellas 15992 ms
+[2026-12-30T12:48:35Z] == S18 · #62 RPC de ajustes, personal, plano e importador (no retira nada)
+[2026-12-30T12:48:43Z]   huella pre registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 
+[2026-12-30T12:49:15Z]   huella post registrada: acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 
+[2026-12-30T12:49:15Z]   tiempos: acción 23061 ms · huellas 16568 ms
+[2026-12-30T12:49:18Z] == S19 · #77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+[2026-12-30T12:49:28Z]   huella pre registrada: acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 
+[2026-12-30T12:50:10Z]   huella post registrada: acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 
+[2026-12-30T12:50:10Z]   tiempos: acción 32744 ms · huellas 18140 ms
+[2026-12-30T12:50:14Z] == S20 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T12:50:27Z]   huella pre registrada: acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 
+[2026-12-30T12:51:21Z]   huella post registrada: acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 
+[2026-12-30T12:51:21Z]   tiempos: acción 44267 ms · huellas 21708 ms
+[2026-12-30T12:51:24Z] == S21 · #63 revoke de escrituras directas de authenticated (SOLO con la web y el Android de #62 desplegados)
+[2026-12-30T12:51:34Z]   huella pre registrada: acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 
+[2026-12-30T12:52:11Z]   huella post registrada: acl|174 policies|32 functions|44 secdef|33 columns|57 triggers|10 schemas|3 history|36 
+[2026-12-30T12:52:11Z]   tiempos: acción 26074 ms · huellas 18934 ms
+[2026-12-30T12:52:14Z] Ventana terminada en 1294 s.
+[2026-12-30T12:52:14Z] huellas esperadas escritas en /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt
+[2026-12-30T12:52:52Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-30T12:52:52Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-30T12:52:52Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-30T12:52:52Z]   S04 [apply] 20261215000000 service_read
+[2026-12-30T12:52:52Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-30T12:52:52Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-30T12:52:53Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-30T12:52:53Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-30T12:52:53Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-30T12:52:53Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-30T12:52:53Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-30T12:52:53Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-30T12:52:53Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-30T12:52:53Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-30T12:52:53Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-30T12:52:53Z]   S16 [apply] 20261230010000 #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T12:52:53Z]   S17 [apply] 20261230020000 #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T12:52:53Z]   S18 [apply] 20261230030000 #62 RPC de ajustes, personal, plano e importador (no retira nada)
+[2026-12-30T12:52:54Z]   S19 [apply] 20261230050000 #77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+[2026-12-30T12:52:54Z]   S20 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T12:52:54Z]   S21 [gated] 20261230040000 #63 revoke de escrituras directas de authenticated (SOLO con la web y el Android de #62 desplegados)
+[2026-12-30T12:52:54Z] Comprobación terminada sin conectar a ninguna base de datos.
+[2026-12-30T12:52:55Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T12:53:29Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (336 líneas)
+[2026-12-30T12:53:34Z] == Revertir S21 con supabase/rollbacks/20261230040000_revoke_authenticated_writes.down.sql
+[2026-12-30T12:54:16Z]   huella rev registrada: acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 
+[2026-12-30T12:54:17Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T12:54:49Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (344 líneas)
+[2026-12-30T12:54:54Z] == Revertir S20 con audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql
+[2026-12-30T12:55:33Z]   huella rev registrada: acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 
+[2026-12-30T12:55:39Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T12:56:11Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (352 líneas)
+[2026-12-30T12:56:16Z] == Revertir S19 con supabase/rollbacks/20261230050000_ui_delete_waiter_inactive.down.sql
+[2026-12-30T12:56:59Z]   huella rev registrada: acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 
+[2026-12-30T12:57:01Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T12:57:38Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
+[2026-12-30T12:57:43Z] == Revertir S18 con supabase/rollbacks/20261230030000_ui_settings_write_rpcs.down.sql
+[2026-12-30T12:58:22Z]   huella rev registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 
+[2026-12-30T12:58:23Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T12:58:54Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (368 líneas)
+[2026-12-30T12:58:59Z] == Revertir S17 con supabase/rollbacks/20261230020000_ui_create_reservation_tables.down.sql
+[2026-12-30T12:59:42Z]   huella rev registrada: acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 
+[2026-12-30T12:59:43Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:00:15Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (376 líneas)
+[2026-12-30T13:00:20Z] == Revertir S16 con supabase/rollbacks/20261230010000_reservation_commitments.down.sql
+[2026-12-30T13:01:13Z]   huella rev registrada: acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 
+[2026-12-30T13:01:14Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:01:45Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (384 líneas)
+[2026-12-30T13:01:50Z] == Revertir S15 con supabase/rollbacks/20261229130000_ui_delete_reservation.down.sql
+[2026-12-30T13:02:28Z]   huella rev registrada: acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 
+[2026-12-30T13:02:29Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:03:08Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (392 líneas)
+[2026-12-30T13:03:17Z] == Revertir S14 con supabase/rollbacks/20261229120000_ui_update_reservation.down.sql
+[2026-12-30T13:03:55Z]   huella rev registrada: acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 
+[2026-12-30T13:03:57Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:04:30Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (400 líneas)
+[2026-12-30T13:04:35Z] == Revertir S13 con supabase/rollbacks/20261229100000_ui_floor_editor_rpcs.down.sql
+[2026-12-30T13:05:11Z]   huella rev registrada: acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 
+[2026-12-30T13:05:13Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:05:45Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (408 líneas)
+[2026-12-30T13:05:50Z] == Revertir S12 con supabase/rollbacks/20261229030000_service_role_grants.down.sql
+[2026-12-30T13:06:26Z]   huella rev registrada: acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 
+[2026-12-30T13:06:27Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:07:04Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (416 líneas)
+[2026-12-30T13:07:09Z] == Revertir S11 con supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql
+[2026-12-30T13:07:56Z]   huella rev registrada: acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 
+[2026-12-30T13:07:57Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:08:29Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (424 líneas)
+[2026-12-30T13:08:34Z] == Revertir S10 con supabase/rollbacks/20261229000000_tenant_isolation_hardening.down.sql
+[2026-12-30T13:09:08Z]   huella rev registrada: acl|104 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|2 history|24 
 reversiones cuya huella difiere de la pre del paso:
+  S21 rev = pre
+  S20 rev = pre
+  S19 rev = pre
   S18 rev = pre
   S17 rev = pre
   S16 rev = pre
@@ -163,9 +191,9 @@ reversiones cuya huella difiere de la pre del paso:
       ---
       > schemas|84dac705da40b08d58a0caaee0bdeaf7|2
 
-######## [02:54:40] FASE verificar: desde cero, comparando con las huellas esperadas, con suites tras cada paso
-release B: 33 migraciones (main 64b2406, #54 f2a5714, #55 1774fe1)
-suites: commitments.sql create_reservation_tables.sql floor_editor.sql reservations_rpc_only.sql service_read.sql service_role_grants.sql table_groups_grants.sql table_status.sql tenant_isolation.sql ui_settings.sql update_reservation.sql web_form_read.sql 
+######## [13:09:12] FASE verificar: desde cero, comparando con las huellas esperadas, con suites tras cada paso
+release B: 36 migraciones de main 4da91f117a011886ad73a8ada13d91d15853e38f
+suites: commitments.sql create_reservation_tables.sql floor_editor.sql reservations_rpc_only.sql service_read.sql service_role_grants.sql settings_write_rpcs.sql table_groups_grants.sql table_status.sql tenant_isolation.sql ui_settings.sql update_reservation.sql web_form_read.sql 
 NOTICE:  constraint "tenants_assistant_name_length" of relation "tenants" does not exist, skipping
 NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
 NOTICE:  column "assistant_name" of relation "tenants" already exists, skipping
@@ -175,194 +203,239 @@ NOTICE:  constraint "tenants_bizum_phone_length" of relation "tenants" does not 
 NOTICE:  constraint "tenants_bizum_name_length" of relation "tenants" does not exist, skipping
 base remota emulada: 8 versiones registradas
 datos: 1 tenants, 2 mesas, 2 reservas, 1 camareros
-[2026-12-30T02:57:47Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T02:58:53Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T02:59:07Z] == S01 · Reparar el registro: 9 versiones presentes sin registrar
-[2026-12-30T02:59:32Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|8 )
-[2026-12-30T03:00:41Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
-[2026-12-30T03:00:41Z]   tiempos: acción 40282 ms · huellas 50938 ms
-[2026-12-30T03:01:16Z]   hook tras S01 en 34181 ms
-[2026-12-30T03:01:23Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:01:25Z] == S03 · tenants.gemini_api_key
-[2026-12-30T03:01:46Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
-[2026-12-30T03:02:57Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
-[2026-12-30T03:02:57Z]   tiempos: acción 57849 ms · huellas 27242 ms
-[2026-12-30T03:03:08Z]   hook tras S03 en 10338 ms
-[2026-12-30T03:03:20Z] == S04 · service_read
-[2026-12-30T03:03:40Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
-[2026-12-30T03:04:58Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
-[2026-12-30T03:04:58Z]   tiempos: acción 21770 ms · huellas 73607 ms
-[2026-12-30T03:05:21Z]   hook tras S04 en 18439 ms
-[2026-12-30T03:05:26Z] == S05 · reservation_transitions
-[2026-12-30T03:05:43Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
-[2026-12-30T03:06:52Z]   huella post = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
-[2026-12-30T03:06:52Z]   tiempos: acción 56134 ms · huellas 28369 ms
-[2026-12-30T03:07:07Z]   hook tras S05 en 14429 ms
-[2026-12-30T03:07:12Z] == S06 · ui_set_table_status
-[2026-12-30T03:07:29Z]   huella pre = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
-[2026-12-30T03:08:19Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
-[2026-12-30T03:08:19Z]   tiempos: acción 35345 ms · huellas 30331 ms
-[2026-12-30T03:08:26Z]   hook tras S06 en 6699 ms
-[2026-12-30T03:08:36Z] == S07 · web_form_read_grants
-[2026-12-30T03:08:53Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
-[2026-12-30T03:09:40Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
-[2026-12-30T03:09:40Z]   tiempos: acción 36328 ms · huellas 25965 ms
-[2026-12-30T03:09:53Z]   hook tras S07 en 13041 ms
-[2026-12-30T03:09:57Z] == S08 · ui_settings
-[2026-12-30T03:10:15Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
-[2026-12-30T03:11:15Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
-[2026-12-30T03:11:15Z]   tiempos: acción 41058 ms · huellas 35457 ms
-[2026-12-30T03:11:24Z]   hook tras S08 en 8329 ms
-[2026-12-30T03:11:28Z] == S09 · ui_settings parcial
-[2026-12-30T03:11:43Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
-[2026-12-30T03:12:40Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
-[2026-12-30T03:12:40Z]   tiempos: acción 47070 ms · huellas 23194 ms
-[2026-12-30T03:13:04Z]   hook tras S09 en 23503 ms
-[2026-12-30T03:13:11Z] == S10 · #30 aislamiento de restaurantes
-[2026-12-30T03:13:24Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
-[2026-12-30T03:14:55Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
-[2026-12-30T03:14:55Z]   tiempos: acción 51160 ms · huellas 50558 ms
-[2026-12-30T03:15:16Z]   hook tras S10 en 20422 ms
-[2026-12-30T03:15:20Z] == S11 · #35 grants de unir mesas
-[2026-12-30T03:15:39Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
-[2026-12-30T03:16:19Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
-[2026-12-30T03:16:19Z]   tiempos: acción 21862 ms · huellas 35257 ms
-[2026-12-30T03:16:38Z]   hook tras S11 en 18447 ms
-[2026-12-30T03:16:44Z] == S12 · #37 service_role
-[2026-12-30T03:16:56Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
-[2026-12-30T03:17:59Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
-[2026-12-30T03:18:00Z]   tiempos: acción 47425 ms · huellas 26444 ms
-[2026-12-30T03:18:13Z]   hook tras S12 en 12799 ms
-[2026-12-30T03:18:22Z] == S13 · #43 RPC del editor del plano
-[2026-12-30T03:18:37Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
-[2026-12-30T03:19:47Z]   huella post = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
-[2026-12-30T03:19:47Z]   tiempos: acción 52977 ms · huellas 30458 ms
-[2026-12-30T03:20:02Z]   hook tras S13 en 13897 ms
-[2026-12-30T03:20:13Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
-[2026-12-30T03:20:38Z]   huella pre = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
-[2026-12-30T03:21:52Z]   huella post = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
-[2026-12-30T03:21:52Z]   tiempos: acción 60113 ms · huellas 37590 ms
-[2026-12-30T03:22:11Z]   hook tras S14 en 18656 ms
-[2026-12-30T03:22:16Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
-[2026-12-30T03:22:41Z]   huella pre = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
-[2026-12-30T03:23:33Z]   huella post = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
-[2026-12-30T03:23:33Z]   tiempos: acción 35407 ms · huellas 40532 ms
-[2026-12-30T03:23:46Z]   hook tras S15 en 12027 ms
-[2026-12-30T03:23:50Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
-[2026-12-30T03:24:03Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
-[2026-12-30T03:24:49Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
-[2026-12-30T03:24:49Z]   tiempos: acción 33899 ms · huellas 24150 ms
-[2026-12-30T03:25:03Z]   hook tras S16 en 13230 ms
-[2026-12-30T03:25:07Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
-[2026-12-30T03:25:18Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
-[2026-12-30T03:26:06Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
-[2026-12-30T03:26:06Z]   tiempos: acción 31395 ms · huellas 21255 ms
-[2026-12-30T03:26:13Z]   hook tras S17 en 6551 ms
-[2026-12-30T03:26:16Z] == S18 · revoke_tables_write (SOLO con la web nueva desplegada)
-[2026-12-30T03:26:27Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
-[2026-12-30T03:27:19Z]   huella post = esperada (acl|119 policies|32 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|33 )
-[2026-12-30T03:27:24Z]   tiempos: acción 27687 ms · huellas 33216 ms
-[2026-12-30T03:27:32Z]   hook tras S18 en 7552 ms
-[2026-12-30T03:27:35Z] Ventana terminada en 1713 s.
+[2026-12-30T13:10:08Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:10:40Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:10:46Z] == S01 · Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-30T13:10:55Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|8 )
+[2026-12-30T13:11:16Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
+[2026-12-30T13:11:16Z]   tiempos: acción 11939 ms · huellas 16997 ms
+[2026-12-30T13:11:23Z]   hook tras S01 en 6363 ms
+[2026-12-30T13:11:25Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:11:26Z] == S03 · tenants.gemini_api_key
+[2026-12-30T13:11:35Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
+[2026-12-30T13:11:57Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
+[2026-12-30T13:11:57Z]   tiempos: acción 12921 ms · huellas 16623 ms
+[2026-12-30T13:12:04Z]   hook tras S03 en 6203 ms
+[2026-12-30T13:12:07Z] == S04 · service_read
+[2026-12-30T13:12:16Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
+[2026-12-30T13:12:38Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
+[2026-12-30T13:12:38Z]   tiempos: acción 13025 ms · huellas 16840 ms
+[2026-12-30T13:12:50Z]   hook tras S04 en 11252 ms
+[2026-12-30T13:12:53Z] == S05 · reservation_transitions
+[2026-12-30T13:13:02Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
+[2026-12-30T13:13:31Z]   huella post = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
+[2026-12-30T13:13:31Z]   tiempos: acción 13196 ms · huellas 23800 ms
+[2026-12-30T13:13:37Z]   hook tras S05 en 6099 ms
+[2026-12-30T13:13:40Z] == S06 · ui_set_table_status
+[2026-12-30T13:13:49Z]   huella pre = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
+[2026-12-30T13:14:13Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
+[2026-12-30T13:14:13Z]   tiempos: acción 14252 ms · huellas 17134 ms
+[2026-12-30T13:14:20Z]   hook tras S06 en 6479 ms
+[2026-12-30T13:14:23Z] == S07 · web_form_read_grants
+[2026-12-30T13:14:32Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
+[2026-12-30T13:15:07Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
+[2026-12-30T13:15:07Z]   tiempos: acción 24879 ms · huellas 17277 ms
+[2026-12-30T13:15:13Z]   hook tras S07 en 6210 ms
+[2026-12-30T13:15:16Z] == S08 · ui_settings
+[2026-12-30T13:15:25Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
+[2026-12-30T13:15:50Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
+[2026-12-30T13:15:50Z]   tiempos: acción 14991 ms · huellas 17659 ms
+[2026-12-30T13:15:57Z]   hook tras S08 en 6863 ms
+[2026-12-30T13:16:01Z] == S09 · ui_settings parcial
+[2026-12-30T13:16:11Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
+[2026-12-30T13:16:38Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
+[2026-12-30T13:16:38Z]   tiempos: acción 14767 ms · huellas 20970 ms
+[2026-12-30T13:16:44Z]   hook tras S09 en 6261 ms
+[2026-12-30T13:16:48Z] == S10 · #30 aislamiento de restaurantes
+[2026-12-30T13:16:56Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
+[2026-12-30T13:17:22Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-30T13:17:22Z]   tiempos: acción 16312 ms · huellas 16708 ms
+[2026-12-30T13:17:29Z]   hook tras S10 en 6361 ms
+[2026-12-30T13:17:32Z] == S11 · #35 grants de unir mesas
+[2026-12-30T13:17:41Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-30T13:18:06Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-30T13:18:07Z]   tiempos: acción 16351 ms · huellas 16806 ms
+[2026-12-30T13:18:13Z]   hook tras S11 en 6253 ms
+[2026-12-30T13:18:17Z] == S12 · #37 service_role
+[2026-12-30T13:18:26Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-30T13:18:52Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-30T13:18:52Z]   tiempos: acción 16781 ms · huellas 16612 ms
+[2026-12-30T13:18:58Z]   hook tras S12 en 6474 ms
+[2026-12-30T13:19:01Z] == S13 · #43 RPC del editor del plano
+[2026-12-30T13:19:11Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-30T13:19:42Z]   huella post = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-30T13:19:42Z]   tiempos: acción 22036 ms · huellas 17182 ms
+[2026-12-30T13:19:49Z]   hook tras S13 en 6344 ms
+[2026-12-30T13:19:52Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-30T13:20:01Z]   huella pre = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-30T13:20:34Z]   huella post = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-30T13:20:34Z]   tiempos: acción 22628 ms · huellas 18153 ms
+[2026-12-30T13:20:40Z]   hook tras S14 en 6430 ms
+[2026-12-30T13:20:43Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-30T13:20:52Z]   huella pre = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-30T13:21:35Z]   huella post = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T13:21:35Z]   tiempos: acción 32684 ms · huellas 17273 ms
+[2026-12-30T13:21:41Z]   hook tras S15 en 6400 ms
+[2026-12-30T13:21:44Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T13:21:59Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T13:22:26Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T13:22:26Z]   tiempos: acción 17930 ms · huellas 21927 ms
+[2026-12-30T13:22:38Z]   hook tras S16 en 11522 ms
+[2026-12-30T13:22:40Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T13:23:00Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T13:23:32Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T13:23:32Z]   tiempos: acción 18753 ms · huellas 31651 ms
+[2026-12-30T13:23:40Z]   hook tras S17 en 7208 ms
+[2026-12-30T13:23:43Z] == S18 · #62 RPC de ajustes, personal, plano e importador (no retira nada)
+[2026-12-30T13:23:56Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T13:24:30Z]   huella post = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 )
+[2026-12-30T13:24:30Z]   tiempos: acción 24460 ms · huellas 21697 ms
+[2026-12-30T13:24:42Z]   hook tras S18 en 11467 ms
+[2026-12-30T13:24:45Z] == S19 · #77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+[2026-12-30T13:24:58Z]   huella pre = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 )
+[2026-12-30T13:25:41Z]   huella post = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 )
+[2026-12-30T13:25:41Z]   tiempos: acción 32649 ms · huellas 21331 ms
+[2026-12-30T13:25:48Z]   hook tras S19 en 6922 ms
+[2026-12-30T13:25:51Z] == S20 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T13:26:00Z]   huella pre = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 )
+[2026-12-30T13:26:29Z]   huella post = esperada (acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 )
+[2026-12-30T13:26:29Z]   tiempos: acción 19903 ms · huellas 17259 ms
+[2026-12-30T13:26:36Z]   hook tras S20 en 6252 ms
+[2026-12-30T13:26:39Z] == S21 · #63 revoke de escrituras directas de authenticated (SOLO con la web y el Android de #62 desplegados)
+[2026-12-30T13:26:49Z]   huella pre = esperada (acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 )
+[2026-12-30T13:27:19Z]   huella post = esperada (acl|174 policies|32 functions|44 secdef|33 columns|57 triggers|10 schemas|3 history|36 )
+[2026-12-30T13:27:19Z]   tiempos: acción 20284 ms · huellas 17683 ms
+[2026-12-30T13:27:25Z]   hook tras S21 en 6060 ms
+[2026-12-30T13:27:27Z] Ventana terminada en 1005 s.
 datos: 1 tenants, 2 mesas, 2 reservas, 1 camareros
 
-######## [03:27:35] Reversión de cada paso con script (S18 S17 S16 S15 S14 S13 S12 S11 S10) y reaplicación
-[2026-12-30T03:27:37Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:28:30Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:28:36Z] == Revertir S18 con audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql
-[2026-12-30T03:29:48Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
-REVERTIDO|2026-12-30T03:29:48Z|S18
-[2026-12-30T03:29:50Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:31:06Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:31:16Z] == Revertir S17 con audit/runbook/rollbacks/20261230020000_ui_create_reservation_tables.down.sql
-[2026-12-30T03:32:59Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
-REVERTIDO|2026-12-30T03:32:59Z|S17
-[2026-12-30T03:33:01Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:34:32Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:34:43Z] == Revertir S16 con audit/runbook/rollbacks/20261230010000_reservation_commitments.down.sql
-[2026-12-30T03:36:35Z]   huella rev = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
-REVERTIDO|2026-12-30T03:36:35Z|S16
-[2026-12-30T03:36:38Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:38:01Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:38:10Z] == Revertir S15 con supabase/rollbacks/20261229130000_ui_delete_reservation.down.sql
-[2026-12-30T03:40:00Z]   huella rev = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
-REVERTIDO|2026-12-30T03:40:01Z|S15
-[2026-12-30T03:40:03Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:41:07Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:41:14Z] == Revertir S14 con supabase/rollbacks/20261229120000_ui_update_reservation.down.sql
-[2026-12-30T03:42:26Z]   huella rev = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
-REVERTIDO|2026-12-30T03:42:26Z|S14
-[2026-12-30T03:42:33Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:43:26Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:43:32Z] == Revertir S13 con supabase/rollbacks/20261229100000_ui_floor_editor_rpcs.down.sql
-[2026-12-30T03:44:57Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
-REVERTIDO|2026-12-30T03:44:57Z|S13
-[2026-12-30T03:44:59Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:45:52Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:45:59Z] == Revertir S12 con supabase/rollbacks/20261229030000_service_role_grants.down.sql
-[2026-12-30T03:47:17Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
-REVERTIDO|2026-12-30T03:47:17Z|S12
-[2026-12-30T03:47:19Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:48:11Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:48:19Z] == Revertir S11 con supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql
-[2026-12-30T03:49:18Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
-REVERTIDO|2026-12-30T03:49:18Z|S11
-[2026-12-30T03:49:25Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:50:37Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:50:45Z] == Revertir S10 con supabase/rollbacks/20261229000000_tenant_isolation_hardening.down.sql
-[2026-12-30T03:51:44Z]   huella rev = esperada (acl|104 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|2 history|24 )
-REVERTIDO|2026-12-30T03:51:44Z|S10
-suites tras reversiones S18 S17 S16 S15 S14 S13 S12 S11 S10: commitments=FALLA[ERROR:  duplicate] create_reservation_tables=FALLA[ERROR:  FAIL X1 sala de B: got [FAIL X1 sala de B aceptada] expecte] floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=OK(0) update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
-[2026-12-30T03:52:00Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-[2026-12-30T03:52:45Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (360 líneas)
-[2026-12-30T03:52:51Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:52:56Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:52:57Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:52:57Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:52:58Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:52:59Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:52:59Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:53:00Z] == S08 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:53:01Z] == S09 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-[2026-12-30T03:53:02Z] == S10 · #30 aislamiento de restaurantes
-[2026-12-30T03:53:20Z]   huella pre = «rev» ensayada de S10 (estado tras revertir el paso): se acepta como punto de partida
-[2026-12-30T03:54:31Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
-[2026-12-30T03:54:31Z]   tiempos: acción 46408 ms · huellas 35469 ms
-[2026-12-30T03:54:41Z] == S11 · #35 grants de unir mesas
-[2026-12-30T03:55:09Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
-[2026-12-30T03:56:00Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
-[2026-12-30T03:56:00Z]   tiempos: acción 34409 ms · huellas 43181 ms
-[2026-12-30T03:56:04Z] == S12 · #37 service_role
-[2026-12-30T03:56:24Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
-[2026-12-30T03:57:17Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
-[2026-12-30T03:57:17Z]   tiempos: acción 38686 ms · huellas 31666 ms
-[2026-12-30T03:57:21Z] == S13 · #43 RPC del editor del plano
-[2026-12-30T03:57:36Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
-[2026-12-30T03:58:54Z]   huella post = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
-[2026-12-30T03:58:54Z]   tiempos: acción 62028 ms · huellas 28643 ms
-[2026-12-30T03:59:00Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
-[2026-12-30T03:59:15Z]   huella pre = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
-[2026-12-30T04:00:09Z]   huella post = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
-[2026-12-30T04:00:09Z]   tiempos: acción 40272 ms · huellas 26793 ms
-[2026-12-30T04:00:14Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
-[2026-12-30T04:00:28Z]   huella pre = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
-[2026-12-30T04:01:10Z]   huella post = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
-[2026-12-30T04:01:10Z]   tiempos: acción 27070 ms · huellas 27165 ms
-[2026-12-30T04:01:15Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
-[2026-12-30T04:01:30Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
-[2026-12-30T04:02:16Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
-[2026-12-30T04:02:16Z]   tiempos: acción 26168 ms · huellas 32224 ms
-[2026-12-30T04:02:23Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
-[2026-12-30T04:02:44Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
-[2026-12-30T04:03:36Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
-[2026-12-30T04:03:36Z]   tiempos: acción 36782 ms · huellas 35062 ms
-[2026-12-30T04:03:42Z] == S18 · revoke_tables_write (SOLO con la web nueva desplegada)
-[2026-12-30T04:04:02Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
-[2026-12-30T04:04:36Z]   huella post = esperada (acl|119 policies|32 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|33 )
-[2026-12-30T04:04:36Z]   tiempos: acción 23181 ms · huellas 28861 ms
-[2026-12-30T04:04:39Z] Ventana terminada en 711 s.
+######## [13:27:28] Reversión de cada paso con script (S21 S20 S19 S18 S17 S16 S15 S14 S13 S12 S11 S10) y reaplicación
+[2026-12-30T13:27:29Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:28:01Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:28:05Z] == Revertir S21 con supabase/rollbacks/20261230040000_revoke_authenticated_writes.down.sql
+[2026-12-30T13:28:45Z]   huella rev = esperada (acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 )
+REVERTIDO|2026-12-30T13:28:45Z|S21
+[2026-12-30T13:28:47Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:29:19Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:29:24Z] == Revertir S20 con audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql
+[2026-12-30T13:30:26Z]   huella rev = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 )
+REVERTIDO|2026-12-30T13:30:26Z|S20
+[2026-12-30T13:30:28Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:31:06Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:31:11Z] == Revertir S19 con supabase/rollbacks/20261230050000_ui_delete_waiter_inactive.down.sql
+[2026-12-30T13:31:55Z]   huella rev = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 )
+REVERTIDO|2026-12-30T13:31:55Z|S19
+[2026-12-30T13:31:56Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:32:29Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:32:34Z] == Revertir S18 con supabase/rollbacks/20261230030000_ui_settings_write_rpcs.down.sql
+[2026-12-30T13:33:13Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+REVERTIDO|2026-12-30T13:33:13Z|S18
+[2026-12-30T13:33:14Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:33:48Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:33:53Z] == Revertir S17 con supabase/rollbacks/20261230020000_ui_create_reservation_tables.down.sql
+[2026-12-30T13:34:42Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+REVERTIDO|2026-12-30T13:34:42Z|S17
+[2026-12-30T13:34:44Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:35:17Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:35:21Z] == Revertir S16 con supabase/rollbacks/20261230010000_reservation_commitments.down.sql
+[2026-12-30T13:36:04Z]   huella rev = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+REVERTIDO|2026-12-30T13:36:04Z|S16
+[2026-12-30T13:36:05Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:36:37Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:36:42Z] == Revertir S15 con supabase/rollbacks/20261229130000_ui_delete_reservation.down.sql
+[2026-12-30T13:37:19Z]   huella rev = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+REVERTIDO|2026-12-30T13:37:19Z|S15
+[2026-12-30T13:37:21Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:37:53Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:37:58Z] == Revertir S14 con supabase/rollbacks/20261229120000_ui_update_reservation.down.sql
+[2026-12-30T13:38:36Z]   huella rev = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+REVERTIDO|2026-12-30T13:38:36Z|S14
+[2026-12-30T13:38:38Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:39:10Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:39:15Z] == Revertir S13 con supabase/rollbacks/20261229100000_ui_floor_editor_rpcs.down.sql
+[2026-12-30T13:39:51Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+REVERTIDO|2026-12-30T13:39:51Z|S13
+[2026-12-30T13:39:52Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:40:26Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:40:31Z] == Revertir S12 con supabase/rollbacks/20261229030000_service_role_grants.down.sql
+[2026-12-30T13:41:08Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+REVERTIDO|2026-12-30T13:41:08Z|S12
+[2026-12-30T13:41:09Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:41:41Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:41:46Z] == Revertir S11 con supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql
+[2026-12-30T13:42:25Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+REVERTIDO|2026-12-30T13:42:25Z|S11
+[2026-12-30T13:42:27Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:43:08Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:43:13Z] == Revertir S10 con supabase/rollbacks/20261229000000_tenant_isolation_hardening.down.sql
+[2026-12-30T13:43:50Z]   huella rev = esperada (acl|104 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|2 history|24 )
+REVERTIDO|2026-12-30T13:43:50Z|S10
+suites tras reversiones S21 S20 S19 S18 S17 S16 S15 S14 S13 S12 S11 S10: commitments=FALLA[ERROR:  duplicate] create_reservation_tables=FALLA[ERROR:  FAIL X1 sala de B: got [FAIL X1 sala de B aceptada] expecte] floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] settings_write_rpcs=FALLA[ERROR:  function "public.ui_save_room(uuid,jsonb)" does not exist] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=OK(0) update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-30T13:43:58Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:44:30Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:44:35Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:36Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:36Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:37Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:37Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:37Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:38Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:38Z] == S08 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:39Z] == S09 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:44:39Z] == S10 · #30 aislamiento de restaurantes
+[2026-12-30T13:44:49Z]   huella pre = «rev» ensayada de S10 (estado tras revertir el paso): se acepta como punto de partida
+[2026-12-30T13:45:16Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-30T13:45:16Z]   tiempos: acción 17395 ms · huellas 18154 ms
+[2026-12-30T13:45:23Z] == S11 · #35 grants de unir mesas
+[2026-12-30T13:45:32Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-30T13:46:00Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-30T13:46:00Z]   tiempos: acción 16991 ms · huellas 18537 ms
+[2026-12-30T13:46:03Z] == S12 · #37 service_role
+[2026-12-30T13:46:12Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-30T13:46:38Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-30T13:46:38Z]   tiempos: acción 16403 ms · huellas 17055 ms
+[2026-12-30T13:46:41Z] == S13 · #43 RPC del editor del plano
+[2026-12-30T13:46:50Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-30T13:47:17Z]   huella post = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-30T13:47:17Z]   tiempos: acción 17691 ms · huellas 17327 ms
+[2026-12-30T13:47:21Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-30T13:47:30Z]   huella pre = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-30T13:48:01Z]   huella post = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-30T13:48:02Z]   tiempos: acción 16923 ms · huellas 22794 ms
+[2026-12-30T13:48:05Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-30T13:48:17Z]   huella pre = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-30T13:48:44Z]   huella post = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T13:48:44Z]   tiempos: acción 17945 ms · huellas 19555 ms
+[2026-12-30T13:48:47Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T13:48:56Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T13:49:24Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T13:49:24Z]   tiempos: acción 19254 ms · huellas 17000 ms
+[2026-12-30T13:49:27Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T13:49:37Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T13:50:05Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T13:50:05Z]   tiempos: acción 18432 ms · huellas 18137 ms
+[2026-12-30T13:50:09Z] == S18 · #62 RPC de ajustes, personal, plano e importador (no retira nada)
+[2026-12-30T13:50:18Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T13:50:46Z]   huella post = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 )
+[2026-12-30T13:50:46Z]   tiempos: acción 19133 ms · huellas 17119 ms
+[2026-12-30T13:50:49Z] == S19 · #77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+[2026-12-30T13:51:03Z]   huella pre = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 )
+[2026-12-30T13:51:33Z]   huella post = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 )
+[2026-12-30T13:51:33Z]   tiempos: acción 19805 ms · huellas 22084 ms
+[2026-12-30T13:51:38Z] == S20 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T13:51:55Z]   huella pre = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 )
+[2026-12-30T13:52:37Z]   huella post = esperada (acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 )
+[2026-12-30T13:52:37Z]   tiempos: acción 33012 ms · huellas 25003 ms
+[2026-12-30T13:52:40Z] == S21 · #63 revoke de escrituras directas de authenticated (SOLO con la web y el Android de #62 desplegados)
+[2026-12-30T13:52:49Z]   huella pre = esperada (acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 )
+[2026-12-30T13:53:27Z]   huella post = esperada (acl|174 policies|32 functions|44 secdef|33 columns|57 triggers|10 schemas|3 history|36 )
+[2026-12-30T13:53:27Z]   tiempos: acción 20723 ms · huellas 24773 ms
+[2026-12-30T13:53:29Z] Ventana terminada en 536 s.
 
-######## [04:04:39] Reversión de S01 (registro) solo con la CLI: repair --status reverted de las 9 versiones y vuelta
+######## [13:53:29] Reversión de S01 (registro) solo con la CLI: repair --status reverted de las 9 versiones y vuelta
 (se demuestra en la fase negativo sobre la base emulada)
 
-######## [04:04:39] FASE restaurar: base emulada con datos ficticios -> copia cifrada -> ventana completa -> restauración
+real	87m4.268s
+user	12m48.876s
+sys	39m52.063s
+######## [13:53:29] FIN

@@ -1,0 +1,75 @@
+PASS AJ1 owner crea salón (objeto de la UI con id/tenant_id/created_at filtrados)
+PASS AJ1b devuelve solo un uuid
+PASS AJ2 manager edita salón
+PASS AJ2b lectura coherente
+PASS AJ3 camarero no edita salones
+PASS AJ4 owner B no edita salón de A
+PASS AJ5 crear tipo de mesa
+PASS AJ6 editar tipo de mesa
+PASS AJ7 crear turno
+PASS AJ8 editar turno
+PASS AJ9 borrar turno
+PASS AJ10 guardar ajustes generales e integraciones
+PASS AJ10b la respuesta es el id del restaurante, sin secretos
+PASS AJ10c guardado
+PASS AJ11 camarero no guarda ajustes
+PASS AJ12 columna fuera de la lista (subscription_plan)
+PASS AJ13 tokens de Google no escribibles desde el cliente
+PASS AJ14 desconectar Google
+PASS AJ14b tokens y SMTP borrados
+PASS AJ15 asistente de voz: nombre (saveAssistantConfiguration)
+PASS PE0 camarero no da de alta personal (H6)
+PASS PE1 manager da de alta personal
+PASS PE2 editar personal
+PASS PE2b camarero no edita personal
+PASS PE2c camarero no borra personal
+PASS PE2d camarero sigue leyendo el personal
+PASS PE2e owner no borra personal ACTIVO (409 waiter_active)
+PASS PE3 baja lógica (Android)
+PASS PE4 owner B no edita personal de A
+PASS PE5 owner B no borra personal de A
+PASS PE6 borrar personal INACTIVO (web)
+PASS PE6b ya no existe
+PASS PL1 crear salón con imagen
+PASS PL2 mesa inicial M1 por ui_upsert_table
+PASS PL2 mesa inicial M2 por ui_upsert_table
+PASS PL2 mesa inicial M3 por ui_upsert_table
+PASS PL3 mover mesa (rotación decimal redondeada)
+PASS PL4 unir mesas: INSERT directo en table_groups (concedido por #35)
+PASS PL5 unir mesas: INSERT en table_group_members (#35)
+PASS PL6 separar por ui_split_group
+PASS PL7 editar salón
+PASS PL8 borrar salón sin reservas
+PASS PL8b sus mesas se borran en cascada
+PASS PL9 fixture de reserva
+PASS PL9b borrar salón con reservas: 409
+PASS IM1 tipo nuevo
+PASS IM2 salón con la hoja de fondo
+PASS IM3 tres mesas importadas
+PASS IM4 camarero no importa
+PASS SE1 owner no lee smtp_pass
+PASS SE1 owner no lee stripe_secret_key
+PASS SE1 owner no lee gemini_api_key
+PASS SE1 owner no lee google_access_token
+PASS SE1 owner no lee google_refresh_token
+PASS SE2 owner: select('*') sobre tenants rechazado
+PASS SE3 owner lee columnas no secretas
+PASS SE4 owner: ui_get_settings da booleanos y ningún secreto
+PASS SE1 camarero no lee smtp_pass
+PASS SE1 camarero no lee stripe_secret_key
+PASS SE1 camarero no lee gemini_api_key
+PASS SE1 camarero no lee google_access_token
+PASS SE1 camarero no lee google_refresh_token
+PASS SE2 camarero: select('*') sobre tenants rechazado
+PASS SE3 camarero lee columnas no secretas
+PASS SE4 camarero: ui_get_settings da booleanos y ningún secreto
+PASS DI1 INSERT directo en rooms
+PASS DI2 UPDATE directo en tenants
+PASS DI3 INSERT directo en waiters
+PASS DI4 DELETE directo en shifts
+PASS DI5 INSERT directo en tables
+PASS DI6 UPDATE directo en table_types
+PASS DI7 UPDATE directo en reservations
+PASS AJ16 borrar tipo de mesa
+
+73 PASS, 0 FAIL (puerta: after)
