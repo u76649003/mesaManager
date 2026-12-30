@@ -212,6 +212,19 @@ class EditReservationViewModel : ViewModel() {
         saveError.value = "Se han cargado los datos actuales de la reserva."
     }
 
+    /**
+     * Al cerrar la hoja (guardada o no) se olvida el borrador: la próxima vez se parte de la
+     * reserva recién cargada, no de una base antigua, y no se arrastra un estado Saved.
+     */
+    fun close() {
+        base = null
+        baseTables = OriginalTables.Unknown
+        conflictLatest = null
+        form.value = null
+        saveError.value = null
+        uiState.value = EditUiState.Idle
+    }
+
     fun dismissConflict() {
         uiState.value = EditUiState.Idle
     }

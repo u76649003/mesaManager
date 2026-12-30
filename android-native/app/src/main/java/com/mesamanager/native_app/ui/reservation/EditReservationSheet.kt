@@ -54,6 +54,10 @@ fun EditReservationSheet(
     viewModel: EditReservationViewModel = viewModel(key = "edit-reservation-${reservation.id}"),
 ) {
     LaunchedEffect(reservation.id) { viewModel.start(reservation, groupMembers) }
+    val close = {
+        viewModel.close()
+        onDismiss()
+    }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val form by viewModel.form.collectAsState()
@@ -71,17 +75,19 @@ fun EditReservationSheet(
     LaunchedEffect(uiState) {
         (uiState as? EditUiState.Saved)?.let {
             android.widget.Toast.makeText(context, "Reserva actualizada", android.widget.Toast.LENGTH_SHORT).show()
+            viewModel.close()
             onSaved(it.reservation)
         }
     }
 
     val f = form ?: return
     val saving = uiState is EditUiState.Saving
-    val canEditTables = viewModel.canEditTables()
+    // Se lee `tables` aquí para recalcularlo cuando llega el catálogo (si no, se queda en false).
+    val canEditTables = tables != null && viewModel.canEditTables()
     val blocked = editBlockedReason(f)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Stone50,
     ) {
@@ -100,7 +106,7 @@ fun EditReservationSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Editar reserva", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Cerrar") }
+                    IconButton(onClick = close) { Icon(Icons.Default.Close, contentDescription = "Cerrar") }
                 }
 
                 catalogError?.let { message ->
