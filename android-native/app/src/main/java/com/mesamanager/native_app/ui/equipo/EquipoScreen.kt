@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -107,65 +108,68 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                 .padding(innerPadding)
                 .background(Stone50),
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                WaiterFilterRow(
-                    selected = filter,
-                    counts = WaiterFilter.entries.associateWith { allWaiters.countBy(it) },
-                    onSelect = { viewModel.selectFilter(it) },
-                )
-                if (!isLoading) readOnlyNotice?.let { WaiterReadOnlyBanner(it, onRetry = if (roleError) viewModel::load else null) }
-                Box(modifier = Modifier.fillMaxSize()) {
-                    when {
-                        isLoading -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.align(Alignment.Center),
-                                color = Green800,
+            // Filters and the read-only notice scroll with the list (full-span items), so with
+            // large text the cards keep the whole screen height (QA #65 F1).
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 160.dp),
+                // Room below the last row so the FABs (add, and the voice assistant shown for
+                // every role) do not cover it.
+                contentPadding = PaddingValues(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 88.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(key = "filters", span = { GridItemSpan(maxLineSpan) }) {
+                    WaiterFilterRow(
+                        selected = filter,
+                        counts = WaiterFilter.entries.associateWith { allWaiters.countBy(it) },
+                        onSelect = { viewModel.selectFilter(it) },
+                    )
+                }
+                if (!isLoading) readOnlyNotice?.let { notice ->
+                    item(key = "notice", span = { GridItemSpan(maxLineSpan) }) {
+                        WaiterReadOnlyBanner(notice, onRetry = if (roleError) viewModel::load else null)
+                    }
+                }
+                when {
+                    isLoading -> item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Green800)
+                        }
+                    }
+                    waiters.isEmpty() -> item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                Icons.Default.Group,
+                                contentDescription = null,
+                                modifier = Modifier.size(56.dp),
+                                tint = Stone200,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                when {
+                                    allWaiters.isEmpty() && canManage -> "Sin personal. Pulsa + para añadir"
+                                    allWaiters.isEmpty() -> "Sin personal"
+                                    filter == WaiterFilter.INACTIVE -> "No hay personal inactivo"
+                                    else -> "No hay personal activo"
+                                },
+                                color = Stone500,
+                                fontSize = 15.sp,
                             )
                         }
-                        waiters.isEmpty() -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Icon(
-                                    Icons.Default.Group,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(56.dp),
-                                    tint = Stone200,
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    when {
-                                        allWaiters.isEmpty() && canManage -> "Sin personal. Pulsa + para añadir"
-                                        allWaiters.isEmpty() -> "Sin personal"
-                                        filter == WaiterFilter.INACTIVE -> "No hay personal inactivo"
-                                        else -> "No hay personal activo"
-                                    },
-                                    color = Stone500,
-                                    fontSize = 15.sp,
-                                )
-                            }
-                        }
-                        else -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 160.dp),
-                                contentPadding = PaddingValues(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                items(waiters, key = { it.id }) { waiter ->
-                                    WaiterCard(
-                                        waiter = waiter,
-                                        onEdit = if (canManage) {
-                                            { viewModel.showEdit(waiter) }
-                                        } else {
-                                            null
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                    }
+                    else -> items(waiters, key = { it.id }) { waiter ->
+                        WaiterCard(
+                            waiter = waiter,
+                            onEdit = if (canManage) {
+                                { viewModel.showEdit(waiter) }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
             }
@@ -203,6 +207,7 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
 private fun WaiterReadOnlyBanner(message: String, onRetry: (() -> Unit)?) {
     Surface(
         color = Color(0xFFFEF3C7),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -229,24 +234,26 @@ private fun WaiterReadOnlyBanner(message: String, onRetry: (() -> Unit)?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WaiterFilterRow(
     selected: WaiterFilter,
     counts: Map<WaiterFilter, Int>,
     onSelect: (WaiterFilter) -> Unit,
 ) {
-    Row(
+    // Wraps to a second line instead of squeezing a chip into a tall column with large text
+    // (QA #65 F1); every filter stays visible.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         WaiterFilter.entries.forEach { option ->
             FilterChip(
                 selected = option == selected,
                 onClick = { onSelect(option) },
-                label = { Text("${option.label} (${counts[option] ?: 0})") },
+                label = { Text("${option.label} (${counts[option] ?: 0})", maxLines = 1, softWrap = false) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Green800,
                     selectedLabelColor = Color.White,
@@ -364,6 +371,14 @@ private fun WaiterFormSheet(
     var email by remember { mutableStateOf(waiter?.email ?: "") }
     var selectedColor by remember { mutableStateOf(waiter?.color ?: presetColors.first()) }
     var confirm by remember { mutableStateOf<WaiterConfirm?>(null) }
+    val scroll = rememberScrollState()
+    // The confirmation buttons appear at the bottom of the sheet: scroll them into view.
+    LaunchedEffect(confirm) {
+        if (confirm != null) {
+            withFrameNanos { }
+            scroll.animateScrollTo(scroll.maxValue)
+        }
+    }
 
     val nameError = name.isBlank()
 
@@ -375,7 +390,7 @@ private fun WaiterFormSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
