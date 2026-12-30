@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,11 +34,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Table
+import com.mesamanager.native_app.data.model.DEFAULT_TABLE_CAPACITY
+import com.mesamanager.native_app.ui.Handoff
+import com.mesamanager.native_app.ui.ScreenFilters
+import com.mesamanager.native_app.ui.activeAt
 import com.mesamanager.native_app.ui.floor.buildChairs
 import com.mesamanager.native_app.ui.floor.drawTableFull
 import com.mesamanager.native_app.ui.floor.tableDim
 import com.mesamanager.native_app.ui.floor.tableColors
+import com.mesamanager.native_app.ui.isDateClosed
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
+import com.mesamanager.native_app.ui.shiftSlots
 import com.mesamanager.native_app.ui.theme.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -84,7 +91,10 @@ private fun ServiceViewport(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
+fun ServiceScreen(
+    onNavigateToAgenda: () -> Unit = {},
+    viewModel: ServiceViewModel = viewModel(),
+) {
     val rooms by viewModel.rooms.collectAsState()
     val tables by viewModel.tables.collectAsState()
     val shifts by viewModel.shifts.collectAsState()
@@ -95,15 +105,36 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val selectedShift by viewModel.selectedShift.collectAsState()
+    val selectedSlot by viewModel.selectedSlot.collectAsState()
     val reservations by viewModel.reservations.collectAsState()
+    val groupMembers by viewModel.groupMembers.collectAsState()
     LaunchedEffect(viewModel) { viewModel.load() }
 
     var showDatePicker by remember { mutableStateOf(false) }
 
+    // Closed day according to shifts.days_of_week (issue #27, P2).
+    val isClosed = shifts.isDateClosed(selectedDate)
+
+    // "Tiempo real" when no slot is picked (web parity): freeze the wall clock
+    // for this composition so table states don't flip while the screen is open.
+    val nowSlot = remember {
+        val now = java.time.LocalTime.now()
+        now.hour.toString().padStart(2, '0') + ":" + now.minute.toString().padStart(2, '0')
+    }
+    // On another day the wall clock means nothing for that service: without an
+    // explicit slot the plan shows the start of the selected shift instead.
+    val isToday = selectedDate == LocalDate.now().toString()
+    val activeSlot = selectedSlot
+        ?: if (isToday) nowSlot else selectedShift?.let { shiftSlots(it).firstOrNull() } ?: nowSlot
+
     val upcomingReservations = selectedShift?.let {
         reservations.arrivals(it, selectedRoomId, tables)
     }.orEmpty()
-    val roomTables = tables.filter { it.room_id == selectedRoomId }.forShift(upcomingReservations)
+    // Table states are computed for the selected slot (date + time + duration),
+    // not for the whole shift (issue #27, P2: web parity).
+    val slotReservations = reservations.activeAt(selectedDate, activeSlot)
+    val roomTables = tables.filter { it.room_id == selectedRoomId }
+        .forShift(slotReservations, groupMembers)
     val currentRoom = rooms.find { it.id == selectedRoomId }
 
     Scaffold(
@@ -120,6 +151,7 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                             buildString {
                                 append(formatDateShort(selectedDate))
                                 selectedShift?.let { append(" · ${it.name}") }
+                                append(" · $activeSlot")
                             },
                             fontSize = 12.sp,
                             color = Color.White.copy(alpha = 0.8f),
@@ -128,6 +160,21 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
                 actions = {
+                    // Inverse link of Agenda's "Ver plano": same date and filters (issue #27, P1).
+                    IconButton(onClick = {
+                        Handoff.toAgenda = ScreenFilters(
+                            date = selectedDate,
+                            roomId = selectedRoomId.takeIf { it.isNotBlank() },
+                            shiftId = selectedShift?.id,
+                        )
+                        onNavigateToAgenda()
+                    }) {
+                        Icon(
+                            Icons.Default.CalendarMonth,
+                            contentDescription = "Ver agenda",
+                            tint = Color.White,
+                        )
+                    }
                     TextButton(
                         onClick = { showDatePicker = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
@@ -141,9 +188,11 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
         },
         // The voice assistant is opened from the global mic FAB (AppNavigation, AND-006).
         floatingActionButton = {
+            // Closed days cannot take reservations (issue #27, P2): the FAB
+            // stays visible but is inert (this material3 overload has no `enabled`).
             ExtendedFloatingActionButton(
-                onClick = { viewModel.openNewReservation() },
-                containerColor = Green800,
+                onClick = { if (!isClosed) viewModel.openNewReservation() },
+                containerColor = if (isClosed) Stone500 else Green800,
                 contentColor = Color.White,
                 icon = { Icon(Icons.Default.Add, "Nueva reserva") },
                 text = { Text("Nueva reserva") },
@@ -190,6 +239,47 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
                         border = null,
                     )
                 }
+            }
+
+            // Franja horaria (30 min) del turno: los estados del plano se
+            // calculan para esta franja, igual que la web (issue #27, P2).
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                item {
+                    Text(
+                        "Franja",
+                        fontSize = 11.sp,
+                        color = Stone500,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                item {
+                    SlotChip(
+                        label = if (isToday) "Tiempo real" else "Inicio turno",
+                        selected = selectedSlot == null,
+                        onClick = { viewModel.selectSlot(null) },
+                    )
+                }
+                selectedShift?.let { shift ->
+                    items(shiftSlots(shift)) { slot ->
+                        SlotChip(
+                            label = slot,
+                            selected = selectedSlot == slot,
+                            onClick = { viewModel.selectSlot(slot) },
+                        )
+                    }
+                }
+            }
+
+            // Closed day according to shifts.days_of_week (issue #27, P2).
+            if (isClosed) {
+                ServiceClosedDayBanner()
             }
 
             if (rooms.isNotEmpty()) {
@@ -298,6 +388,17 @@ fun ServiceScreen(viewModel: ServiceViewModel = viewModel()) {
             } catch (e: Exception) {
                 System.currentTimeMillis()
             },
+            // Closed days (shifts.days_of_week) cannot be picked (issue #27, P2).
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    val date = java.time.Instant.ofEpochMilli(utcTimeMillis)
+                        .atZone(java.time.ZoneOffset.UTC)
+                        .toLocalDate()
+                    return !shifts.isDateClosed(date)
+                }
+
+                override fun isSelectableYear(year: Int): Boolean = true
+            },
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -384,6 +485,52 @@ fun RoomChip(room: Room, isSelected: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** One 30-minute slot of the "Franja" row (issue #27, P2). */
+@Composable
+private fun SlotChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                label,
+                fontSize = 12.sp,
+                color = if (selected) Color.White else Stone900,
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Stone100,
+            selectedContainerColor = Green800,
+            labelColor = Stone900,
+            selectedLabelColor = Color.White,
+        ),
+        border = null,
+        modifier = Modifier.height(32.dp),
+    )
+}
+
+/** Banner shown when the selected date is a closed day (issue #27, P2). */
+@Composable
+private fun ServiceClosedDayBanner() {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        color = Color(0xFFFEE2E2),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+    ) {
+        Text(
+            "🔴 Día cerrado: este día el restaurante no abre (según los turnos). " +
+                "No se pueden gestionar reservas.",
+            modifier = Modifier.padding(12.dp),
+            color = Color(0xFFB91C1C),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
 @Composable
 fun FloorCanvas(
     tables: List<Table>,
@@ -425,7 +572,7 @@ fun FloorCanvas(
 
         // Centre of each table in canvas coords
         fun tableCentre(table: Table): Pair<Float, Float> {
-            val (tw, th) = tableDim(table.capacity ?: 2)
+            val (tw, th) = tableDim(table.capacity ?: DEFAULT_TABLE_CAPACITY)
             return Pair(table.position_x * scale + offsetX + tw * scale / 2f,
                         table.position_y * scale + offsetY + th * scale / 2f)
         }
@@ -437,7 +584,7 @@ fun FloorCanvas(
                     detectTapGestures { tap ->
                         tables.forEach { table ->
                             val (cx, cy) = tableCentre(table)
-                            val (tw, th) = tableDim(table.capacity ?: 2)
+                            val (tw, th) = tableDim(table.capacity ?: DEFAULT_TABLE_CAPACITY)
                             val hitR = maxOf(tw, th) * scale / 2f * 1.5f
                             if (sqrt((tap.x - cx).pow(2) + (tap.y - cy).pow(2)) <= hitR) {
                                 onTableClick(table.id)
@@ -448,7 +595,7 @@ fun FloorCanvas(
                 },
         ) {
             tables.forEach { table ->
-                val cap = table.capacity ?: 2
+                val cap = table.capacity ?: DEFAULT_TABLE_CAPACITY
                 val (twRaw, thRaw) = tableDim(cap)
                 val tw = twRaw * scale; val th = thRaw * scale
                 val isCircle = table.shape != "square" && table.shape != "rectangle"

@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,8 +25,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Room
 import com.mesamanager.native_app.data.model.Shift
+import com.mesamanager.native_app.ui.Handoff
+import com.mesamanager.native_app.ui.ScreenFilters
+import com.mesamanager.native_app.ui.isDateClosed
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
 import com.mesamanager.native_app.ui.theme.*
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.*
@@ -47,10 +52,35 @@ fun AgendaScreen(
     val shifts by viewModel.shifts.collectAsState()
     val selectedRoomId by viewModel.selectedRoomId.collectAsState()
     val selectedShiftId by viewModel.selectedShiftId.collectAsState()
+    val tables by viewModel.tables.collectAsState()
+    val groupMembers by viewModel.groupMembers.collectAsState()
+    val allWeekReservations by viewModel.allWeekReservations.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showNewReservation by remember { mutableStateOf(false) }
+    var showAvailability by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    // Closed day according to shifts.days_of_week (issue #27, P2).
+    val isClosed = shifts.isDateClosed(selectedDate)
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    // Availability per room and hour for the selected day (issue #27, P2).
+    // QA F2: computed from the unfiltered week; the salón/turno filters only
+    // affect the reservation list, never which tables are free.
+    val availabilityByRoom: Map<String, List<AvailabilitySlot>> = remember(
+        selectedDate, rooms, tables, groupMembers, allWeekReservations, shifts,
+    ) {
+        availabilityByRoom(
+            date = selectedDate,
+            roomIds = rooms.map { it.id },
+            tables = tables,
+            groupMembers = groupMembers,
+            allReservations = allWeekReservations,
+            shifts = shifts,
+        )
+    }
 
     // Group reservations by hour (HH from time string)
     val grouped: Map<String, List<Reservation>> = remember(reservations) {
@@ -86,6 +116,26 @@ fun AgendaScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
                 actions = {
+                    // Opens the plan with this date and the salón/turno filters (issue #27, P1).
+                    TextButton(
+                        onClick = {
+                            Handoff.toService = ScreenFilters(
+                                date = selectedDate,
+                                roomId = selectedRoomId,
+                                shiftId = selectedShiftId,
+                            )
+                            onNavigateToService()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) {
+                        Icon(
+                            Icons.Default.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ver plano", fontSize = 13.sp)
+                    }
                     IconButton(onClick = { showDatePicker = true }) {
                         Icon(
                             Icons.Default.CalendarToday,
@@ -96,9 +146,21 @@ fun AgendaScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showNewReservation = true },
+                onClick = {
+                    // A closed day cannot take reservations (issue #27, P2).
+                    if (isClosed) {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Este día el restaurante está cerrado (día libre)."
+                            )
+                        }
+                    } else {
+                        showNewReservation = true
+                    }
+                },
                 containerColor = Green800,
                 contentColor = Color.White,
             ) {
@@ -171,9 +233,31 @@ fun AgendaScreen(
                         weekDays = weekDays,
                         selectedDate = selectedDate,
                         weekReservations = weekReservations,
-                        onDaySelected = { viewModel.setDate(it.toString()) },
+                        isDateClosed = { day -> shifts.isDateClosed(day) },
+                        onDaySelected = { day ->
+                            // A closed day cannot be opened (issue #27, P2).
+                            if (shifts.isDateClosed(day)) {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "Este día el restaurante está cerrado (día libre)."
+                                    )
+                                }
+                            } else {
+                                viewModel.setDate(day.toString())
+                            }
+                        },
                         onReservationClick = { viewModel.selectReservation(it) },
                     )
+                }
+                isClosed -> {
+                    // A closed day explains why it is empty (issue #27, P2).
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        ClosedDayCard()
+                    }
                 }
                 reservations.isEmpty() -> {
                     Column(
@@ -189,11 +273,19 @@ fun AgendaScreen(
                     }
                 }
                 else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Free tables per room and hour (issue #27, P2).
+                        AgendaAvailabilitySection(
+                            expanded = showAvailability,
+                            onToggle = { showAvailability = !showAvailability },
+                            availabilityByRoom = availabilityByRoom,
+                            roomNames = rooms.associate { it.id to it.name },
+                        )
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                        ) {
                         item {
                             Text(
                                 "${reservations.size} reservas",
@@ -239,6 +331,7 @@ fun AgendaScreen(
                         }
 
                         item { Spacer(Modifier.height(72.dp)) }
+                        }
                     }
                 }
             }
@@ -251,6 +344,17 @@ fun AgendaScreen(
                 LocalDate.parse(selectedDate).toEpochDay() * 86400000L
             } catch (e: Exception) {
                 System.currentTimeMillis()
+            },
+            // Closed days (shifts.days_of_week) cannot be picked (issue #27, P2).
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    val date = java.time.Instant.ofEpochMilli(utcTimeMillis)
+                        .atZone(java.time.ZoneOffset.UTC)
+                        .toLocalDate()
+                    return !shifts.isDateClosed(date)
+                }
+
+                override fun isSelectableYear(year: Int): Boolean = true
             },
         )
         DatePickerDialog(
@@ -468,6 +572,7 @@ fun WeekView(
     weekDays: List<LocalDate>,
     selectedDate: String,
     weekReservations: List<Reservation>,
+    isDateClosed: (LocalDate) -> Boolean = { false },
     onDaySelected: (LocalDate) -> Unit,
     onReservationClick: (Reservation) -> Unit,
 ) {
@@ -482,6 +587,7 @@ fun WeekView(
     val dayReservations = remember(weekReservations, selectedDate) {
         weekReservations.filter { it.date == selectedDate }.sortedBy { it.time }
     }
+    val selectedIsClosed = selectedLocal?.let { isDateClosed(it) } == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Horizontal day strip
@@ -495,6 +601,7 @@ fun WeekView(
             items(weekDays) { day ->
                 val isSelected = day == selectedLocal
                 val count = countByDate[day.toString()] ?: 0
+                val closed = isDateClosed(day)
                 val dayLabel = day.format(DateTimeFormatter.ofPattern("EEE", Locale("es")))
                     .replaceFirstChar { it.uppercase() }
                     .take(3)
@@ -508,13 +615,21 @@ fun WeekView(
                     Text(
                         dayLabel,
                         fontSize = 11.sp,
-                        color = if (isSelected) Green800 else Stone500,
+                        color = when {
+                            closed -> Color(0xFFEF4444)
+                            isSelected -> Green800
+                            else -> Stone500
+                        },
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                     )
                     Spacer(Modifier.height(2.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) Green800 else Stone100,
+                        color = when {
+                            closed -> Color(0xFFFEE2E2)
+                            isSelected -> Green800
+                            else -> Stone100
+                        },
                         modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -522,12 +637,24 @@ fun WeekView(
                                 day.dayOfMonth.toString(),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,
-                                color = if (isSelected) Color.White else Stone900,
+                                color = when {
+                                    closed && !isSelected -> Color(0xFFB91C1C)
+                                    isSelected -> Color.White
+                                    else -> Stone900
+                                },
                             )
                         }
                     }
                     Spacer(Modifier.height(3.dp))
-                    if (count > 0) {
+                    if (closed) {
+                        // Closed day marker (issue #27, P2).
+                        Text(
+                            "Cerrado",
+                            fontSize = 9.sp,
+                            color = Color(0xFFB91C1C),
+                            fontWeight = FontWeight.Medium,
+                        )
+                    } else if (count > 0) {
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (isSelected) Green800 else Stone200,
@@ -560,7 +687,15 @@ fun WeekView(
                     .padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Sin reservas para este día", color = Stone500, fontSize = 15.sp)
+                if (selectedIsClosed) {
+                    Text(
+                        "🔴 Día cerrado: este día el restaurante no abre.",
+                        color = Color(0xFFB91C1C),
+                        fontSize = 15.sp,
+                    )
+                } else {
+                    Text("Sin reservas para este día", color = Stone500, fontSize = 15.sp)
+                }
             }
         } else {
             LazyColumn(
@@ -584,6 +719,129 @@ fun WeekView(
                     )
                 }
                 item { Spacer(Modifier.height(72.dp)) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Closed day + availability (issue #27, P2)
+// ---------------------------------------------------------------------------
+
+/** Explains why a closed day has no reservations. */
+@Composable
+private fun ClosedDayCard() {
+    Surface(
+        color = Color(0xFFFEE2E2),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+        modifier = Modifier.padding(24.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("🔴", fontSize = 28.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Día cerrado",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color(0xFFB91C1C),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Este día el restaurante no abre (según los turnos).",
+                fontSize = 13.sp,
+                color = Color(0xFFB91C1C),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+}
+
+/**
+ * Collapsible panel with the free tables per room and hour of the selected
+ * day, mirroring the web Agenda availability section (issue #27, P2).
+ */
+@Composable
+private fun AgendaAvailabilitySection(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    availabilityByRoom: Map<String, List<AvailabilitySlot>>,
+    roomNames: Map<String, String>,
+) {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(0.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggle() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "📊 Disponibilidad por sala",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = Stone900,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (expanded) "Ocultar" else "Ver",
+                    fontSize = 12.sp,
+                    color = Green800,
+                )
+            }
+
+            if (expanded) {
+                availabilityByRoom.forEach { (roomId, slots) ->
+                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                        Text(
+                            roomNames[roomId] ?: "Sala",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Stone500,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        if (slots.isEmpty()) {
+                            Text(
+                                "🚫 Completo",
+                                fontSize = 12.sp,
+                                color = Color(0xFFB91C1C),
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                items(slots) { slot ->
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0xFFDCFCE7),
+                                        border = BorderStroke(1.dp, Color(0xFF86EFAC)),
+                                    ) {
+                                        Text(
+                                            "${slot.time} · ${slot.freeTables} libres",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF166534),
+                                            modifier = Modifier.padding(
+                                                horizontal = 8.dp,
+                                                vertical = 4.dp,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
