@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -50,8 +50,6 @@ function DashboardPageInner() {
 
   // Apply ?date= / ?room= / ?time= params from Agenda "Ver plano" (issue #27, P1)
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const pendingRoomRef = useRef<string | null>(null);
   const paramsReadRef = useRef(false);
   // True once the incoming params have been applied: the URL mirror below
@@ -139,6 +137,11 @@ function DashboardPageInner() {
   // Mirror date/room/time into the URL so reload and back/forward keep the plan
   // state (issue #27, P1). Waits for urlReady; the room param is kept until the
   // rooms have loaded so a pending ?room= is not dropped.
+  // QA F1: router.replace lanzaba una navegación RSC por cada cambio (dos al
+  // cargar: sin room y con room) y Next acababa recargando el documento en
+  // bucle al abrir o recargar el plano. history.replaceState solo cambia la
+  // URL (Next la sincroniza con useSearchParams sin pedir nada al servidor), y
+  // solo se llama si la URL cambia de verdad.
   useEffect(() => {
     if (!urlReady) return;
     const params = new URLSearchParams(window.location.search);
@@ -148,8 +151,10 @@ function DashboardPageInner() {
     if (selectedTime) params.set('time', selectedTime);
     else params.delete('time');
     const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [urlReady, selectedDate, activeRoom, selectedTime, router, pathname]);
+    if (qs === window.location.search.replace(/^\?/, '')) return;
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState(window.history.state, '', url);
+  }, [urlReady, selectedDate, activeRoom, selectedTime]);
 
   // 2. Fetch tables and groups when active room changes
   useEffect(() => {

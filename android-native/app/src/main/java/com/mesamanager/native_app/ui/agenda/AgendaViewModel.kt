@@ -34,6 +34,9 @@ class AgendaViewModel(private val savedStateHandle: SavedStateHandle) : ViewMode
             ?: Clock.System.todayIn(TimeZone.currentSystemDefault()).toString()
     )
     private val weekReservations = MutableStateFlow<List<Reservation>>(emptyList())
+
+    /** The whole week, without salón/turno filters: input for the availability panel (QA F2). */
+    val allWeekReservations: kotlinx.coroutines.flow.StateFlow<List<Reservation>> = weekReservations
     val selectedReservation = MutableStateFlow<Reservation?>(null)
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
@@ -145,7 +148,7 @@ class AgendaViewModel(private val savedStateHandle: SavedStateHandle) : ViewMode
 // Filtering helpers
 // ---------------------------------------------------------------------------
 
-private fun applyFilters(
+internal fun applyFilters(
     list: List<Reservation>,
     roomId: String?,
     shiftId: String?,

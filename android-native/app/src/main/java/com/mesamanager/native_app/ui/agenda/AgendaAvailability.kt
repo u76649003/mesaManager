@@ -7,6 +7,23 @@ import com.mesamanager.native_app.ui.overlapsSlot
 import com.mesamanager.native_app.ui.parseIsoDate
 import com.mesamanager.native_app.ui.shiftSlots
 
+/**
+ * Availability of every room for [date] (issue #27 P2).
+ * [allReservations] must be the week WITHOUT the Agenda's salón/turno filters:
+ * a table booked in another shift or another room is still busy (QA F2: with
+ * the filtered list, Salón Principal showed 14 free at 14:00 instead of 11).
+ */
+internal fun availabilityByRoom(
+    date: String,
+    roomIds: List<String>,
+    tables: List<Table>,
+    groupMembers: Map<String, List<String>>,
+    allReservations: List<Reservation>,
+    shifts: List<Shift>,
+): Map<String, List<AvailabilitySlot>> = roomIds.associateWith { roomId ->
+    roomAvailability(date, roomId, tables, groupMembers, allReservations, shifts)
+}
+
 /** A free-table count for one 30-minute slot of one room (issue #27 P2). */
 internal data class AvailabilitySlot(
     val time: String,

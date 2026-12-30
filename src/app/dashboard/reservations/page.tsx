@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, Suspense } from 'react';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 import { motion, AnimatePresence } from 'framer-motion';
@@ -119,8 +119,6 @@ function ReservationsCalendarPageInner() {
   // Restore date/view/room/time/q: URL wins, sessionStorage is the fallback,
   // so reload and back/forward keep the Agenda state (issue #27, P1).
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const paramsReadRef = useRef(false);
   // Becomes true once the URL/sessionStorage state has been applied, so the
   // mirror effect below never writes defaults over it (StrictMode-safe).
@@ -183,8 +181,12 @@ function ReservationsCalendarPageInner() {
     persist('time', selectedTimeFilter === 'all' ? null : selectedTimeFilter);
     persist('q', searchQuery.trim() || null);
     const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [urlReady, currentDateStr, viewMode, selectedRoomFilter, selectedTimeFilter, searchQuery, router, pathname]);
+    // QA F1: history.replaceState en vez de router.replace, como en el plano:
+    // sin una navegación RSC por cada cambio (ni por cada tecla del buscador).
+    if (qs === window.location.search.replace(/^\?/, '')) return;
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState(window.history.state, '', url);
+  }, [urlReady, currentDateStr, viewMode, selectedRoomFilter, selectedTimeFilter, searchQuery]);
 
   const isDateClosed = (dateStr: string) => {
     if (!shifts || shifts.length === 0) return false;

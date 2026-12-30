@@ -54,6 +54,7 @@ fun AgendaScreen(
     val selectedShiftId by viewModel.selectedShiftId.collectAsState()
     val tables by viewModel.tables.collectAsState()
     val groupMembers by viewModel.groupMembers.collectAsState()
+    val allWeekReservations by viewModel.allWeekReservations.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showNewReservation by remember { mutableStateOf(false) }
@@ -66,19 +67,19 @@ fun AgendaScreen(
     val coroutineScope = rememberCoroutineScope()
 
     // Availability per room and hour for the selected day (issue #27, P2).
+    // QA F2: computed from the unfiltered week; the salón/turno filters only
+    // affect the reservation list, never which tables are free.
     val availabilityByRoom: Map<String, List<AvailabilitySlot>> = remember(
-        selectedDate, rooms, tables, groupMembers, weekReservations, shifts,
+        selectedDate, rooms, tables, groupMembers, allWeekReservations, shifts,
     ) {
-        rooms.associate { room ->
-            room.id to roomAvailability(
-                date = selectedDate,
-                roomId = room.id,
-                tables = tables,
-                groupMembers = groupMembers,
-                reservations = weekReservations,
-                shifts = shifts,
-            )
-        }
+        availabilityByRoom(
+            date = selectedDate,
+            roomIds = rooms.map { it.id },
+            tables = tables,
+            groupMembers = groupMembers,
+            allReservations = allWeekReservations,
+            shifts = shifts,
+        )
     }
 
     // Group reservations by hour (HH from time string)
