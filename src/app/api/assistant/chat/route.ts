@@ -6,6 +6,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import type { AIMessage, AITool, AIToolCall } from '@/lib/assistant/ai/types';
 import { createClient } from '@/lib/supabase/server';
+import { readTenantSecrets } from '@/lib/supabase/tenantSecrets';
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
 
@@ -32,12 +33,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         .eq('id', user.id)
         .single();
       if (profile?.tenant_id) {
-        const { data: tenant } = await supabase
-          .from('tenants')
-          .select('gemini_api_key')
-          .eq('id', profile.tenant_id)
-          .single();
-        if (tenant?.gemini_api_key) geminiKey = tenant.gemini_api_key;
+        // H2: la clave solo se lee en servidor con service_role, tras comprobar el restaurante.
+        const tenant = await readTenantSecrets(profile.tenant_id, ['gemini_api_key'] as const);
+        if (typeof tenant?.gemini_api_key === 'string' && tenant.gemini_api_key) geminiKey = tenant.gemini_api_key;
       }
     }
   } catch (err) {

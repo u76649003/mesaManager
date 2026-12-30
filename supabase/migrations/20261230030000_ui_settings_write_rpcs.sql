@@ -11,11 +11,17 @@
 --   * SECURITY DEFINER, search_path vacío, restaurante sacado de user_profiles (auth.uid());
 --   * ajustes, plano e importador: owner y manager (ui_settings_editor_tenant), la misma regla
 --     que tenant_update_restricted y que las RPC de Android y del plano;
---   * personal (waiters): cualquier miembro activo del restaurante, como la política waiters_all
---     de hoy (la pantalla Equipo de Android y /dashboard/staff no filtran por rol);
+--   * personal (waiters): también owner y manager; el camarero solo lee (H6 de QA);
 --   * p_data jsonb con lista cerrada de claves: una clave desconocida es un error (22023), y
 --     solo se cambian las claves presentes (escrituras parciales, como ui_upsert_table);
 --   * nunca devuelven secretos: devuelven el id guardado.
+--
+-- Secretos del restaurante (H2 de QA): smtp_pass, stripe_secret_key, gemini_api_key y los tokens de
+-- Google no se leen con la sesión del usuario. Aquí se concede a authenticated SELECT por columna
+-- sobre el resto de columnas de tenants (aditivo: no cambia nada mientras exista el SELECT de tabla
+-- clásico del remoto). La puerta 20261230040000 retira el SELECT de tabla, y desde entonces solo se
+-- leen esas columnas. La UI sabe si un secreto está configurado por ui_get_settings (booleanos); los
+-- servidores que lo necesitan lo leen con service_role tras comprobar el restaurante.
 --
 -- Reversión: supabase/rollbacks/20261230030000_ui_settings_write_rpcs.down.sql
 
@@ -34,25 +40,25 @@ END;
 $$;
 REVOKE ALL ON FUNCTION app_private.jsonb_only_keys(jsonb, text[]) FROM PUBLIC, anon, authenticated;
 
--- Restaurante del llamante si es miembro activo (cualquier rol).
-CREATE FUNCTION app_private.staff_tenant()
-RETURNS uuid
-LANGUAGE plpgsql STABLE SECURITY DEFINER
+-- Columnas de tenants que authenticated puede leer: todas salvo los secretos.
+CREATE FUNCTION app_private.tenant_public_columns()
+RETURNS text
+LANGUAGE sql STABLE
 SET search_path = ''
 AS $$
-DECLARE
-  tenant uuid;
-BEGIN
-  SELECT p.tenant_id INTO tenant
-  FROM public.user_profiles AS p
-  WHERE p.id = auth.uid() AND p.is_active;
-  IF tenant IS NULL THEN
-    RAISE EXCEPTION 'settings_forbidden' USING ERRCODE = '42501';
-  END IF;
-  RETURN tenant;
-END;
+  SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum)
+  FROM pg_catalog.pg_attribute AS a
+  WHERE a.attrelid = 'public.tenants'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+    AND a.attname <> ALL (ARRAY['smtp_pass', 'stripe_secret_key', 'gemini_api_key',
+                                'google_access_token', 'google_refresh_token']);
 $$;
-REVOKE ALL ON FUNCTION app_private.staff_tenant() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION app_private.tenant_public_columns() FROM PUBLIC, anon, authenticated;
+
+DO $cols$
+BEGIN
+  EXECUTE format('GRANT SELECT (%s) ON public.tenants TO authenticated', app_private.tenant_public_columns());
+END
+$cols$;
 
 -- Salas: alta (p_id NULL) o edición parcial. Web: ajustes, plano e importador de layout.
 CREATE FUNCTION public.ui_save_room(p_id uuid, p_data jsonb)
@@ -279,16 +285,15 @@ BEGIN
 END;
 $$;
 
--- Personal (waiters): alta o edición parcial. Cualquier miembro activo del restaurante, como
--- la política waiters_all. Web /dashboard/staff y Android Equipo (la baja de Android es
--- is_active = false).
+-- Personal (waiters): alta o edición parcial. Owner y manager (H6: el camarero solo lee).
+-- Web /dashboard/staff y Android Equipo (la baja de Android es is_active = false).
 CREATE FUNCTION public.ui_upsert_waiter(p_id uuid, p_data jsonb)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  tenant uuid := app_private.staff_tenant();
+  tenant uuid := public.ui_settings_editor_tenant();
   d jsonb := COALESCE(p_data, '{}'::jsonb);
   saved uuid;
 BEGIN
@@ -332,7 +337,7 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  tenant uuid := app_private.staff_tenant();
+  tenant uuid := public.ui_settings_editor_tenant();
   removed uuid;
 BEGIN
   DELETE FROM public.waiters AS w

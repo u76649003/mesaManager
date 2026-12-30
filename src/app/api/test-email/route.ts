@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
-import { createClient } from '@/lib/supabase/server';
+import { readTenantSecrets } from '@/lib/supabase/tenantSecrets';
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,18 +9,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Falta el tenant_id' }, { status: 400 });
     }
 
-    const supabase = await createClient();
-    const { data: tenant, error: dbError } = await supabase
-      .from('tenants')
-      .select('name, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_from')
-      .eq('id', tenantId)
-      .single();
-
-    if (dbError) {
-      return NextResponse.json({
-        success: false,
-        error: `Error al leer la base de datos: ${dbError.message}. ¿Has ejecutado el SQL de las columnas SMTP en Supabase?`
-      });
+    // H2: secretos solo en servidor; solo owner/manager de ese restaurante.
+    const tenant = await readTenantSecrets(tenantId,
+      ['name', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from'] as const, { editorsOnly: true }) as {
+        name: string | null; smtp_host: string | null; smtp_port: number | null; smtp_user: string | null;
+        smtp_pass: string | null; smtp_from: string | null;
+      } | null;
+    if (!tenant) {
+      return NextResponse.json({ success: false, error: 'No tienes permiso para probar el correo de este restaurante.' }, { status: 403 });
     }
 
     if (!tenant?.smtp_host || !tenant?.smtp_user || !tenant?.smtp_pass) {
