@@ -408,7 +408,25 @@ Tras S21 pasan **13/13**. Antes de S20 y S21 fallan `floor_editor`, `service_rea
 
 **e2e PostgREST con JWT reales** contra la API de la pila tras S21 (`supabase/tests/e2e/settings_writes_e2e.mjs`): **73/73 PASS**: ajustes, personal (H6 y `waiter_active`), plano, importador, secretos de `tenants` (H2) y escrituras directas rechazadas.
 
-**Restauración con `pg_restore` filtrado y ensayo negativo (N1–N6):** en curso al abrir la PR; los resultados se añaden en un commit posterior. El ensayo anterior (§9.2.1, misma lógica de `restaurar.sh`) dio huella restaurada = pre de S01.
+**Restauración** (fase `restaurar`). Base emulada con datos ficticios → copia cifrada ficticia (72 KB) → ventana completa S01–S21 (1303 s) → restauración:
+- punto de partida comprobado: huella post de S21;
+- `restaurar.sh`: 9 s en total:
+  - lista filtrada de 134 entradas de 140;
+  - `pg_restore` en 1,9 s;
+  - default privileges de `supabase_admin` intactos (48 entradas);
+- privilegios por defecto de `postgres` en public = los de antes de la ventana (48 entradas);
+- **huella restaurada = pre de S01**. Los datos ficticios quedan igual: 1 restaurante, 2 mesas, 2 reservas y 1 camarero.
+
+**Ensayo negativo:**
+
+| Caso | Prueba | Resultado |
+|---|---|---|
+| N1 | Avanzar hasta S10 y forzar un fallo SQL en S11 | Código 3. S12 no se intenta y 20261229020000/030000 no quedan registradas |
+| N2 | Privilegio añadido a mano (anon INSERT en tenants) antes de seguir | Para en la **huella pre de S11**, con código 3 y sin ejecutar el paso |
+| N3 | Avance sin `--include-revoke` | Aplica hasta S19 y se detiene en la **puerta S20** con código 0. Puertas registradas (20261216010000 y 20261230040000): 0 |
+| N4 | Carpeta con 20261218000000 (#21 antigua), la de #32, la 20261229040000 de #46 y una intrusa | Las tres primeras aparecen como EXCLUIDA y la intrusa como **RECHAZADA**; **para** en el paso 0 |
+| N5 | Migración del plan modificada (S11) | «HASH DISTINTO … reensayar» y **para** en el paso 0 |
+| N6 | S01 revertido solo con la CLI (`repair --status reverted`) | La huella vuelve exactamente a la pre de S01 |
 
 
 ### 9.2.1 Plan B anterior (main a26f4f3, S01–S18 sin #62/#63), 30-12-2026

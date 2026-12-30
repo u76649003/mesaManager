@@ -177,7 +177,7 @@ Se revierte **en orden inverso**, de un paso en un paso, con el mismo `$runDir`:
 | S18 | `--revert S18` | 39 s | quita las RPC de ajustes, personal, plano e importador. Antes hay que revertir S21 y S19; solo con la web anterior |
 | S17–S10 | `--revert S17` … `--revert S10` | 325 s (34–53 s por paso) en total | ver RUNBOOK §7.1 (S16 archiva en `rollback_archive`; S10 deja `rev ≠ pre`, esperado) |
 | Todo S21→S10 | 12 reversiones seguidas | 934 s (15,5 min), con las comprobaciones de cada reversión | |
-| S01–S09 | restaurar la copia (g) | pendiente del ensayo en curso (se completa en un commit posterior) | |
+| S01–S09 | restaurar la copia (g) | 9 s para `restaurar.sh` (copia ficticia de 72 KB: lista filtrada de 134 de 140 entradas, `pg_restore` en 1,9 s), más 1–2 min de huella | |
 
 Cada reversión comprueba que la huella vuelve a la **pre** del paso, o a la «rev» ensayada. Si no, **para**.
 
@@ -227,7 +227,7 @@ Antes de la ventana hay que confirmar el commit desplegado. Este análisis supon
 4. Huella: `ventana.sh --execute-remote --fingerprint restaurada --run-dir $runDir` debe ser igual a la **pre de S01** (tabla de a.3).
 5. Borrar la copia descifrada y la contraseña de la sesión, y cerrar la terminal.
 
-Duración medida en local (base emulada con datos ficticios): **pendiente del ensayo en curso (se completa en un commit posterior)**. En remoto depende del tamaño de los datos y de la red.
+Duración medida en local (base emulada con datos ficticios): **9 s de `restaurar.sh` más 1–2 min de huella, con la base emulada (copia de 72 KB)**. En remoto depende del tamaño de los datos y de la red.
 
 ## Ejecutado frente a revisado
 

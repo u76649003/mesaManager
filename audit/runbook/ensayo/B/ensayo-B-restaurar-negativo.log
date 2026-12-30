@@ -1,8 +1,8 @@
-######## [04:33:06] INICIO plan B: restaurar y negativo
+######## [13:56:28] INICIO plan B (main ae27855 + #77 4da91f1): restaurar negativo
 
-######## [04:33:07] FASE restaurar: base emulada con datos ficticios -> copia cifrada -> ventana completa -> restauración
-release B: 33 migraciones (main a26f4f3, #54 f2a5714, #55 1774fe1)
-suites: commitments.sql create_reservation_tables.sql floor_editor.sql reservations_rpc_only.sql service_read.sql service_role_grants.sql table_groups_grants.sql table_status.sql tenant_isolation.sql ui_settings.sql update_reservation.sql web_form_read.sql 
+######## [13:56:29] FASE restaurar: base emulada con datos ficticios -> copia cifrada -> ventana completa -> restauración
+release B: 36 migraciones de main 4da91f117a011886ad73a8ada13d91d15853e38f
+suites: commitments.sql create_reservation_tables.sql floor_editor.sql reservations_rpc_only.sql service_read.sql service_role_grants.sql settings_write_rpcs.sql table_groups_grants.sql table_status.sql tenant_isolation.sql ui_settings.sql update_reservation.sql web_form_read.sql 
 NOTICE:  constraint "tenants_assistant_name_length" of relation "tenants" does not exist, skipping
 NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
 NOTICE:  column "assistant_name" of relation "tenants" already exists, skipping
@@ -11,23 +11,24 @@ NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
 NOTICE:  constraint "tenants_bizum_phone_length" of relation "tenants" does not exist, skipping
 NOTICE:  constraint "tenants_bizum_name_length" of relation "tenants" does not exist, skipping
 datos: 1 tenants, 2 mesas, 2 reservas, 1 camareros
-copia ficticia cifrada: sha256 4451c8d0faa0… (72 KB)
-[2026-12-30T04:35:14Z] copia cifrada presente y con el hash esperado (4451c8d0faa0); no se descifra
-[2026-12-30T04:57:16Z] Ventana terminada en 1319 s.
+copia ficticia cifrada: sha256 cc6dd8c40c45… (72 KB)
+[2026-12-30T13:58:28Z] copia cifrada presente y con el hash esperado (cc6dd8c40c45); no se descifra
+[2026-12-30T14:20:20Z] Ventana terminada en 1303 s.
 datos: 1 tenants, 2 mesas, 2 reservas, 1 camareros
-punto de partida = huella post de S18 (estado final de la ventana)
+punto de partida = huella post de S21 (estado final de la ventana)
 hash de la copia cifrada verificado
-  [2026-12-30T04:58:58Z] == Restauración desde copia.pgc (62bae701fd86) · destino 127.0.0.1:47962
-  [2026-12-30T04:58:59Z] default privileges de supabase_admin en public (antes): 48 entradas
-  [2026-12-30T04:59:01Z] lista filtrada: 134 entradas de 140
-  [2026-12-30T04:59:09Z] pg_restore OK en 3859 ms
-  [2026-12-30T04:59:09Z] default privileges de supabase_admin: intactos (48 entradas)
-  [2026-12-30T04:59:09Z] Siguiente paso: comparar la huella (ventana.sh --fingerprint restaurada) con la huella previa a la ventana (S01 pre).
-restauración total en 17 s
+  [2026-12-30T14:21:46Z] == Restauración desde copia.pgc (f612a34f8782) · destino 127.0.0.1:47962
+  [2026-12-30T14:21:47Z] default privileges de supabase_admin en public (antes): 48 entradas
+  [2026-12-30T14:21:48Z] lista filtrada: 134 entradas de 140
+  [2026-12-30T14:21:49Z] pg_restore OK en 1876 ms
+  [2026-12-30T14:21:50Z] default privileges de supabase_admin: intactos (48 entradas)
+  [2026-12-30T14:21:50Z] Siguiente paso: comparar la huella (ventana.sh --fingerprint restaurada) con la huella previa a la ventana (S01 pre).
+restauración total en 9 s
+privilegios por defecto de postgres en public = antes de la ventana (48 entradas)
 huella restaurada = S01 pre (previa a la ventana)
 datos: 1 tenants, 2 mesas, 2 reservas, 1 camareros
 
-######## [05:00:49] FASE negativo
+######## [14:24:11] FASE negativo
 NOTICE:  constraint "tenants_assistant_name_length" of relation "tenants" does not exist, skipping
 NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
 NOTICE:  column "assistant_name" of relation "tenants" already exists, skipping
@@ -37,50 +38,52 @@ NOTICE:  constraint "tenants_bizum_phone_length" of relation "tenants" does not 
 NOTICE:  constraint "tenants_bizum_name_length" of relation "tenants" does not exist, skipping
 base remota emulada: 8 versiones registradas
 -- N1: avanzar hasta S10 y forzar un fallo SQL en S11
-[2026-12-30T05:09:44Z] == S09 · ui_settings parcial
-[2026-12-30T05:10:34Z] == S10 · #30 aislamiento de restaurantes
-[2026-12-30T05:11:30Z] Parada solicitada tras S10 (--until).
+[2026-12-30T14:51:09Z] == S09 · ui_settings parcial
+[2026-12-30T14:52:20Z] == S10 · #30 aislamiento de restaurantes
+[2026-12-30T14:53:34Z] Parada solicitada tras S10 (--until).
   código de salida: 3
-  [2026-12-30T05:11:32Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-  [2026-12-30T05:12:19Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:12:20Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:12:20Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:12:21Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:12:21Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:12:21Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:12:22Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:53:37Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+  [2026-12-30T14:54:30Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:54:31Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:54:36Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:54:37Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:54:37Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:54:38Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:54:38Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
   ¿se intentó S12?: 0 · registradas 20261229020000/030000: 0
 -- N2: privilegio añadido a mano (anon INSERT en tenants) antes de seguir: debe parar en la huella pre de S11
   código de salida: 3
-  [2026-12-30T05:13:10Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
-  [2026-12-30T05:13:51Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:52Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:52Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:53Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:53Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:54Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:54Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:55Z] == S08 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
-  [2026-12-30T05:13:55Z] == S09 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
--- N3: puerta de S16: sin --include-revoke debe pararse antes de revoke_tables_write sin cambios
+  [2026-12-30T14:55:13Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+  [2026-12-30T14:56:33Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:33Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:34Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:34Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:35Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:35Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:36Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:36Z] == S08 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+  [2026-12-30T14:56:37Z] == S09 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+-- N3: puerta de S20: sin --include-revoke debe pararse antes de la primera puerta sin cambios
   código de salida: 0
-  [2026-12-30T05:20:53Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
-  [2026-12-30T05:22:30Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
-  [2026-12-30T05:23:52Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
-  [2026-12-30T05:25:18Z] == S18 · revoke_tables_write (SOLO con la web nueva desplegada)
-  [2026-12-30T05:25:30Z]   PUERTA: S18 no se ejecuta sin --include-revoke (solo con la web nueva desplegada). Fin sin cambios.
-  20261216010000 registrada: 0
+  [2026-12-30T15:07:29Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
+  [2026-12-30T15:08:50Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+  [2026-12-30T15:10:07Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+  [2026-12-30T15:11:08Z] == S18 · #62 RPC de ajustes, personal, plano e importador (no retira nada)
+  [2026-12-30T15:12:18Z] == S19 · #77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+  [2026-12-30T15:13:18Z] == S20 · revoke_tables_write (SOLO con la web nueva desplegada)
+  [2026-12-30T15:13:33Z]   PUERTA: S20 no se ejecuta sin --include-revoke (solo con la web nueva desplegada). Fin sin cambios.
+  puertas registradas (20261216010000, 20261230040000): 0
 -- N4: carpeta con la migración excluida de #32, la versión antigua de #21, la de #46 (ventana posterior) y una intrusa: --check debe avisar y rechazar
   código de salida: 3
-  [2026-12-30T05:26:24Z]   EXCLUIDA (se ignora, no se copia): 20261218000000_reservation_commitments.sql · versión antigua de #21; #54 la renombra a 20261230010000
-  [2026-12-30T05:26:25Z]   EXCLUIDA (se ignora, no se copia): 20261229010000_ui_create_reservation_overlap.sql · #32 cerrada sin integrar; la sustituye #54
-  [2026-12-30T05:26:27Z]   EXCLUIDA (se ignora, no se copia): 20261229040000_reservation_commitments.sql · versión de #46 (cerrada); #54 la renombra a 20261230010000
-  [2026-12-30T05:26:29Z]   RECHAZADA: 20261230000000_intrusa.sql no está en el plan ni en la lista de excluidas
-  [2026-12-30T05:26:37Z] PARADA: comprobaciones locales con errores
+  [2026-12-30T15:14:42Z]   EXCLUIDA (se ignora, no se copia): 20261218000000_reservation_commitments.sql · versión antigua de #21; #54 la renombra a 20261230010000
+  [2026-12-30T15:14:43Z]   EXCLUIDA (se ignora, no se copia): 20261229010000_ui_create_reservation_overlap.sql · #32 cerrada sin integrar; la sustituye #54
+  [2026-12-30T15:14:44Z]   EXCLUIDA (se ignora, no se copia): 20261229040000_reservation_commitments.sql · versión de #46 (cerrada); #54 la renombra a 20261230010000
+  [2026-12-30T15:14:45Z]   RECHAZADA: 20261230000000_intrusa.sql no está en el plan ni en la lista de excluidas
+  [2026-12-30T15:14:55Z] PARADA: comprobaciones locales con errores
 -- N5: fichero del plan modificado (hash distinto): --check debe rechazarlo
   código de salida: 3
-  [2026-12-30T05:26:55Z]   S11 HASH DISTINTO 20261229020000_table_groups_write_grants.sql (7bceb2e22cbe frente a 21d0db6103f4): reensayar antes de la ventana
-  [2026-12-30T05:27:21Z] PARADA: comprobaciones locales con errores
+  [2026-12-30T15:15:18Z]   S11 HASH DISTINTO 20261229020000_table_groups_write_grants.sql (7bceb2e22cbe frente a 21d0db6103f4): reensayar antes de la ventana
+  [2026-12-30T15:16:10Z] PARADA: comprobaciones locales con errores
 -- N6: reversión de S01 solo con la CLI (repair --status reverted) y vuelta a aplicar
 NOTICE:  constraint "tenants_assistant_name_length" of relation "tenants" does not exist, skipping
 NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
@@ -89,11 +92,11 @@ NOTICE:  column "assistant_enabled" of relation "tenants" already exists, skippi
 NOTICE:  policy "tenant_update" for relation "tenants" does not exist, skipping
 NOTICE:  constraint "tenants_bizum_phone_length" of relation "tenants" does not exist, skipping
 NOTICE:  constraint "tenants_bizum_name_length" of relation "tenants" does not exist, skipping
-[2026-12-30T05:30:50Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
+[2026-12-30T15:18:58Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
   repair reverted OK
   huella tras revertir S01 = S01 pre
 
-real	59m31.828s
-user	5m45.078s
-sys	18m20.476s
-######## [05:32:38] FIN
+real	83m45.485s
+user	6m29.894s
+sys	20m47.549s
+######## [15:20:14] FIN
