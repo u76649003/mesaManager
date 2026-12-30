@@ -31,6 +31,9 @@ class SettingsViewModel : ViewModel() {
 
     private var loadJob: Job? = null
 
+    /** User whose settings are on screen (issue 24: never show another session's data). */
+    private var loadedFor: String? = null
+
     init {
         load()
     }
@@ -40,9 +43,19 @@ class SettingsViewModel : ViewModel() {
         loadJob = viewModelScope.launch {
             isLoading.value = true
             errorMessage.value = null
-            settings.value = null
+            val user = auth.currentUser()?.id
+            // Same user: keep what is on screen while reloading, so a failed read does
+            // not hide the assistant name. Another user: drop everything first.
+            if (!sameSession(loadedFor, user)) {
+                settings.value = null
+                shifts.value = emptyList()
+                rooms.value = emptyList()
+                tableTypes.value = emptyList()
+            }
+            loadedFor = user
             reportFailure({ errorMessage.value = "No se pudo leer la configuración del restaurante. Revisa la sesión y el acceso a Ajustes." }) {
-                settings.value = repo.getSettings()
+                val read = repo.getSettings()
+                if (auth.currentUser()?.id == user) settings.value = read
             }
             reportFailure({
                 if (settings.value != null) errorMessage.value = "No se pudieron cargar los turnos, salas o tipos de mesa."

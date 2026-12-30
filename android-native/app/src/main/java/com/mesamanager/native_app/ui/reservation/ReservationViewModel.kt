@@ -58,6 +58,12 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
 
     val uiState = MutableStateFlow<ReservationUiState>(ReservationUiState.Idle)
 
+    /** Salas/mesas could not be read: shown in the sheet with Reintentar (issue 24). */
+    val catalogError = MutableStateFlow<String?>(null)
+
+    /** Last save error, kept next to Guardar until the next attempt (issue 24). */
+    val saveError = MutableStateFlow<String?>(null)
+
     init {
         load()
     }
@@ -69,8 +75,11 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
                 tables.value = floorRepo.getReservationTables()
                 selectTables(selectedTableIds.value)
                 shifts.value = floorRepo.getShifts()
+                catalogError.value = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
-                uiState.value = ReservationUiState.Error("No se pudieron cargar las mesas.")
+                catalogError.value = CATALOG_ERROR
             }
         }
     }
@@ -107,13 +116,14 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
 
     fun save() {
         if (uiState.value == ReservationUiState.Saving || uiState.value is ReservationUiState.Success) return
+        saveError.value = null
         viewModelScope.launch {
             if (guestName.value.isBlank() || selectedDate.value.isEmpty() || selectedTime.value.isEmpty()) {
-                uiState.value = ReservationUiState.Error("Faltan datos obligatorios")
+                fail("Faltan datos obligatorios")
                 return@launch
             }
             if (!validDuration(durationMinutes.value)) {
-                uiState.value = ReservationUiState.Error("La duración debe estar entre 15 y 720 minutos")
+                fail("La duración debe estar entre 15 y 720 minutos")
                 return@launch
             }
             uiState.value = ReservationUiState.Saving
@@ -145,7 +155,7 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
                     claimed.intent,
                     previous = if (claimed.resumed) claimed.intent.body else null,
                 )
-                uiState.value = when (outcome) {
+                val next = when (outcome) {
                     is CreateOutcome.Created -> {
                         // Liberar antes de cualquier aviso para no repetirlo en otro intento.
                         intents.release(slot, claimed.intent.id)
@@ -177,12 +187,19 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
+                if (next is ReservationUiState.Error) saveError.value = next.message
+                uiState.value = next
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                uiState.value = ReservationUiState.Error("No se pudo guardar la reserva. Revisa la conexión y vuelve a guardar.")
+                fail("No se pudo guardar la reserva. Revisa la conexión y vuelve a guardar.")
             }
         }
+    }
+
+    private fun fail(message: String) {
+        saveError.value = message
+        uiState.value = ReservationUiState.Error(message)
     }
 
     /** Tras un 409 el usuario decide descartar la clave y empezar un alta nueva. */
@@ -195,6 +212,9 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
         uiState.value = ReservationUiState.Idle
     }
 }
+
+internal const val CATALOG_ERROR =
+    "No se pudieron cargar las salas y mesas. Puedes guardar sin mesa o reintentar."
 
 sealed class ReservationUiState {
     object Idle : ReservationUiState()
