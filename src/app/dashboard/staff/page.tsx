@@ -94,43 +94,22 @@ export default function StaffPage() {
 
     try {
       const { createClient } = await import('@/lib/supabase/client');
+      const { saveWaiter } = await import('@/lib/supabase/settingsRpc');
       const supabase = createClient();
 
+      // Por RPC (20261230030000): authenticated ya no escribe directo en waiters.
+      const fields = {
+        name: form.name,
+        phone: form.phone || null,
+        email: form.email || null,
+        color: form.color || '#6366f1',
+        is_active: form.is_active !== false,
+      };
       if (editingWaiter) {
-        const { error } = await supabase
-          .from('waiters')
-          .update({
-            name: form.name,
-            phone: form.phone || null,
-            email: form.email || null,
-            color: form.color,
-            is_active: form.is_active !== false,
-          })
-          .eq('id', editingWaiter.id);
-
-        if (error) throw error;
+        await saveWaiter(supabase, editingWaiter.id, fields);
         toast.success('Camarero actualizado correctamente.');
       } else {
-        // Get tenant_id
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error('Usuario no autenticado');
-        const { data: profile } = await supabase
-          .from('user_profiles')
-          .select('tenant_id')
-          .eq('id', user.id)
-          .single();
-        if (!profile) throw new Error('No se encontró el perfil de inquilino');
-
-        const { error } = await supabase.from('waiters').insert({
-          tenant_id: profile.tenant_id,
-          name: form.name,
-          phone: form.phone || null,
-          email: form.email || null,
-          color: form.color || '#6366f1',
-          is_active: form.is_active !== false,
-        });
-
-        if (error) throw error;
+        await saveWaiter(supabase, null, fields);
         toast.success('Camarero creado correctamente.');
       }
 
@@ -149,10 +128,8 @@ export default function StaffPage() {
 
     try {
       const { createClient } = await import('@/lib/supabase/client');
-      const supabase = createClient();
-      const { error } = await supabase.from('waiters').delete().eq('id', id);
-
-      if (error) throw error;
+      const { deleteWaiter } = await import('@/lib/supabase/settingsRpc');
+      await deleteWaiter(createClient(), id);
       toast.success('Camarero eliminado correctamente.');
       fetchWaiters();
     } catch (err: any) {

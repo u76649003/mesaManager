@@ -38,89 +38,92 @@ export default function SettingsPage() {
 
   // Stub functions to fix TypeScript compilation for settings actions
   // Stub functions to fix TypeScript compilation for settings actions
+  // Escrituras por RPC (20261230030000): authenticated ya no escribe directo en estas tablas.
+  const settingsRpc = async () => {
+    const [{ createClient }, rpc] = await Promise.all([
+      import('@/lib/supabase/client'),
+      import('@/lib/supabase/settingsRpc'),
+    ]);
+    return { supabase: createClient(), rpc };
+  };
+  const reportError = (what: string, err: unknown) => {
+    console.error(`Error al ${what}:`, err);
+    toast.error(`Error al ${what}: ` + ((err as { message?: string } | null)?.message || 'error desconocido'));
+  };
   const addRoom = async (room: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', user.id).single();
-    if (!profile) return;
-    
-    const newRoom = { ...room, tenant_id: profile.tenant_id };
-    await supabase.from('rooms').insert(newRoom);
-    useFloorStore.setState((s) => ({ rooms: [...s.rooms, newRoom] }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      const id = await rpc.saveRoom(supabase, null, room);
+      useFloorStore.setState((s) => ({ rooms: [...s.rooms, { ...room, id }] }));
+    } catch (err) { reportError('crear el salón', err); }
   };
   const updateRoom = async (id: string, updates: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('rooms').update(updates).eq('id', id);
-    useFloorStore.setState((s) => ({
-      rooms: s.rooms.map((r) => r.id === id ? { ...r, ...updates } : r)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.saveRoom(supabase, id, updates);
+      useFloorStore.setState((s) => ({
+        rooms: s.rooms.map((r) => r.id === id ? { ...r, ...updates } : r)
+      }));
+    } catch (err) { reportError('guardar el salón', err); }
   };
   const removeRoom = async (id: string) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('rooms').delete().eq('id', id);
-    useFloorStore.setState((s) => ({
-      rooms: s.rooms.filter((r) => r.id !== id)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.deleteRoom(supabase, id);
+      useFloorStore.setState((s) => ({
+        rooms: s.rooms.filter((r) => r.id !== id)
+      }));
+    } catch (err) { reportError('eliminar el salón (no se puede si tiene reservas o mesas ocupadas)', err); }
   };
   const addTableType = async (type: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', user.id).single();
-    if (!profile) return;
-
-    const newType = { ...type, tenant_id: profile.tenant_id };
-    await supabase.from('table_types').insert(newType);
-    useFloorStore.setState((s) => ({ tableTypes: [...s.tableTypes, newType] }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      const id = await rpc.saveTableType(supabase, null, type);
+      useFloorStore.setState((s) => ({ tableTypes: [...s.tableTypes, { ...type, id }] }));
+    } catch (err) { reportError('crear el tipo de mesa', err); }
   };
   const updateTableType = async (id: string, updates: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('table_types').update(updates).eq('id', id);
-    useFloorStore.setState((s) => ({
-      tableTypes: s.tableTypes.map((t) => t.id === id ? { ...t, ...updates } : t)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.saveTableType(supabase, id, updates);
+      useFloorStore.setState((s) => ({
+        tableTypes: s.tableTypes.map((t) => t.id === id ? { ...t, ...updates } : t)
+      }));
+    } catch (err) { reportError('guardar el tipo de mesa', err); }
   };
   const removeTableType = async (id: string) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('table_types').delete().eq('id', id);
-    useFloorStore.setState((s) => ({
-      tableTypes: s.tableTypes.filter((t) => t.id !== id)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.deleteTableType(supabase, id);
+      useFloorStore.setState((s) => ({
+        tableTypes: s.tableTypes.filter((t) => t.id !== id)
+      }));
+    } catch (err) { reportError('eliminar el tipo de mesa', err); }
   };
   const addShift = async (shift: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', user.id).single();
-    if (!profile) return;
-
-    const newShift = { ...shift, tenant_id: profile.tenant_id };
-    await supabase.from('shifts').insert(newShift);
-    useReservationStore.setState((s) => ({ shifts: [...s.shifts, newShift] }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      const id = await rpc.saveShift(supabase, null, shift);
+      useReservationStore.setState((s) => ({ shifts: [...s.shifts, { ...shift, id }] }));
+    } catch (err) { reportError('crear el turno', err); }
   };
   const updateShift = async (id: string, updates: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('shifts').update(updates).eq('id', id);
-    useReservationStore.setState((s) => ({
-      shifts: s.shifts.map((s) => s.id === id ? { ...s, ...updates } : s)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.saveShift(supabase, id, updates);
+      useReservationStore.setState((s) => ({
+        shifts: s.shifts.map((s) => s.id === id ? { ...s, ...updates } : s)
+      }));
+    } catch (err) { reportError('guardar el turno', err); }
   };
   const removeShift = async (id: string) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('shifts').delete().eq('id', id);
-    useReservationStore.setState((s) => ({
-      shifts: s.shifts.filter((s) => s.id !== id)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.deleteShift(supabase, id);
+      useReservationStore.setState((s) => ({
+        shifts: s.shifts.filter((s) => s.id !== id)
+      }));
+    } catch (err) { reportError('eliminar el turno', err); }
   };
 
   // Local Page State
@@ -222,11 +225,8 @@ export default function SettingsPage() {
 
   const handleDisconnectGoogle = async () => {
     if (!tenantId) return;
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { error } = await supabase
-      .from('tenants')
-      .update({
+    const { supabase, rpc } = await settingsRpc();
+    const { error } = await rpc.updateTenantIntegrations(supabase, {
         google_access_token: null,
         google_refresh_token: null,
         google_token_expiry: null,
@@ -236,8 +236,7 @@ export default function SettingsPage() {
         smtp_user: null,
         smtp_pass: null,
         smtp_from: null,
-      })
-      .eq('id', tenantId);
+      }).then(() => ({ error: null }), (error) => ({ error }));
 
     if (error) {
       toast.error('Error al desconectar Google: ' + error.message);
@@ -251,16 +250,13 @@ export default function SettingsPage() {
 
   const saveGeneralSettings = async () => {
     if (!tenantId) return;
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
+    const { supabase, rpc } = await settingsRpc();
 
     const finalHost = emailProvider === 'gmail' ? 'smtp.gmail.com' : smtpHost;
     const finalPort = emailProvider === 'gmail' ? 587 : smtpPort;
     const finalFrom = smtpFrom || (emailProvider === 'gmail' && smtpUser ? `"MesaManager" <${smtpUser}>` : null);
 
-    const { error } = await supabase
-      .from('tenants')
-      .update({
+    const { error } = await rpc.updateTenantIntegrations(supabase, {
         grace_period_minutes: gracePeriod,
         smtp_host: finalHost || null,
         smtp_port: finalPort || 587,
@@ -274,8 +270,7 @@ export default function SettingsPage() {
         bizum_phone: bizumPhone.trim() || null,
         bizum_name: bizumName.trim() || null,
         gemini_api_key: geminiApiKey.trim() || null,
-      })
-      .eq('id', tenantId);
+      }).then(() => ({ error: null }), (error) => ({ error }));
 
     if (error) {
       toast.error('Error al guardar los ajustes: ' + error.message);
