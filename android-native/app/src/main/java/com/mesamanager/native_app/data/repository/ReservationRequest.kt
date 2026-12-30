@@ -66,9 +66,9 @@ const val CHECK_ATTEMPTS = 3
 
 private val fingerprintJson = Json { encodeDefaults = true }
 
-/** Huella del cuerpo sin la clave ni la lista auxiliar de mesas. */
+/** Huella del cuerpo sin la clave. table_ids forma parte de la asignación (varias mesas, #51). */
 fun ReservationPayload.fingerprint(): String =
-    fingerprintJson.encodeToString(copy(request_id = null, table_ids = null))
+    fingerprintJson.encodeToString(copy(request_id = null, table_ids = table_ids?.sorted(), expected_table_ids = expected_table_ids?.sorted()))
 
 private fun normalizeTime(t: String) = t.split(":").let {
     "${it.getOrElse(0) { "0" }.padStart(2, '0')}:${it.getOrElse(1) { "0" }.padStart(2, '0')}"
@@ -81,8 +81,12 @@ fun Reservation.matches(p: ReservationPayload): Boolean =
         date == p.date &&
         normalizeTime(time) == normalizeTime(p.time) &&
         duration_minutes == p.duration_minutes &&
-        table_id == p.table_id &&
-        group_id == p.group_id
+        if ((p.table_ids?.size ?: 0) > 1) {
+            // El grupo lo elige o crea el servidor: se compara por las mesas asignadas.
+            table_id == null && group_id != null && assigned_tables.sorted() == p.table_ids!!.sorted()
+        } else {
+            table_id == p.table_id && group_id == p.group_id
+        }
 
 fun backoffMillis(attempt: Int): Long = minOf(4000L, 500L shl (attempt - 1))
 
