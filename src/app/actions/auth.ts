@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { TENANT_PUBLIC_COLUMNS } from '@/lib/supabase/tenantColumns';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
@@ -183,7 +184,7 @@ export async function getCurrentUserSession() {
     // Fetch tenant details
     const { data: tenant } = await supabase
       .from('tenants')
-      .select('*')
+      .select(TENANT_PUBLIC_COLUMNS) // H2: nunca secretos hacia el cliente
       .eq('id', profile.tenant_id)
       .single();
 
