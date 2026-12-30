@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { TENANT_PUBLIC_COLUMNS } from '@/lib/supabase/tenantColumns';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { tenantErrorMessage } from '@/lib/formErrors';
 
 export async function login(state: any, formData: FormData) {
   const email = formData.get('email') as string;
@@ -77,7 +78,8 @@ export async function registerTenant(state: any, formData: FormData) {
     if (tenantError || !tenantData) {
       // Clean up user if tenant creation fails
       await adminSupabase.auth.admin.deleteUser(userId);
-      return { error: `Error al crear el restaurante: ${tenantError?.message}` };
+      console.error('Error creating tenant:', tenantError);
+      return { error: tenantErrorMessage(tenantError) };
     }
 
     // Create the user profile associated with the new tenant as 'owner'
