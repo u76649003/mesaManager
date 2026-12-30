@@ -141,10 +141,13 @@ async function main() {
   await expectError('PE2c camarero no borra personal', rpc.deleteWaiter(waiterA, w1), '42501');
   const { data: seen, error: seenErr } = await waiterA.from('waiters').select('id,name').eq('id', w1);
   check('PE2d camarero sigue leyendo el personal', !seenErr && seen?.length === 1, seenErr?.message);
+  await expectError('PE2e owner no borra personal ACTIVO (409 waiter_active)', rpc.deleteWaiter(ownerA, w1), 'PT409');
   await ok('PE3 baja lógica (Android)', () => rpc.saveWaiter(managerA, w1, { is_active: false }));
   await expectError('PE4 owner B no edita personal de A', rpc.saveWaiter(ownerB, w1, { name: 'x' }), '42501');
   await expectError('PE5 owner B no borra personal de A', rpc.deleteWaiter(ownerB, w1), '42501');
-  await ok('PE6 borrar personal (web)', () => rpc.deleteWaiter(ownerA, w1));
+  await ok('PE6 borrar personal INACTIVO (web)', () => rpc.deleteWaiter(ownerA, w1));
+  const { data: gone } = await admin.from('waiters').select('id').eq('id', w1);
+  check('PE6b ya no existe', gone?.length === 0);
 
   // ---------------- Plano (useFloorStore) ----------------
   const roomP = await ok('PL1 crear salón con imagen', () => rpc.saveRoom(ownerA, null,

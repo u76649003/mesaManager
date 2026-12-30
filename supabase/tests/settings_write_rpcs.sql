@@ -259,10 +259,23 @@ BEGIN
   PERFORM pg_temp.check_that('W3 owner A no edita personal de B', got, '^42501');
   got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_delete_waiter(%L)::text$q$, f->>'waiter_row_b'));
   PERFORM pg_temp.check_that('W4 owner A no borra personal de B', got, '^42501');
+  UPDATE waiters SET is_active = false WHERE id = (f->>'waiter_row_b')::uuid;
+  got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_delete_waiter(%L)::text$q$, f->>'waiter_row_b'));
+  PERFORM pg_temp.check_that('W4b owner A no borra personal INACTIVO de B', got, '^42501');
+  PERFORM pg_temp.check_that('W4c el de B sigue existiendo',
+    (SELECT count(*)::text FROM waiters WHERE id = (f->>'waiter_row_b')::uuid), '^1$');
+  UPDATE waiters SET is_active = true WHERE id = (f->>'waiter_row_b')::uuid;
+  got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_delete_waiter(%L)::text$q$, f->>'waiter_row_a'));
+  PERFORM pg_temp.check_that('W4d owner A no borra personal ACTIVO de A (409)', got, '^PT409.*waiter_active');
+  got := pg_temp.scalar_as('authenticated', ma, format($q$SELECT public.ui_delete_waiter(%L)::text$q$, f->>'waiter_row_a'));
+  PERFORM pg_temp.check_that('W4e manager A tampoco', got, '^PT409.*waiter_active');
+  PERFORM pg_temp.check_that('W4f el activo sigue existiendo y activo',
+    (SELECT count(*)::text FROM waiters WHERE id = (f->>'waiter_row_a')::uuid AND is_active), '^1$');
   got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_upsert_waiter(%L, '{"assigned_tables":"A1"}')::text$q$, waiter_new));
   PERFORM pg_temp.check_that('W5 clave fuera de la lista', got, '^22023');
   got := pg_temp.scalar_as('authenticated', oa, format($q$SELECT public.ui_delete_waiter(%L)::text$q$, waiter_new));
-  PERFORM pg_temp.check_that('W6 owner A borra personal de A', got, waiter_new);
+  PERFORM pg_temp.check_that('W6 owner A borra personal INACTIVO de A', got, waiter_new);
+  PERFORM pg_temp.check_that('W6b ya no existe', (SELECT count(*)::text FROM waiters WHERE id = waiter_new::uuid), '^0$');
 
   -- I · Ajustes generales e integraciones.
   got := pg_temp.scalar_as('authenticated', oa,

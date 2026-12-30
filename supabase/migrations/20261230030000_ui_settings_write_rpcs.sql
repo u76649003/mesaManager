@@ -331,6 +331,9 @@ END;
 $$;
 
 -- Borrar un camarero (web): las reservas pierden waiter_id (FK ON DELETE SET NULL).
+-- Borrado físico: solo de personal INACTIVO (decisión del PM). Primero se da de baja
+-- (ui_upsert_waiter is_active=false; es lo que hace "Eliminar" en Android). Un activo da 409
+-- waiter_active. Personal de otro restaurante o inexistente: 42501, esté activo o no.
 CREATE FUNCTION public.ui_delete_waiter(p_id uuid)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER
@@ -338,15 +341,21 @@ SET search_path = ''
 AS $$
 DECLARE
   tenant uuid := public.ui_settings_editor_tenant();
-  removed uuid;
+  active boolean;
 BEGIN
-  DELETE FROM public.waiters AS w
+  SELECT coalesce(w.is_active, true) INTO active
+  FROM public.waiters AS w
   WHERE w.id = p_id AND w.tenant_id = tenant
-  RETURNING w.id INTO removed;
-  IF removed IS NULL THEN
+  FOR UPDATE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'settings_forbidden' USING ERRCODE = '42501';
   END IF;
-  RETURN removed;
+  IF active THEN
+    RAISE EXCEPTION 'waiter_active' USING ERRCODE = 'PT409',
+      HINT = 'Da de baja al camarero (is_active = false) antes de borrarlo';
+  END IF;
+  DELETE FROM public.waiters AS w WHERE w.id = p_id AND w.tenant_id = tenant;
+  RETURN p_id;
 END;
 $$;
 
