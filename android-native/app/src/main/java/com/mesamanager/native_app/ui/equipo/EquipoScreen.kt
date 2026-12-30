@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -149,7 +150,13 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                         else -> {
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 160.dp),
-                                contentPadding = PaddingValues(12.dp),
+                                // Room below the last row so the FAB does not cover it.
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    top = 12.dp,
+                                    end = 12.dp,
+                                    bottom = if (canManage) 88.dp else 12.dp,
+                                ),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxSize(),
@@ -235,10 +242,12 @@ private fun WaiterFilterRow(
     counts: Map<WaiterFilter, Int>,
     onSelect: (WaiterFilter) -> Unit,
 ) {
+    // Scrolls sideways instead of squeezing a chip into a tall column with large text (QA #65 F1).
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color.White)
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -246,7 +255,7 @@ private fun WaiterFilterRow(
             FilterChip(
                 selected = option == selected,
                 onClick = { onSelect(option) },
-                label = { Text("${option.label} (${counts[option] ?: 0})") },
+                label = { Text("${option.label} (${counts[option] ?: 0})", maxLines = 1, softWrap = false) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Green800,
                     selectedLabelColor = Color.White,
@@ -364,6 +373,14 @@ private fun WaiterFormSheet(
     var email by remember { mutableStateOf(waiter?.email ?: "") }
     var selectedColor by remember { mutableStateOf(waiter?.color ?: presetColors.first()) }
     var confirm by remember { mutableStateOf<WaiterConfirm?>(null) }
+    val scroll = rememberScrollState()
+    // The confirmation buttons appear at the bottom of the sheet: scroll them into view.
+    LaunchedEffect(confirm) {
+        if (confirm != null) {
+            withFrameNanos { }
+            scroll.animateScrollTo(scroll.maxValue)
+        }
+    }
 
     val nameError = name.isBlank()
 
@@ -375,7 +392,7 @@ private fun WaiterFormSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
