@@ -6,6 +6,7 @@ import { TENANT_PUBLIC_COLUMNS } from '@/lib/supabase/tenantColumns';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { registerTenantCore, type RegisterResult } from '@/lib/registerTenantCore';
+import { loginErrorMessage } from '@/lib/loginErrors';
 
 export async function login(state: any, formData: FormData) {
   const email = formData.get('email') as string;
@@ -19,7 +20,7 @@ export async function login(state: any, formData: FormData) {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
-    return { error: error.message };
+    return { error: loginErrorMessage(error) };
   }
 
   revalidatePath('/', 'layout');
