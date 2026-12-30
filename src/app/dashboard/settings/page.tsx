@@ -24,6 +24,7 @@ import {
 import type { Room, TableType, Shift } from '@/types';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { NETWORK_MESSAGE, settingsErrorMessage } from '@/lib/supabase/settingsErrors';
 
 export default function SettingsPage() {
   const isMobile = useIsMobile();
@@ -48,7 +49,8 @@ export default function SettingsPage() {
   };
   const reportError = (what: string, err: unknown) => {
     console.error(`Error al ${what}:`, err);
-    toast.error(`Error al ${what}: ` + ((err as { message?: string } | null)?.message || 'error desconocido'));
+    // H8: mensaje legible, nunca el código de la RPC (settings_forbidden, 42501…).
+    toast.error(`No se pudo ${what}. ${settingsErrorMessage(err, 'ajustes')}`);
   };
   const addRoom = async (room: any) => {
     try {
@@ -73,7 +75,7 @@ export default function SettingsPage() {
       useFloorStore.setState((s) => ({
         rooms: s.rooms.filter((r) => r.id !== id)
       }));
-    } catch (err) { reportError('eliminar el salón (no se puede si tiene reservas o mesas ocupadas)', err); }
+    } catch (err) { reportError('eliminar el salón', err); }
   };
   const addTableType = async (type: any) => {
     try {
@@ -265,7 +267,8 @@ export default function SettingsPage() {
       }).then(() => ({ error: null }), (error) => ({ error }));
 
     if (error) {
-      toast.error('Error al desconectar Google: ' + error.message);
+      console.error('Error al desconectar Google:', error);
+      toast.error('No se pudo desconectar Google. ' + settingsErrorMessage(error, 'ajustes'));
     } else {
       setGoogleEmail('');
       setSmtpUser('');
@@ -329,7 +332,8 @@ export default function SettingsPage() {
     }
 
     if (error) {
-      toast.error('Error al guardar los ajustes: ' + error.message);
+      console.error('Error al guardar los ajustes:', error);
+      toast.error('No se pudieron guardar los ajustes. ' + settingsErrorMessage(error, 'ajustes'));
     } else {
       toast.success('Ajustes guardados correctamente');
       if (assistantName.trim()) window.dispatchEvent(new CustomEvent('assistant-name-changed', { detail: assistantName.trim() }));
@@ -899,7 +903,8 @@ export default function SettingsPage() {
                                     }
                                   } catch (e: any) {
                                     toast.dismiss('test-email');
-                                    toast.error('Error al conectar con el servidor: ' + e.message);
+                                    console.error('Error al enviar el correo de prueba:', e);
+                                    toast.error(NETWORK_MESSAGE);
                                   }
                                 }}
                                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-colors shadow-sm cursor-pointer"

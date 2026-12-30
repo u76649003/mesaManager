@@ -6,6 +6,7 @@ import { useFloorStore } from '@/stores/useFloorStore';
 import { X, Save, Upload, Trash2, Brain } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { settingsErrorMessage } from '@/lib/supabase/settingsErrors';
 import { parseAndCreateRoomsFromImage } from '@/app/actions/layoutParser';
 import type { Room } from '@/types';
 
@@ -166,10 +167,13 @@ export function RoomModal({ onRoomChange }: RoomModalProps) {
           sort_order: editingRoom ? editingRoom.sort_order : rooms.length + 1,
         };
 
-        if (editingRoom) {
-          await updateRoom(editingRoom.id, roomPayload);
-        } else {
-          await addRoom(roomPayload);
+        const saved = editingRoom
+          ? await updateRoom(editingRoom.id, roomPayload)
+          : await addRoom(roomPayload);
+        if (!saved) {
+          // El store ya ha mostrado el motivo legible (H8); el modal sigue abierto.
+          toast.dismiss(toastId);
+          return;
         }
         await fetchRooms();
         toast.success("Salón guardado con éxito.", { id: toastId });
@@ -178,7 +182,7 @@ export function RoomModal({ onRoomChange }: RoomModalProps) {
       closeRoomModal();
     } catch (err: any) {
       console.error('Error saving room:', err);
-      toast.error(`Error al guardar salón: ${err.message || 'Error desconocido'}`, { id: toastId });
+      toast.error(`No se pudo guardar el salón. ${settingsErrorMessage(err, 'plano')}`, { id: toastId });
     } finally {
       setIsUploading(false);
     }

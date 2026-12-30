@@ -2,6 +2,10 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { saveRoom, saveTable, saveTableType } from '@/lib/supabase/settingsRpc';
+import { SESSION_EXPIRED_MESSAGE, settingsErrorKind, settingsErrorMessage } from '@/lib/supabase/settingsErrors';
+
+// H8: el resultado se muestra tal cual en el toast del importador, así que siempre es texto legible.
+const AI_ERROR_MESSAGE = 'No se pudo analizar la imagen con IA. Vuelve a intentarlo.';
 
 interface ParsedTable {
   label: string;
@@ -97,7 +101,7 @@ export async function parseAndCreateRoomsFromImage(
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) {
-    return { success: false, error: 'AUTH_ERROR' };
+    return { success: false, error: SESSION_EXPIRED_MESSAGE };
   }
 
   const { data: profile } = await supabase
@@ -107,7 +111,7 @@ export async function parseAndCreateRoomsFromImage(
     .single();
 
   if (!profile) {
-    return { success: false, error: 'AUTH_ERROR' };
+    return { success: false, error: SESSION_EXPIRED_MESSAGE };
   }
 
   const tenantId = profile.tenant_id;
@@ -198,14 +202,14 @@ Return a JSON object containing an array of rooms, where each room has a name an
       if (!response.ok) {
         const errorText = await response.text();
         console.error('Gemini API request failed:', errorText);
-        return { success: false, error: 'API_ERROR' };
+        return { success: false, error: AI_ERROR_MESSAGE };
       }
 
       const responseData = await response.json();
       const textResult = responseData.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!textResult) {
         console.error('Gemini API returned empty candidate text:', responseData);
-        return { success: false, error: 'API_ERROR' };
+        return { success: false, error: AI_ERROR_MESSAGE };
       }
 
       parsedData = JSON.parse(textResult) as { rooms: ParsedRoom[] };
@@ -286,6 +290,8 @@ Return a JSON object containing an array of rooms, where each room has a name an
       .eq('tenant_id', tenantId);
 
     let sortOrderCounter = (currentRoomsCount || 0) + 1;
+    let roomsCreated = 0;
+    let lastRoomError: unknown = null;
 
     for (const parsedRoom of parsedData.rooms) {
       
@@ -311,8 +317,14 @@ Return a JSON object containing an array of rooms, where each room has a name an
         });
       } catch (roomError) {
         console.error(`Error creating room "${cleanRoomName}":`, roomError);
+        // Sin permiso no se creará ninguna: se corta y se explica (antes se anunciaba éxito).
+        if (settingsErrorKind(roomError) === 'forbidden') {
+          return { success: false, error: settingsErrorMessage(roomError, 'importador') };
+        }
+        lastRoomError = roomError;
         continue;
       }
+      roomsCreated++;
 
       // Insert Tables for this Room
       const tablesToInsert = [];
@@ -383,10 +395,18 @@ Return a JSON object containing an array of rooms, where each room has a name an
       }
     }
 
-    return { success: true, roomsCreatedCount: parsedData.rooms.length };
+    if (roomsCreated === 0 && lastRoomError) {
+      return { success: false, error: settingsErrorMessage(lastRoomError, 'importador') };
+    }
+    return { success: true, roomsCreatedCount: roomsCreated };
 
   } catch (err: any) {
     console.error('Error parsing layout image:', err);
-    return { success: false, error: err.message || 'Error inesperado durante el procesamiento de la imagen.' };
+    return {
+      success: false,
+      error: settingsErrorKind(err) === 'unknown'
+        ? 'Error inesperado durante el procesamiento de la imagen. Vuelve a intentarlo.'
+        : settingsErrorMessage(err, 'importador'),
+    };
   }
 }

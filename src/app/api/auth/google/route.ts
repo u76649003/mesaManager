@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { googleRedirectUri, siteOrigin } from '@/lib/siteUrl';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -8,8 +9,9 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Falta el ID del inquilino (tenant_id)' }, { status: 400 });
   }
   
-  const origin = new URL(request.url).origin;
-  const redirectUri = `${origin}/api/auth/google/callback`;
+  // Base configurada (H5): la misma en el inicio y en el callback, o Google rechaza el canje.
+  const origin = siteOrigin(request.url);
+  const redirectUri = googleRedirectUri(request.url);
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId || clientId === 'dummy_key_for_build_time') {
