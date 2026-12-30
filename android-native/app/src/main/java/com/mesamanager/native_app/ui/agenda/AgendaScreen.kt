@@ -33,7 +33,9 @@ import com.mesamanager.native_app.ui.Handoff
 import com.mesamanager.native_app.ui.ScreenFilters
 import com.mesamanager.native_app.ui.equipo.labelFor
 import com.mesamanager.native_app.ui.isDateClosed
+import com.mesamanager.native_app.ui.reservation.EditReservationSheet
 import com.mesamanager.native_app.ui.reservation.NewReservationSheet
+import com.mesamanager.native_app.ui.reservation.isEditable
 import com.mesamanager.native_app.ui.theme.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -435,11 +437,28 @@ fun AgendaScreen(
         )
     }
 
+    var editingReservation by remember { mutableStateOf<Reservation?>(null) }
+    editingReservation?.let { reservation ->
+        EditReservationSheet(
+            reservation = reservation,
+            groupMembers = groupMembers,
+            onDismiss = { editingReservation = null },
+            onSaved = {
+                editingReservation = null
+                viewModel.retry()
+            },
+        )
+    }
+
     selectedReservation?.let { reservation ->
         ReservationDetailSheet(
             reservation = reservation,
             waiterLabel = waiterLabel(reservation.waiter_id),
             onDismiss = { viewModel.dismissDetail() },
+            onEdit = {
+                editingReservation = reservation
+                viewModel.dismissDetail()
+            },
             onUpdateStatus = { id, status ->
                 viewModel.updateStatus(id, status)
                 viewModel.dismissDetail()
@@ -923,6 +942,7 @@ fun ReservationDetailSheet(
     onUpdateStatus: (String, String) -> Unit,
     onCancel: (String) -> Unit,
     waiterLabel: String? = null,
+    onEdit: (() -> Unit)? = null,
 ) {
     val statusColor = statusColor(reservation.status)
     val statusLabel = statusLabel(reservation.status)
@@ -1013,6 +1033,14 @@ fun ReservationDetailSheet(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Abrir anticipo en Stripe") }
+            }
+
+            // Editar: datos y mesas por ui_update_reservation, como la web.
+            if (onEdit != null && reservation.isEditable()) {
+                OutlinedButton(
+                    onClick = onEdit,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("Editar reserva") }
             }
 
             // Action buttons

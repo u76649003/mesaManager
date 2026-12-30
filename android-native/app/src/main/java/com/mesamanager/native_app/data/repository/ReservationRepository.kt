@@ -65,6 +65,35 @@ class ReservationRepository {
         check(saved.id == id) { "Reservation update not confirmed" }
     }
 
+    /** Relectura de una reserva antes de editarla; null si no existe o no es de este restaurante. */
+    suspend fun getReservation(id: String): Reservation? =
+        db["reservations"].select {
+            filter { eq("id", id) }
+        }.decodeList<Reservation>().firstOrNull()
+
+    /**
+     * Edición desde la hoja Editar reserva: [data] es el p_data con solo los campos cambiados
+     * (ver ui/reservation/ReservationEdit.kt). Devuelve la fila guardada o lanza [EditFailure].
+     */
+    suspend fun updateReservation(id: String, data: JsonObject): Reservation {
+        val saved = try {
+            db.rpc("ui_update_reservation", buildJsonObject {
+                put("p_id", id)
+                put("p_data", data)
+            }).decodeAs<Reservation>()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RestException) {
+            throw EditFailure(e.statusCode, "${e.error} ${e.description.orEmpty()} ${e.message.orEmpty()}", isNetwork = false)
+        } catch (e: HttpRequestException) {
+            throw EditFailure(null, e.message, isNetwork = true)
+        } catch (e: IOException) {
+            throw EditFailure(null, e.message, isNetwork = true)
+        }
+        check(saved.id == id) { "Reservation update not confirmed" }
+        return saved
+    }
+
     suspend fun createReservation(payload: ReservationPayload): Reservation {
         return db.rpc("ui_create_reservation", mapOf("p_data" to payload))
             .decodeAs<Reservation>()
@@ -99,6 +128,9 @@ class ReservationRepository {
         }.decodeList()
     }
 }
+
+/** Fallo de ui_update_reservation, sin depender de supabase-kt en la lógica de la hoja. */
+class EditFailure(val statusCode: Int?, message: String?, val isNetwork: Boolean) : Exception(message)
 
 @Serializable
 data class ReservationPayload(
