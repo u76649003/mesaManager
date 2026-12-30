@@ -1,5 +1,8 @@
 package com.mesamanager.native_app.ui.reservation
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
 /**
  * Footer of Nueva reserva (issue 24): what is missing before Guardar can be
  * pressed. Shown next to the disabled button so the reason stays visible above
@@ -29,3 +32,22 @@ internal fun reservationSummary(
     tableLabel,
     guestName.trim().ifBlank { null },
 ).joinToString(" · ")
+
+/** How the Nueva reserva footer shares the height left above the keyboard (QA F1/O1, #64). */
+internal data class FooterLayout(val textMax: Dp, val summaryLines: Int, val messageFirst: Boolean)
+
+/** Height kept for the scrolling fields, so the field being typed stays visible. */
+internal val MIN_FIELDS_HEIGHT = 80.dp
+
+/** Guardar (52dp minimum) with its spacing. */
+internal val SAVE_BLOCK_HEIGHT = 68.dp
+
+internal fun footerLayout(available: Dp): FooterLayout {
+    val compact = available < 420.dp
+    val textMax = (available - SAVE_BLOCK_HEIGHT - MIN_FIELDS_HEIGHT).coerceAtLeast(40.dp)
+    return FooterLayout(
+        textMax = textMax,
+        summaryLines = if (compact) 1 else 2,
+        messageFirst = compact,
+    )
+}

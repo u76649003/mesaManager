@@ -237,7 +237,8 @@ fun AgendaScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
+                            // QA O2 (#64): room below the card so the FABs never cover its text.
+                            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         AgendaErrorCard(
