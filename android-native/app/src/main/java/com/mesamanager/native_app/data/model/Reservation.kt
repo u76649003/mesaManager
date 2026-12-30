@@ -23,5 +23,6 @@ data class Reservation(
     val payment_method: String? = null,
     val payment_status: String? = null,
     val is_prepayment: Boolean? = null,
+    val waiter_id: String? = null,
     val tenant_id: String? = null,
 )

@@ -20,6 +20,10 @@ class WaiterRepository {
             }
         }.decodeList()
 
+    /** Active and inactive waiters (issue #27, P3): Equipo filters them locally. */
+    suspend fun getAllWaiters(): List<Waiter> =
+        db["waiters"].select().decodeList()
+
     suspend fun createWaiter(waiter: Waiter): Waiter =
         // Escrituras por RPC (20261230030000): authenticated ya no escribe directo en waiters.
         waiter.copy(
