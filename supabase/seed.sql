@@ -219,7 +219,7 @@ INSERT INTO reservations (
   ('80000000-0000-4000-8000-000000000009', 'f0000000-0000-4000-8000-00000000000a',
    'e0000000-0000-4000-8000-0000000000a2', 'b0000000-0000-4000-8000-0000000000a2',
    (SELECT id FROM tables WHERE room_id = 'e0000000-0000-4000-8000-0000000000a2' AND label = 'T3'),
-   NULL, 'QA-1009', 'Cena de Hoy', NULL, 3, '2026-12-29', '21:00', 90,
+   NULL, 'QA-1009', 'Cena de Hoy', NULL, 2, '2026-12-29', '21:00', 90,
    'confirmed', NULL, NULL, false, 'no_payment_required', 'online'),
   -- Viernes 2027-01-08 para enriquecer la vista semanal.
   ('80000000-0000-4000-8000-000000000010', 'f0000000-0000-4000-8000-00000000000a',
