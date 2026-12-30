@@ -5,6 +5,14 @@ import type { Reservation, Shift } from '@/types';
 import { format } from 'date-fns';
 import { createClient } from '@/lib/supabase/client';
 import { updateErrorMessage } from '@/lib/formErrors';
+import { sanitizeReservationUpdate } from '@/lib/reservationTables';
+
+/** Parche de edición: mesa, unión y sala admiten null explícito ("sin mesa"); undefined no viaja. */
+export type ReservationUpdate = Omit<Partial<Reservation>, 'table_id' | 'group_id' | 'room_id'> & {
+  table_id?: string | null;
+  group_id?: string | null;
+  room_id?: string | null;
+};
 
 // Mensaje legible de ui_update_reservation (src/lib/formErrors.ts).
 export { updateErrorMessage };
@@ -33,7 +41,7 @@ interface ReservationState {
   setReservations: (reservations: Reservation[]) => void;
   addReservation: (reservation: Omit<Reservation, 'id' | 'created_at' | 'updated_at' | 'reservation_number' | 'tenant_id'>) => Promise<void>;
   /** Devuelve false si el servidor rechaza el cambio (el estado local se restaura). */
-  updateReservation: (id: string, updates: Partial<Reservation>) => Promise<boolean>;
+  updateReservation: (id: string, updates: ReservationUpdate) => Promise<boolean>;
   removeReservation: (id: string) => Promise<void>;
   
   setShifts: (shifts: Shift[]) => void;
@@ -231,26 +239,15 @@ export const useReservationStore = create<ReservationState>()((set, get) => ({
 
   updateReservation: async (id, updates) => {
     const previous = get().reservations.find((r) => r.id === id);
+    // QA F1: un FK undefined no viaja ni se aplica en local (el servidor conserva
+    // su valor); solo '' o null explícitos vacían mesa, unión o sala.
+    const dbUpdates = sanitizeReservationUpdate(updates as Record<string, unknown>);
     // Optimistic update
     set((state) => ({
       reservations: state.reservations.map((r) =>
-        r.id === id ? { ...r, ...updates, updated_at: new Date().toISOString() } : r
+        r.id === id ? { ...r, ...(dbUpdates as Partial<Reservation>), updated_at: new Date().toISOString() } : r
       ),
     }));
-
-    // Sanitize updates - remove joined fields and convert empty strings to null for FK columns
-    const dbUpdates = { ...updates } as any;
-    delete dbUpdates.room;
-    delete dbUpdates.shift;
-    delete dbUpdates.table;
-    delete dbUpdates.waiter;
-
-    // Convert empty string FK fields to null
-    for (const fk of ['table_id', 'group_id', 'shift_id', 'waiter_id', 'room_id']) {
-      if (fk in dbUpdates && (dbUpdates[fk] === '' || dbUpdates[fk] === undefined)) {
-        dbUpdates[fk] = null;
-      }
-    }
 
     // Edición por RPC (SECURITY DEFINER): no depende del grant UPDATE en
     // reservations. Solo cambia las columnas enviadas; comprueba restaurante,
