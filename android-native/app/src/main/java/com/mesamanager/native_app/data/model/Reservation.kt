@@ -25,4 +25,6 @@ data class Reservation(
     val is_prepayment: Boolean? = null,
     val waiter_id: String? = null,
     val tenant_id: String? = null,
+    /** Lo pone el disparador reservations_updated_at; sirve para detectar ediciones ajenas. */
+    val updated_at: String? = null,
 )
