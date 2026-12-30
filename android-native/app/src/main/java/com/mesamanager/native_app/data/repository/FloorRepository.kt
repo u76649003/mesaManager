@@ -50,6 +50,21 @@ class FloorRepository {
             }
         }.decodeList()
 
+    suspend fun getReservationTables(): List<Table> =
+        db["tables"].select(Columns.raw("*,table_type:table_types(capacity)")) {
+            filter {
+                eq("is_active", true)
+            }
+        }.decodeList()
+
+    suspend fun reservationGroups(roomId: String): List<ReservationGroup> =
+        db["table_groups"].select(Columns.raw("id,table_group_members(table_id)")) {
+            filter {
+                eq("room_id", roomId)
+                eq("is_active", true)
+            }
+        }.decodeList()
+
     suspend fun getTableGroups(): List<TableGroup> =
         db["table_groups"].select().decodeList()
 
@@ -105,4 +120,12 @@ class FloorRepository {
         ).decodeAs<String>()
         check(changedId == tableId) { "Table transition not confirmed" }
     }
+}
+
+@kotlinx.serialization.Serializable
+data class ReservationGroup(val id: String, val table_group_members: List<Member>) {
+    @kotlinx.serialization.Serializable
+    data class Member(val table_id: String)
+
+    fun matches(ids: List<String>) = table_group_members.map { it.table_id }.toSet() == ids.toSet()
 }

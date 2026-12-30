@@ -552,7 +552,7 @@ private fun AsistenteSection(settings: TenantSettings?, canEdit: Boolean, vm: Se
     val saving by vm.isSaving.collectAsState()
     val modelState by ModelProvisioner.state.collectAsState()
     var name by remember(settings) { mutableStateOf(settings?.assistant_name.orEmpty()) }
-    SettingsCard("Nombre del asistente") {
+    if (settings != null) SettingsCard("Nombre del asistente") {
         OutlinedTextField(name, { name = it.take(24) }, label = { Text("Nombre") }, enabled = canEdit, singleLine = true,
             placeholder = { Text("Ej. Mara") }, modifier = Modifier.fillMaxWidth())
         Text("La frase de activación será «Ey ${name.ifBlank { "nombre" }}».", fontSize = 12.sp, color = Stone500)
@@ -565,7 +565,7 @@ private fun AsistenteSection(settings: TenantSettings?, canEdit: Boolean, vm: Se
         InfoRow("Versión GGUF", (modelState as? ModelState.Ready)?.ggufVersion?.let { "v$it" } ?: "—")
         InfoRow("Tamaño", AssistantModel.formatSize())
         InfoRow("Estado", when (val s = modelState) {
-            is ModelState.Ready -> "Listo · funciona sin conexión"
+            is ModelState.Ready -> "Archivo disponible · el modelo local intenta arrancar al pulsar el micrófono en Hablar"
             is ModelState.Preparing -> "Preparando… ${s.percent}%"
             is ModelState.NeedsConfirmation -> "Pendiente de confirmar descarga"
             is ModelState.Unavailable -> "No disponible"

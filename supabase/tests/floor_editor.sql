@@ -170,7 +170,11 @@ BEGIN
   got := pg_temp.scalar_as('authenticated', wa, format($q$SELECT public.ui_split_group(%L)$q$, f->>'g_free'));
   PERFORM pg_temp.check_that('S4 repetir es idempotente', got, '^true$');
   -- Edición de reserva: tras moverla a otra mesa, la unión antigua queda libre.
-  UPDATE reservations SET group_id = NULL, table_id = (f->>'a3')::uuid WHERE id = (f->>'res_live')::uuid;
+  -- Con #46 la asignación solo cambia por la RPC de edición (guard_booking bloquea el UPDATE directo
+  -- y valida el aforo: 6 personas no caben en A3 sola, así que la edición baja a 4).
+  got := pg_temp.scalar_as('authenticated', wa, format($q$SELECT public.ui_update_reservation(%L, '{"group_id": null, "table_id": "%s", "party_size": 4}')->>'table_id'$q$,
+    f->>'res_live', f->>'a3'));
+  PERFORM pg_temp.check_that('S5a la reserva se mueve a otra mesa por ui_update_reservation', got, f->>'a3');
   got := pg_temp.scalar_as('authenticated', wa, format($q$SELECT public.ui_split_group(%L)$q$, f->>'g_live'));
   PERFORM pg_temp.check_that('S5 la unión antigua se deshace tras guardar la reserva', got, '^true$');
 END $t$;

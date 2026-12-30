@@ -5,6 +5,7 @@ import com.mesamanager.native_app.data.model.Shift
 import com.mesamanager.native_app.data.model.Table
 import com.mesamanager.native_app.ui.overlapsSlot
 import com.mesamanager.native_app.ui.parseIsoDate
+import com.mesamanager.native_app.ui.parseTimeMinutes
 import com.mesamanager.native_app.ui.shiftSlots
 
 /**
@@ -51,15 +52,14 @@ internal fun roomAvailability(
     val roomTableIds = roomTables.map { it.id }.toSet()
 
     val slots = linkedSetOf<String>()
-    shifts
-        .filter { shift ->
-            shift.is_active &&
-                (shift.days_of_week.isEmpty() ||
-                    shift.days_of_week.contains(parseIsoDate(date)!!.dayOfWeek.value))
-        }
-        .forEach { shift -> slots.addAll(shiftSlots(shift)) }
+    val dayShifts = shifts.filter { shift ->
+        shift.is_active &&
+            (shift.days_of_week.isEmpty() ||
+                shift.days_of_week.contains(parseIsoDate(date)!!.dayOfWeek.value))
+    }
+    dayShifts.forEach { shift -> slots.addAll(shiftSlots(shift)) }
 
-    return slots.sorted().mapNotNull { slot ->
+    return serviceOrder(slots, dayShifts).mapNotNull { slot ->
         val busy = mutableSetOf<String>()
         reservations.forEach { reservation ->
             if (reservation.date != date) return@forEach
@@ -73,5 +73,18 @@ internal fun roomAvailability(
         }
         val free = roomTables.size - busy.size
         if (free > 0) AvailabilitySlot(slot, free) else null
+    }
+}
+
+/**
+ * Orders slots by service day instead of by clock text: times before the
+ * earliest shift start of the day belong to a shift that crossed midnight
+ * (e.g. Noche 20:00-00:00 ends at "00:00"), so they go last instead of first.
+ */
+internal fun serviceOrder(slots: Collection<String>, shifts: List<Shift>): List<String> {
+    val dayStart = shifts.mapNotNull { parseTimeMinutes(it.start_time) }.minOrNull() ?: 0
+    return slots.sortedBy { slot ->
+        val minutes = parseTimeMinutes(slot) ?: return@sortedBy Int.MAX_VALUE
+        if (minutes < dayStart) minutes + 24 * 60 else minutes
     }
 }

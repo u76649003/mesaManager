@@ -16,6 +16,8 @@ data class Reservation(
     val status: String = "confirmed",
     val table_id: String? = null,
     val group_id: String? = null,
+    /** Mesas fijadas al asignar (#46); vacío en reservas sin mesa. */
+    val assigned_tables: List<String> = emptyList(),
     val room_id: String? = null,
     val notes: String? = null,
     val payment_method: String? = null,
