@@ -26,7 +26,16 @@ export default function RegisterPage() {
         </div>
 
         <form action={formAction} className="space-y-6">
-          {state?.error && (
+          {state && 'notice' in state && state.notice && (
+            <div role="status" className="p-3 bg-emerald-950/50 border border-emerald-800 text-emerald-200 rounded-lg text-sm">
+              {state.notice}{' '}
+              <Link href="/login" className="underline font-semibold">
+                Ir a iniciar sesión
+              </Link>
+            </div>
+          )}
+
+          {state && 'error' in state && state.error && (
             <div className="p-3 bg-red-950/50 border border-red-800 text-red-200 rounded-lg text-sm">
               {state.error}
             </div>
