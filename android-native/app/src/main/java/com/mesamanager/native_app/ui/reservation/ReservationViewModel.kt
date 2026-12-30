@@ -66,12 +66,9 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 rooms.value = floorRepo.getRooms()
-                tables.value = floorRepo.getAllTables()
+                tables.value = floorRepo.getReservationTables()
+                selectTables(selectedTableIds.value)
                 shifts.value = floorRepo.getShifts()
-                val preselected = tables.value.find { it.id == selectedTableIds.value.firstOrNull() }
-                if (selectedRoomId.value.isEmpty()) {
-                    selectedRoomId.value = preselected?.room_id ?: rooms.value.firstOrNull()?.id.orEmpty()
-                }
             } catch (_: Exception) {
                 uiState.value = ReservationUiState.Error("No se pudieron cargar las mesas.")
             }
@@ -80,16 +77,32 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
 
     fun prefill(date: String, tableIds: List<String> = emptyList()) {
         selectedDate.value = date
-        selectedTableIds.value = tableIds
-        if (tableIds.isNotEmpty()) {
-            val room = tables.value.find { it.id == tableIds[0] }?.room_id ?: ""
-            if (room.isNotEmpty()) selectedRoomId.value = room
+        selectTables(tableIds)
+    }
+
+    fun selectRoom(id: String) {
+        val next = TableSelection(selectedRoomId.value, selectedTableIds.value, partySize.value).inRoom(id)
+        selectedRoomId.value = next.room
+        selectedTableIds.value = next.ids
+    }
+
+    private fun selectTables(ids: List<String>) {
+        if (tables.value.isEmpty()) {
+            selectedTableIds.value = ids
+            if (selectedRoomId.value.isEmpty()) selectedRoomId.value = rooms.value.firstOrNull()?.id.orEmpty()
+            return
         }
+        val selection = resolveTables(tables.value, ids, selectedRoomId.value.ifEmpty {
+            rooms.value.firstOrNull()?.id.orEmpty()
+        }, partySize.value)
+        selectedRoomId.value = selection.room
+        selectedTableIds.value = selection.ids
+        partySize.value = selection.people
     }
 
     fun toggleTable(id: String) {
         val current = selectedTableIds.value
-        selectedTableIds.value = if (current.contains(id)) current - id else current + id
+        selectTables(if (id in current) current - id else current + id)
     }
 
     fun save() {
@@ -105,15 +118,9 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
             }
             uiState.value = ReservationUiState.Saving
             try {
-                val tableIds = selectedTableIds.value
+                val tableIds = selectedTableIds.value.distinct()
                 val roomId = selectedRoomId.value.ifBlank { null }
-                // Varias mesas: grupo real (reutilizado si ya existe) en vez de reservar solo la primera.
-                val groupId = if (tableIds.size > 1) {
-                    val room = tables.value.find { it.id == tableIds[0] }?.room_id ?: roomId
-                        ?: error("Sin sala para el grupo")
-                    val label = tableIds.mapNotNull { id -> tables.value.find { it.id == id }?.label }.joinToString("+")
-                    floorRepo.findOrCreateGroup(room, tableIds, label)
-                } else null
+                    ?: tables.value.find { it.id == tableIds.firstOrNull() }?.room_id
                 val payload = ReservationPayload(
                     guest_name = guestName.value.trim(),
                     guest_phone = guestPhone.value.ifBlank { null },
@@ -121,8 +128,12 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
                     date = selectedDate.value,
                     time = selectedTime.value,
                     duration_minutes = durationMinutes.value,
-                    table_id = if (groupId == null) tableIds.firstOrNull() else null,
-                    group_id = groupId,
+                    // Varias mesas: el servidor valida que son del restaurante y de una sola sala y
+                    // reutiliza o crea el grupo en la misma transacción que la reserva (#51).
+                    table_id = tableIds.singleOrNull(),
+                    table_ids = if (tableIds.size > 1) tableIds.sorted() else null,
+                    expected_table_ids = if (tableIds.size > 1) tableIds.sorted() else null,
+                    group_id = null,
                     room_id = roomId,
                     notes = notes.value.ifBlank { null },
                 )
@@ -155,6 +166,12 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
                                 // La clave se conserva: el siguiente Guardar comprueba antes de enviar.
                                 outcome.unverified -> "No se ha podido comprobar si la reserva se guardó y no se ha vuelto a enviar para no duplicarla. Revisa las reservas cuando vuelva la conexión o pulsa Guardar de nuevo."
                                 outcome.retryable -> "Sin conexión: no se pudo confirmar el alta. Pulsa Guardar de nuevo; no se duplicará."
+                                outcome.message.contains("invalid_table") ||
+                                    outcome.message.contains("invalid_room") ||
+                                    outcome.message.contains("invalid_group") ->
+                                    "Las mesas elegidas no son de una misma sala de este restaurante o ya no están activas. Actualiza el plano y vuelve a elegirlas."
+                                outcome.message.contains("capacity") ->
+                                    "Las mesas elegidas no tienen plazas para ese número de personas."
                                 else -> "No se pudo guardar la reserva: ${outcome.message}"
                             }
                         )
@@ -163,7 +180,7 @@ class ReservationViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                uiState.value = ReservationUiState.Error("No se pudo unir las mesas. Revisa la conexión y vuelve a guardar.")
+                uiState.value = ReservationUiState.Error("No se pudo guardar la reserva. Revisa la conexión y vuelve a guardar.")
             }
         }
     }
@@ -186,4 +203,19 @@ sealed class ReservationUiState {
     /** 409: la clave ya creó una reserva con los datos anteriores. */
     data class KeyReused(val slot: String, val intentId: String) : ReservationUiState()
     data class Error(val message: String) : ReservationUiState()
+}
+
+internal val Table.places: Int get() = capacity ?: table_type?.capacity ?: 4
+
+internal data class TableSelection(val room: String, val ids: List<String>, val people: Int) {
+    fun inRoom(id: String) = if (room == id) this else copy(room = id, ids = emptyList())
+}
+
+internal fun resolveTables(tables: List<Table>, ids: List<String>, room: String, people: Int): TableSelection {
+    val byId = tables.associateBy { it.id }
+    val selected = ids.distinct().mapNotNull(byId::get)
+    val zone = selected.firstOrNull()?.room_id ?: room
+    val inZone = selected.filter { it.room_id == zone }
+    val capacity = inZone.sumOf { it.places }
+    return TableSelection(zone, inZone.map { it.id }, if (capacity > 0) capacity else people)
 }

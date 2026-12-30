@@ -2,7 +2,7 @@ package com.mesamanager.native_app.ui.service
 
 import com.mesamanager.native_app.data.model.Reservation
 import com.mesamanager.native_app.data.model.Table
-import com.mesamanager.native_app.data.model.TableTypeCapacity
+import com.mesamanager.native_app.data.model.TableCapacity
 import com.mesamanager.native_app.data.model.withResolvedCapacity
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -58,9 +58,9 @@ class ServiceSlotStateTest {
 
     @Test fun capacityFallsBackToTypeThenFour() {
         val explicit = Table("1", "r", "M1", 0f, 0f, capacity = 6)
-        val byType = Table("2", "r", "M2", 0f, 0f, table_type = TableTypeCapacity(capacity = 8))
+        val byType = Table("2", "r", "M2", 0f, 0f, table_type = TableCapacity(capacity = 8))
         val missing = Table("3", "r", "M3", 0f, 0f)
-        val wrongType = Table("4", "r", "M4", 0f, 0f, capacity = 2, table_type = TableTypeCapacity(capacity = 8))
+        val wrongType = Table("4", "r", "M4", 0f, 0f, capacity = 2, table_type = TableCapacity(capacity = 8))
 
         assertEquals(6, explicit.withResolvedCapacity().capacity)
         assertEquals(8, byType.withResolvedCapacity().capacity)
