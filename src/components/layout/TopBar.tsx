@@ -70,6 +70,8 @@ export function TopBar({
       const { createClient } = await import('@/lib/supabase/client');
       const supabase = createClient();
       let lastCreatedRoom: Room | null = null;
+      // Un error de un archivo reutiliza toastId: no hay que descartarlo ni taparlo al final (QA #72 F2).
+      let hadError = false;
 
       // Helper to convert file to base64
       const fileToBase64 = (file: File): Promise<string> => {
@@ -92,6 +94,7 @@ export function TopBar({
         if (error) {
           console.error('Error uploading background:', error);
           toast.error(`Error al subir plano de fondo: ${file.name}`, { id: toastId });
+          hadError = true;
           continue;
         }
 
@@ -117,6 +120,7 @@ export function TopBar({
               { id: toastId }
             );
           }
+          hadError = true;
           continue;
         }
 
@@ -137,8 +141,9 @@ export function TopBar({
       // Seleccionar el último salón creado e informar éxito
       if (lastCreatedRoom) {
         onRoomChange(lastCreatedRoom);
-        toast.success("¡Planos de sala importados y mesas autodetectadas con éxito!", { id: toastId });
-      } else {
+        // Si otro archivo falló, el éxito va en un toast aparte para que el error siga visible.
+        toast.success("¡Planos de sala importados y mesas autodetectadas con éxito!", hadError ? undefined : { id: toastId });
+      } else if (!hadError) {
         toast.dismiss(toastId);
       }
     } catch (err) {

@@ -1,16 +1,22 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { googleRedirectUri, siteOrigin } from '@/lib/siteUrl';
+
+// Error con texto ya apto para el usuario; cualquier otro se sustituye por uno genérico.
+class UserFacingError extends Error {}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const tenantId = searchParams.get('state'); // The state contains the tenantId passed earlier
   
-  const origin = new URL(request.url).origin;
+  // H5: nunca el origen de la petición (en producción puede llegar como localhost); la base
+  // configurada, la misma que usa el inicio del flujo para el redirect_uri.
+  const origin = siteOrigin(request.url);
 
   if (!code || !tenantId) {
-    return NextResponse.redirect(`${origin}/dashboard/settings?google_error=Falta+codigo+de+autorizacion+o+tenant_id`);
+    return NextResponse.redirect(`${origin}/dashboard/settings?google_error=${encodeURIComponent('Google no devolvió la autorización. Vuelve a conectar la cuenta.')}`);
   }
   
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -20,7 +26,7 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/dashboard/settings?google_error=Credenciales+de+Google+no+configuradas+en+el+servidor`);
   }
   
-  const redirectUri = `${origin}/api/auth/google/callback`;
+  const redirectUri = googleRedirectUri(request.url);
   
   try {
     // 1. Exchange auth code for access & refresh tokens
@@ -39,7 +45,8 @@ export async function GET(request: Request) {
     const tokenData = await response.json();
     
     if (tokenData.error) {
-      throw new Error(tokenData.error_description || tokenData.error);
+      console.error('Google token exchange failed:', tokenData.error, tokenData.error_description);
+      throw new UserFacingError('Google no aceptó la autorización. Vuelve a conectar la cuenta.');
     }
     
     // 2. Fetch the connected Google Account email
@@ -50,7 +57,7 @@ export async function GET(request: Request) {
     const email = userData.email;
     
     if (!email) {
-      throw new Error('No se pudo recuperar la dirección de correo electrónico de Google.');
+      throw new UserFacingError('No se pudo recuperar la dirección de correo electrónico de Google.');
     }
     
     // 3. Solo owner/manager activo de ESTE restaurante (el state lo controla el navegador).
@@ -59,7 +66,7 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      throw new Error('Sesión no válida. Vuelve a iniciar sesión.');
+      throw new UserFacingError('Sesión no válida. Vuelve a iniciar sesión.');
     }
     const { data: profile } = await supabase
       .from('user_profiles')
@@ -68,7 +75,7 @@ export async function GET(request: Request) {
       .single();
     if (!profile || !profile.is_active || profile.tenant_id !== tenantId
         || !['owner', 'manager'].includes(profile.role)) {
-      throw new Error('No tienes permiso para conectar Google en este restaurante.');
+      throw new UserFacingError('No tienes permiso para conectar Google en este restaurante. Solo el propietario o un encargado pueden hacerlo.');
     }
 
     // 4. Update the tenant record with the secure OAuth credentials
@@ -87,13 +94,17 @@ export async function GET(request: Request) {
       .eq('id', tenantId);
       
     if (error) {
-      throw new Error(`Error en base de datos: ${error.message}`);
+      console.error('Error saving Google tokens:', error);
+      throw new UserFacingError('No se pudo guardar la conexión con Google. Vuelve a intentarlo.');
     }
     
     // Redirect back to general settings page with a success query parameter
     return NextResponse.redirect(`${origin}/dashboard/settings?google_success=true`);
   } catch (err: any) {
     console.error('Error in Google OAuth Callback:', err);
-    return NextResponse.redirect(`${origin}/dashboard/settings?google_error=${encodeURIComponent(err.message || 'Error desconocido')}`);
+    const message = err instanceof UserFacingError
+      ? err.message
+      : 'No se pudo conectar con Google. Revisa la conexión y vuelve a intentarlo.';
+    return NextResponse.redirect(`${origin}/dashboard/settings?google_error=${encodeURIComponent(message)}`);
   }
 }

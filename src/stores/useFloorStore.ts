@@ -10,6 +10,7 @@ import {
   saveTableType as saveTableTypeRpc,
   saveTable as saveTableRpc,
 } from '@/lib/supabase/settingsRpc';
+import { settingsErrorMessage } from '@/lib/supabase/settingsErrors';
 import { findExactGroup } from '@/lib/reservationRequest';
 import { useReservationStore } from './useReservationStore';
 
@@ -27,17 +28,12 @@ function pickEditable(updates: Partial<Table>): Record<string, unknown> {
   return out;
 }
 
-function floorRpcMessage(error: { message?: string } | null | undefined): string {
-  const msg = error?.message || '';
-  if (msg.includes('table_in_use')) return 'La mesa está ocupada o tiene reservas pendientes.';
-  if (msg.includes('table_has_seated_reservation')) return 'La mesa tiene una reserva sentada: termínala primero.';
-  if (msg.includes('table_transition_rejected')) return 'La mesa ya no está en ese estado. Recarga el plano.';
-  if (msg.includes('settings_forbidden')) return 'No tienes permiso para editar el plano.';
-  if (msg.includes('table_invalid')) return 'Datos de mesa no válidos.';
-  return msg || 'Error desconocido';
+// H8: mensajes comunes con Ajustes/Personal (settingsErrors.ts); nunca el código crudo.
+function floorRpcMessage(error: unknown): string {
+  return settingsErrorMessage(error, 'plano');
 }
 
-async function notifyError(prefix: string, error: { message?: string } | null | undefined) {
+async function notifyError(prefix: string, error: unknown) {
   const { toast } = await import('sonner');
   toast.error(`${prefix}: ${floorRpcMessage(error)}`);
 }
@@ -75,8 +71,9 @@ interface FloorState {
   
   // Acciones Supabase
   fetchRooms: () => Promise<Room[]>;
-  addRoom: (room: Omit<Room, 'id' | 'created_at' | 'tenant_id'>) => Promise<void>;
-  updateRoom: (id: string, updates: Partial<Room>) => Promise<void>;
+  // false si la RPC falla (el aviso ya se ha mostrado): quien llama no debe anunciar éxito.
+  addRoom: (room: Omit<Room, 'id' | 'created_at' | 'tenant_id'>) => Promise<boolean>;
+  updateRoom: (id: string, updates: Partial<Room>) => Promise<boolean>;
   deleteRoom: (id: string) => Promise<void>;
   fetchTables: (roomId: string) => Promise<void>;
   fetchTableGroups: (roomId: string) => Promise<void>;
@@ -187,8 +184,8 @@ export const useFloorStore = create<FloorState>()(
             roomId = await saveRoomRpc(supabase, null, room);
           } catch (error) {
             console.error('Error adding room:', error);
-            await notifyError('No se pudo crear el salón', error as { message?: string });
-            return;
+            await notifyError('No se pudo crear el salón', error);
+            return false;
           }
           const newRoom = { ...room, id: roomId, created_at: new Date().toISOString() } as Room;
 
@@ -230,11 +227,12 @@ export const useFloorStore = create<FloorState>()(
               }
             } catch (error) {
               console.error('Error creating default tables:', error);
-              await notifyError('El salón se creó, pero no sus mesas iniciales', error as { message?: string });
+              await notifyError('El salón se creó, pero no sus mesas iniciales', error);
             }
           }
 
           set((state) => ({ rooms: [...state.rooms, newRoom] }));
+          return true;
         },
 
         updateRoom: async (id, updates) => {
@@ -242,13 +240,14 @@ export const useFloorStore = create<FloorState>()(
             await saveRoomRpc(createClient(), id, updates);
           } catch (error) {
             console.error('Error updating room:', error);
-            await notifyError('No se pudo guardar el salón', error as { message?: string });
-            return;
+            await notifyError('No se pudo guardar el salón', error);
+            return false;
           }
 
           set((state) => ({
             rooms: state.rooms.map((r) => r.id === id ? { ...r, ...updates } : r),
           }));
+          return true;
         },
 
         deleteRoom: async (id) => {
@@ -256,7 +255,7 @@ export const useFloorStore = create<FloorState>()(
             await deleteRoomRpc(createClient(), id);
           } catch (error) {
             console.error('Error deleting room:', error);
-            await notifyError('No se pudo eliminar el salón (no se puede si tiene reservas o mesas ocupadas)', error as { message?: string });
+            await notifyError('No se pudo eliminar el salón', error);
             return;
           }
 

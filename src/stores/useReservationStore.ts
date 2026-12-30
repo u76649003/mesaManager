@@ -4,21 +4,10 @@ import { create } from 'zustand';
 import type { Reservation, Shift } from '@/types';
 import { format } from 'date-fns';
 import { createClient } from '@/lib/supabase/client';
+import { updateErrorMessage } from '@/lib/formErrors';
 
-/** Mensaje para los errores de ui_update_reservation. */
-export function updateErrorMessage(error: { message?: string; code?: string }): string {
-  const message = error.message || '';
-  if (message.includes('table_conflict')) {
-    return 'La mesa ya está reservada a esa hora. Elige otra mesa u otra hora.';
-  }
-  if (message.includes('reservation_invalid') || error.code === '22023') {
-    return 'Revisa los datos de la reserva: hay algún valor no válido.';
-  }
-  if (message.includes('reservation_forbidden') || error.code === '42501') {
-    return 'No tienes permiso para modificar esta reserva.';
-  }
-  return 'Error al actualizar la reserva: ' + (message || 'Error desconocido');
-}
+// Mensaje legible de ui_update_reservation (src/lib/formErrors.ts).
+export { updateErrorMessage };
 
 interface ReservationState {
   reservations: Reservation[];
