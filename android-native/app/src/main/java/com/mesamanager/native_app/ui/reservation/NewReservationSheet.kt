@@ -23,7 +23,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -57,13 +62,17 @@ fun NewReservationSheet(
     val selectedTableIds by viewModel.selectedTableIds.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val durationMinutes by viewModel.durationMinutes.collectAsState()
+    val notes by viewModel.notes.collectAsState()
+    val catalogError by viewModel.catalogError.collectAsState()
+    val saveError by viewModel.saveError.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showRoomDropdown by remember { mutableStateOf(false) }
-    var showPhoneField by remember { mutableStateOf(false) }
-    var showNotesField by remember { mutableStateOf(false) }
-    var notesText by remember { mutableStateOf("") }
+    // The draft lives in the ViewModel (issue 24): reopening the sheet after an
+    // error shows the phone and notes that were already typed.
+    var showPhoneField by remember { mutableStateOf(guestPhone.isNotBlank()) }
+    var showNotesField by remember { mutableStateOf(notes.isNotBlank()) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -71,6 +80,7 @@ fun NewReservationSheet(
             date = initialDate.ifEmpty { selectedDate },
             tableIds = initialTableIds,
         )
+        if (catalogError != null) viewModel.load()
     }
 
     LaunchedEffect(uiState) {
@@ -82,10 +92,9 @@ fun NewReservationSheet(
                 android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
                 onReservationCreated()
             }
-            is ReservationUiState.Error -> {
-                snackbarHostState.showSnackbar((uiState as ReservationUiState.Error).message)
-                viewModel.resetState()
-            }
+            // Errors stay in the footer next to Guardar (issue 24) instead of a
+            // snackbar that the keyboard hides; the draft is kept.
+            is ReservationUiState.Error -> viewModel.resetState()
             else -> Unit
         }
     }
@@ -116,6 +125,24 @@ fun NewReservationSheet(
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar")
+                    }
+                }
+
+                catalogError?.let { message ->
+                    Surface(
+                        color = Color(0xFFFEF3C7),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(message, fontSize = 13.sp, color = Color(0xFF92400E), modifier = Modifier.weight(1f))
+                            TextButton(onClick = { viewModel.load() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("Reintentar")
+                            }
+                        }
                     }
                 }
 
@@ -311,8 +338,8 @@ fun NewReservationSheet(
                 }
                 if (showNotesField) {
                     OutlinedTextField(
-                        value = notesText,
-                        onValueChange = { notesText = it; viewModel.notes.value = it },
+                        value = notes,
+                        onValueChange = { viewModel.notes.value = it },
                         label = { Text("Notas (opcional)") },
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
@@ -322,35 +349,6 @@ fun NewReservationSheet(
                 }
 
                 Spacer(Modifier.height(8.dp))
-
-                // 6. Summary
-                if (guestName.isNotBlank() || selectedTableIds.isNotEmpty()) {
-                    val selectedTables = roomTables.filter { it.id in selectedTableIds }
-                    val totalCap = selectedTables.sumOf { it.places }
-                    val tableLabel = when {
-                        selectedTables.isEmpty() -> "Sin mesa asignada"
-                        selectedTables.size == 1 -> "Mesa ${selectedTables[0].label}"
-                        else -> selectedTables.joinToString(" + ") { it.label } + " · $totalCap plazas"
-                    }
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Stone100),
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Resumen", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Spacer(Modifier.height(4.dp))
-                            Text("${formatDateDisplay(selectedDate)} · ${selectedTime.take(5)}", fontSize = 13.sp)
-                            Text("$partySize personas · $durationMinutes min", fontSize = 13.sp)
-                            Text(tableLabel, fontSize = 13.sp)
-                            if (guestName.isNotBlank()) Text(guestName, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-                }
-
             }
 
             Column(
@@ -364,13 +362,48 @@ fun NewReservationSheet(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     content = fields,
                 )
-                // 7. Save button
+                // 6. Summary, reason and Guardar stay above the keyboard (issue 24).
+                val selectedTables = roomTables.filter { it.id in selectedTableIds }
+                val tableLabel = when {
+                    selectedTables.isEmpty() -> "Sin mesa asignada"
+                    selectedTables.size == 1 -> "Mesa ${selectedTables[0].label}"
+                    else -> selectedTables.joinToString(" + ") { it.label } +
+                        " · ${selectedTables.sumOf { it.places }} plazas"
+                }
+                val saving = uiState is ReservationUiState.Saving
+                val blocked = saveBlockedReason(guestName, selectedTime, saving)
+                HorizontalDivider(color = Stone200)
+                Text(
+                    reservationSummary(
+                        formatDateDisplay(selectedDate), selectedTime, partySize, durationMinutes,
+                        tableLabel, guestName,
+                    ),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        .semantics { contentDescription = "Resumen de la reserva" },
+                )
+                (saveError ?: blocked)?.let { reason ->
+                    Text(
+                        reason,
+                        fontSize = 12.sp,
+                        color = if (saveError != null) Color(0xFFB91C1C) else Stone500,
+                        // A save error is never cut: it says whether the alta may have gone through.
+                        maxLines = if (saveError != null) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = { viewModel.save() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    enabled = uiState !is ReservationUiState.Saving && guestName.isNotBlank() && selectedTime.isNotBlank(),
+                        .heightIn(min = 52.dp),
+                    enabled = !saving && blocked == null,
                     colors = ButtonDefaults.buttonColors(containerColor = Green800),
                 ) {
                     if (uiState is ReservationUiState.Saving) {

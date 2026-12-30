@@ -551,13 +551,24 @@ private fun EquipoSection(settings: TenantSettings?, email: String?, onOpenEquip
 private fun AsistenteSection(settings: TenantSettings?, canEdit: Boolean, vm: SettingsViewModel) {
     val saving by vm.isSaving.collectAsState()
     val modelState by ModelProvisioner.state.collectAsState()
+    val loading by vm.isLoading.collectAsState()
+    val error by vm.errorMessage.collectAsState()
     var name by remember(settings) { mutableStateOf(settings?.assistant_name.orEmpty()) }
-    if (settings != null) SettingsCard("Nombre del asistente") {
+    // Always visible (issue 24): on errors it keeps this session's last name or says why it is empty.
+    SettingsCard("Nombre del asistente") {
         OutlinedTextField(name, { name = it.take(24) }, label = { Text("Nombre") }, enabled = canEdit, singleLine = true,
-            placeholder = { Text("Ej. Mara") }, modifier = Modifier.fillMaxWidth())
-        Text("La frase de activación será «Ey ${name.ifBlank { "nombre" }}».", fontSize = 12.sp, color = Stone500)
-        val parsed = SettingsValidation.assistantName(name)
-        SaveButton(canEdit && parsed != null, saving) { vm.saveTenant(assistantName = parsed) }
+            placeholder = { Text(if (settings == null) "—" else "Ej. Mara") }, modifier = Modifier.fillMaxWidth())
+        assistantNameNotice(settings != null, loading, error)?.let { notice ->
+            Text(notice, fontSize = 12.sp, color = Color(0xFF92400E))
+            if (settings == null && !loading) {
+                OutlinedButton(onClick = vm::load, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reintentar") }
+            }
+        }
+        if (settings != null) {
+            Text("La frase de activación será «Ey ${name.ifBlank { "nombre" }}».", fontSize = 12.sp, color = Stone500)
+            val parsed = SettingsValidation.assistantName(name)
+            SaveButton(canEdit && parsed != null, saving) { vm.saveTenant(assistantName = parsed) }
+        }
     }
     SettingsCard("Modelo en el dispositivo") {
         InfoRow("Modelo", AssistantModel.DISPLAY_NAME)

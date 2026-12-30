@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -58,7 +62,8 @@ fun AgendaScreen(
     val allWeekReservations by viewModel.allWeekReservations.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
-    var showNewReservation by remember { mutableStateOf(false) }
+    // Saveable (issue 24): a font-size change or rotation reopens the form with its draft.
+    var showNewReservation by rememberSaveable { mutableStateOf(false) }
     var showAvailability by remember { mutableStateOf(false) }
     val selectedTab by viewModel.selectedTab.collectAsState()
     val waiters by viewModel.waiters.collectAsState()
@@ -231,12 +236,18 @@ fun AgendaScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
                             .padding(16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         AgendaErrorCard(
                             message = errorMessage.orEmpty(),
                             onRetry = { viewModel.retry() },
+                            // Issue 24: the alta stays reachable while the agenda fails;
+                            // the draft lives in ReservationViewModel and survives closing.
+                            newReservationBlockedReason = if (isClosed)
+                                "Este día el restaurante está cerrado (día libre)." else null,
+                            onNewReservation = { showNewReservation = true },
                         )
                     }
                 }
@@ -559,6 +570,8 @@ private fun AgendaFilterChip(
 private fun AgendaErrorCard(
     message: String,
     onRetry: () -> Unit,
+    newReservationBlockedReason: String? = null,
+    onNewReservation: () -> Unit = {},
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -593,6 +606,20 @@ private fun AgendaErrorCard(
             ) {
                 Text("Reintentar")
             }
+            OutlinedButton(
+                onClick = onNewReservation,
+                enabled = newReservationBlockedReason == null,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Nueva reserva")
+            }
+            Text(
+                newReservationBlockedReason
+                    ?: "Puedes crear la reserva aunque la agenda no se haya cargado. Lo que escribas se conserva si cierras el formulario.",
+                fontSize = 12.sp,
+                color = Color(0xFF7F1D1D),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
