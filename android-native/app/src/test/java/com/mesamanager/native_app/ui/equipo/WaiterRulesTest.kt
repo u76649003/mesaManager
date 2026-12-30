@@ -5,6 +5,7 @@ import com.mesamanager.native_app.data.model.Waiter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WaiterRulesTest {
@@ -66,8 +67,45 @@ class WaiterRulesTest {
         assertEquals(listOf("Lucía Activa"), seedWaiters.assignable(null).map { it.name })
     }
 
-    @Test fun waiterManagementStaysOffUntilTheRpcsOf36() {
-        assertFalse(WAITER_MANAGEMENT_ENABLED)
-        assertEquals("Alta, edición y baja de camareros: disponible cuando se active la gestión de camareros (#36).", WAITER_MANAGEMENT_PENDING_MESSAGE)
+    // Issue #36: owner and manager manage waiters; other roles read only.
+    @Test fun onlyOwnerAndManagerManageWaiters() {
+        assertTrue(canManageWaiters("owner"))
+        assertTrue(canManageWaiters("manager"))
+        assertFalse(canManageWaiters("waiter"))
+        assertFalse(canManageWaiters("staff"))
+        assertFalse(canManageWaiters(null))
+    }
+
+    @Test fun readOnlyNoticeExplainsWhy() {
+        assertNull(waiterReadOnlyNotice("owner", roleError = false))
+        assertNull(waiterReadOnlyNotice("manager", roleError = true))
+        assertEquals(
+            "Solo el propietario o un encargado pueden dar de alta, editar o dar de baja camareros.",
+            waiterReadOnlyNotice("waiter", roleError = false),
+        )
+        assertEquals(
+            "No se pudo comprobar tu rol. Equipo queda en solo lectura hasta que reintentes.",
+            waiterReadOnlyNotice(null, roleError = true),
+        )
+    }
+
+    @Test fun rpcErrorsAreTranslated() {
+        assertEquals(
+            "Revisa los datos: el nombre es obligatorio (hasta 120 caracteres), el teléfono hasta 50 y el email hasta 254.",
+            waiterErrorMessage(Exception("settings_invalid (22023)")),
+        )
+        // H8: 42501 / settings_forbidden as PostgREST reports it.
+        assertEquals(
+            "No tienes permiso para gestionar el personal.",
+            waiterErrorMessage(Exception("settings_forbidden")),
+        )
+        assertEquals(
+            "No tienes permiso para gestionar el personal.",
+            waiterErrorMessage(Exception("{\"code\":\"42501\",\"message\":\"settings_forbidden\"}")),
+        )
+        assertEquals(
+            "No se pudo completar la operación. Revisa la conexión y vuelve a intentarlo.",
+            waiterErrorMessage(Exception("timeout")),
+        )
     }
 }

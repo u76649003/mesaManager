@@ -1,6 +1,13 @@
 package com.mesamanager.native_app.ui.reservation
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusEvent
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,7 +31,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -57,13 +70,17 @@ fun NewReservationSheet(
     val selectedTableIds by viewModel.selectedTableIds.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val durationMinutes by viewModel.durationMinutes.collectAsState()
+    val notes by viewModel.notes.collectAsState()
+    val catalogError by viewModel.catalogError.collectAsState()
+    val saveError by viewModel.saveError.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showRoomDropdown by remember { mutableStateOf(false) }
-    var showPhoneField by remember { mutableStateOf(false) }
-    var showNotesField by remember { mutableStateOf(false) }
-    var notesText by remember { mutableStateOf("") }
+    // The draft lives in the ViewModel (issue 24): reopening the sheet after an
+    // error shows the phone and notes that were already typed.
+    var showPhoneField by remember { mutableStateOf(guestPhone.isNotBlank()) }
+    var showNotesField by remember { mutableStateOf(notes.isNotBlank()) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -71,6 +88,7 @@ fun NewReservationSheet(
             date = initialDate.ifEmpty { selectedDate },
             tableIds = initialTableIds,
         )
+        if (catalogError != null) viewModel.load()
     }
 
     LaunchedEffect(uiState) {
@@ -82,10 +100,9 @@ fun NewReservationSheet(
                 android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
                 onReservationCreated()
             }
-            is ReservationUiState.Error -> {
-                snackbarHostState.showSnackbar((uiState as ReservationUiState.Error).message)
-                viewModel.resetState()
-            }
+            // Errors stay in the footer next to Guardar (issue 24) instead of a
+            // snackbar that the keyboard hides; the draft is kept.
+            is ReservationUiState.Error -> viewModel.resetState()
             else -> Unit
         }
     }
@@ -116,6 +133,24 @@ fun NewReservationSheet(
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar")
+                    }
+                }
+
+                catalogError?.let { message ->
+                    Surface(
+                        color = Color(0xFFFEF3C7),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(message, fontSize = 13.sp, color = Color(0xFF92400E), modifier = Modifier.weight(1f))
+                            TextButton(onClick = { viewModel.load() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("Reintentar")
+                            }
+                        }
                     }
                 }
 
@@ -275,7 +310,7 @@ fun NewReservationSheet(
                     value = guestName,
                     onValueChange = { viewModel.guestName.value = it },
                     label = { Text("Nombre del cliente *") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keepVisibleWhenFocused(),
                     singleLine = true,
                 )
 
@@ -303,7 +338,7 @@ fun NewReservationSheet(
                         value = guestPhone,
                         onValueChange = { viewModel.guestPhone.value = it },
                         label = { Text("Teléfono (opcional)") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keepVisibleWhenFocused(),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     )
@@ -311,10 +346,10 @@ fun NewReservationSheet(
                 }
                 if (showNotesField) {
                     OutlinedTextField(
-                        value = notesText,
-                        onValueChange = { notesText = it; viewModel.notes.value = it },
+                        value = notes,
+                        onValueChange = { viewModel.notes.value = it },
                         label = { Text("Notas (opcional)") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keepVisibleWhenFocused(),
                         maxLines = 3,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     )
@@ -322,69 +357,102 @@ fun NewReservationSheet(
                 }
 
                 Spacer(Modifier.height(8.dp))
-
-                // 6. Summary
-                if (guestName.isNotBlank() || selectedTableIds.isNotEmpty()) {
-                    val selectedTables = roomTables.filter { it.id in selectedTableIds }
-                    val totalCap = selectedTables.sumOf { it.places }
-                    val tableLabel = when {
-                        selectedTables.isEmpty() -> "Sin mesa asignada"
-                        selectedTables.size == 1 -> "Mesa ${selectedTables[0].label}"
-                        else -> selectedTables.joinToString(" + ") { it.label } + " · $totalCap plazas"
-                    }
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Stone100),
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Resumen", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Spacer(Modifier.height(4.dp))
-                            Text("${formatDateDisplay(selectedDate)} · ${selectedTime.take(5)}", fontSize = 13.sp)
-                            Text("$partySize personas · $durationMinutes min", fontSize = 13.sp)
-                            Text(tableLabel, fontSize = 13.sp)
-                            if (guestName.isNotBlank()) Text(guestName, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-                }
-
             }
 
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(innerPadding)
                     .imePadding()
                     .padding(horizontal = 16.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                    content = fields,
-                )
-                // 7. Save button
-                Button(
-                    onClick = { viewModel.save() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    enabled = uiState !is ReservationUiState.Saving && guestName.isNotBlank() && selectedTime.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Green800),
-                ) {
-                    if (uiState is ReservationUiState.Saving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text("Guardar reserva", fontSize = 16.sp)
+                // QA F1/O1 (#64): with the keyboard open and large text the footer must not take
+                // the whole height. Guardar is always laid out; the fields keep room for the
+                // field being typed; summary and message get the rest and scroll if needed.
+                val layout = footerLayout(maxHeight)
+                // Read inside the sheet: ModalBottomSheet has its own window and focus owner.
+                val focusManager = LocalFocusManager.current
+                val keyboard = LocalSoftwareKeyboardController.current
+                Column(Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        content = fields,
+                    )
+                    // 6. Summary, reason and Guardar stay above the keyboard (issue 24).
+                    val selectedTables = roomTables.filter { it.id in selectedTableIds }
+                    val tableLabel = when {
+                        selectedTables.isEmpty() -> "Sin mesa asignada"
+                        selectedTables.size == 1 -> "Mesa ${selectedTables[0].label}"
+                        else -> selectedTables.joinToString(" + ") { it.label } +
+                            " · ${selectedTables.sumOf { it.places }} plazas"
                     }
-                }
+                    val saving = uiState is ReservationUiState.Saving
+                    val blocked = saveBlockedReason(guestName, selectedTime, saving)
+                    HorizontalDivider(color = Stone200)
+                    val summary: @Composable () -> Unit = {
+                        Text(
+                            reservationSummary(
+                                formatDateDisplay(selectedDate), selectedTime, partySize, durationMinutes,
+                                tableLabel, guestName,
+                            ),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = layout.summaryLines,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                .semantics { contentDescription = "Resumen de la reserva" },
+                        )
+                    }
+                    val message: @Composable () -> Unit = {
+                        (saveError ?: blocked)?.let { reason ->
+                            Text(
+                                reason,
+                                fontSize = 12.sp,
+                                color = if (saveError != null) Color(0xFFB91C1C) else Stone500,
+                                // Never cut: a save error says whether the alta may have gone through.
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = layout.textMax)
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 4.dp),
+                    ) {
+                        // Short of room the message goes first, so the error is what stays in view.
+                        if (layout.messageFirst) { message(); summary() } else { summary(); message() }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            // QA F1 (#64): close the keyboard so the result (error, summary and
+                            // Guardar) is shown in full, also on small phones with large text.
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            viewModel.save()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp),
+                        enabled = !saving && blocked == null,
+                        colors = ButtonDefaults.buttonColors(containerColor = Green800),
+                    ) {
+                        if (uiState is ReservationUiState.Saving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Text("Guardar reserva", fontSize = 16.sp)
+                        }
+                    }
 
-                Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(4.dp))
+                }
             }
         }
     }
@@ -548,5 +616,27 @@ private fun formatDateDisplay(date: String): String {
         d.format(formatter).replaceFirstChar { it.uppercase() }
     } catch (e: Exception) {
         date
+    }
+}
+
+/**
+ * QA O1 (#64): scrolls the focused field back into view once the keyboard has
+ * resized the sheet, so the text being typed stays visible on small phones.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.keepVisibleWhenFocused(): Modifier = composed {
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, imeBottom) {
+        if (focused) {
+            delay(150)
+            requester.bringIntoView()
+        }
+    }
+    bringIntoViewRequester(requester).onFocusEvent { state ->
+        focused = state.isFocused
+        if (state.isFocused) scope.launch { requester.bringIntoView() }
     }
 }
