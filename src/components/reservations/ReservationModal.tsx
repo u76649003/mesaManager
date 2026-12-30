@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useForm } from 'react-hook-form';
 import { useReservationStore } from '@/stores/useReservationStore';
@@ -13,7 +13,7 @@ import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import type { Waiter } from '@/types';
+import type { Table, TableGroup, Waiter } from '@/types';
 import { createClient } from '@/lib/supabase/client';
 import { sendReservationConfirmationEmail, sendPaymentRequestEmail } from '@/app/actions/emails';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -21,6 +21,7 @@ import {
   claimIntent, createReservationWithRetry, intentSlot, isTransient, releaseIntent, validateDuration,
   type ReservationRequestPayload, type ReservationRow,
 } from '@/lib/reservationRequest';
+import { mergeById, resolveReservationTables, tableFieldsForUpdate } from '@/lib/reservationTables';
 
 const OFFLINE_MESSAGE = 'Sin conexión: no se ha enviado la reserva. Revisa la red y pulsa Guardar de nuevo.';
 
@@ -63,11 +64,27 @@ export function ReservationModal() {
     removeReservation,
   } = useReservationStore();
 
-  const { rooms, tables, tableGroups, mergeTables, splitGroup, selectTable, toggleTableSelection, clearMultiSelection } = useFloorStore();
+  const {
+    rooms, tables: storeTables, tableGroups: storeGroups, fetchRooms,
+    mergeTables, splitGroup, selectTable, toggleTableSelection, clearMultiSelection,
+  } = useFloorStore();
+
+  // QA F1/F2: la store del plano solo tiene el salón abierto en el plano, y en la
+  // Agenda abierta por URL está vacía. El modal carga todas las mesas y uniones
+  // activas del restaurante al abrirse y las une a las de la store.
+  const [floorStatus, setFloorStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadedTables, setLoadedTables] = useState<Table[]>([]);
+  const [loadedGroups, setLoadedGroups] = useState<TableGroup[]>([]);
+  const tables = useMemo(() => mergeById(storeTables, loadedTables), [storeTables, loadedTables]);
+  const tableGroups = useMemo(() => mergeById(storeGroups, loadedGroups), [storeGroups, loadedGroups]);
 
   const isMobile = useIsMobile();
 
   const [selectedTables, setSelectedTables]           = useState<string[]>([]);
+  // true solo cuando el usuario cambia las mesas; si no, la edición no envía mesas.
+  const [tablesTouched, setTablesTouched]             = useState(false);
+  // Edición cuya unión aún no se conoce: no es "sin mesa".
+  const [initialTablesUnknown, setInitialTablesUnknown] = useState(false);
   const [waiters, setWaiters]                         = useState<Waiter[]>([]);
   const [createdPrepaymentRes, setCreatedPrepaymentRes] = useState<any>(null);
   const [activeRoomId, setActiveRoomId]               = useState<string>('');
@@ -88,6 +105,48 @@ export function ReservationModal() {
       } catch { /* ignore */ }
     })();
   }, [isModalOpen]);
+
+  /* ── Mesas y uniones del restaurante (F1/F2) ───────── */
+  useEffect(() => {
+    if (!isModalOpen) return;
+    let cancelled = false;
+    setFloorStatus('loading');
+    (async () => {
+      try {
+        const supabase = createClient();
+        if (useFloorStore.getState().rooms.length === 0) await fetchRooms();
+        const [tablesRes, groupsRes] = await Promise.all([
+          supabase.from('tables').select('*, table_type:table_types(*)').eq('is_active', true).order('sort_order', { ascending: true }),
+          supabase.from('table_groups').select('id, room_id, label, is_active, table_group_members(table_id)').eq('is_active', true),
+        ]);
+        if (tablesRes.error) throw tablesRes.error;
+        if (groupsRes.error) throw groupsRes.error;
+        type GroupRow = { id: string; room_id: string; label: string | null; is_active: boolean; table_group_members: { table_id: string }[] | null };
+        const toGroup = (g: GroupRow): TableGroup => ({
+          id: g.id, room_id: g.room_id, label: g.label || '', is_active: g.is_active,
+          member_table_ids: (g.table_group_members || []).map((m) => m.table_id),
+        });
+        const groups = ((groupsRes.data || []) as GroupRow[]).map(toGroup);
+        // La unión de la reserva que se edita, aunque ya no figure como activa.
+        const ownGroupId = useReservationStore.getState().editingReservation?.group_id;
+        if (ownGroupId && !groups.some((g) => g.id === ownGroupId)) {
+          const { data: own, error: ownError } = await supabase
+            .from('table_groups').select('id, room_id, label, is_active, table_group_members(table_id)')
+            .eq('id', ownGroupId).maybeSingle();
+          if (ownError) throw ownError;
+          if (own) groups.push(toGroup(own as GroupRow));
+        }
+        if (cancelled) return;
+        setLoadedTables((tablesRes.data || []) as Table[]);
+        setLoadedGroups(groups);
+        setFloorStatus('ready');
+      } catch (err) {
+        console.error('Error loading tables for reservation modal:', err);
+        if (!cancelled) setFloorStatus('error');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isModalOpen, editingReservation?.id]); // eslint-disable-line
 
   /* ── Form ────────────────────────────────────────── */
   const {
@@ -120,7 +179,9 @@ export function ReservationModal() {
   /* ── Init form on open ───────────────────────────── */
   useEffect(() => {
     setIsMessageManuallyEdited(false);
+    setTablesTouched(false);
     let initialTables: string[] = [];
+    let unknown = false;
 
     if (editingReservation) {
       reset({
@@ -143,12 +204,9 @@ export function ReservationModal() {
         bizum_name: editingReservation.bizum_name ?? 'La Terrazza Restaurant',
         custom_message: '',
       });
-      if (editingReservation.group_id) {
-        const group = tableGroups.find((g) => g.id === editingReservation.group_id);
-        initialTables = group ? group.member_table_ids : [];
-      } else if (editingReservation.table_id) {
-        initialTables = [editingReservation.table_id];
-      }
+      const resolved = resolveReservationTables(editingReservation, tableGroups);
+      unknown = resolved === null;
+      initialTables = resolved ?? [];
     } else {
       reset({
         date: selectedDate, duration_minutes: 90, party_size: 2,
@@ -164,13 +222,14 @@ export function ReservationModal() {
     }
 
     setSelectedTables(initialTables);
+    setInitialTablesUnknown(unknown);
 
-    let defaultRoomId = '';
+    let defaultRoomId = editingReservation?.room_id ?? '';
     if (initialTables.length > 0) {
       const t = tables.find((tab) => tab.id === initialTables[0]);
       if (t) defaultRoomId = t.room_id;
     }
-    if (!defaultRoomId) {
+    if (!defaultRoomId || !rooms.some((r) => r.id === defaultRoomId)) {
       defaultRoomId = useReservationStore.getState().selectedRoomId || (rooms[0]?.id ?? '');
     }
     setActiveRoomId(defaultRoomId);
@@ -178,6 +237,30 @@ export function ReservationModal() {
     setShowAdvanced(false);
     setShowMapPicker(false);
   }, [editingReservation, prefillTableIds, isModalOpen]); // eslint-disable-line
+
+  /* ── Mesas de la reserva cuando llegan los datos (F1) ── */
+  useEffect(() => {
+    if (!isModalOpen || !editingReservation || tablesTouched || !initialTablesUnknown) return;
+    const resolved = resolveReservationTables(editingReservation, tableGroups);
+    if (resolved === null) return;
+    setSelectedTables(resolved);
+    setInitialTablesUnknown(false);
+    const t = tables.find((tab) => tab.id === resolved[0]);
+    if (t) setActiveRoomId(t.room_id);
+  }, [tableGroups, tables, isModalOpen, editingReservation, tablesTouched, initialTablesUnknown]);
+
+  /* ── Sala por defecto cuando llegan las salas ───────── */
+  useEffect(() => {
+    if (!isModalOpen || activeRoomId || rooms.length === 0) return;
+    setActiveRoomId(useReservationStore.getState().selectedRoomId || rooms[0].id);
+  }, [isModalOpen, rooms, activeRoomId]);
+
+  /** Cambio de mesas hecho por el usuario: solo entonces la edición las envía. */
+  const chooseTables = (ids: string[]) => {
+    setSelectedTables(ids);
+    setTablesTouched(true);
+    setInitialTablesUnknown(false);
+  };
 
   /* ── Sync selected tables → floor store (visual preview) ── */
   useEffect(() => {
@@ -264,10 +347,12 @@ export function ReservationModal() {
   /* ── Room change ─────────────────────────────────── */
   const handleRoomChange = (roomId: string) => {
     setActiveRoomId(roomId);
-    setSelectedTables(selectedTables.filter((tid) => {
+    const kept = selectedTables.filter((tid) => {
       const tab = tables.find((t) => t.id === tid);
       return tab && tab.room_id === roomId;
-    }));
+    });
+    // Mirar otro salón sin mesas elegidas no es un cambio de mesas.
+    if (kept.length !== selectedTables.length) chooseTables(kept);
   };
 
   /* ── Close ───────────────────────────────────────── */
@@ -360,7 +445,7 @@ export function ReservationModal() {
 
   /* ── Selection helpers ───────────────────────────── */
   const selectSingleTable = (tableId: string) => {
-    setSelectedTables([tableId]);
+    chooseTables([tableId]);
     const t = tables.find((t) => t.id === tableId);
     if (t) setActiveRoomId(t.room_id);
   };
@@ -368,22 +453,25 @@ export function ReservationModal() {
   const selectGroup = (groupId: string) => {
     const group = tableGroups.find((g) => g.id === groupId);
     if (!group) return;
-    setSelectedTables(group.member_table_ids);
+    chooseTables(group.member_table_ids);
     const t = tables.find((t) => group.member_table_ids.includes(t.id));
     if (t) setActiveRoomId(t.room_id);
   };
 
   const toggleMapTable = (tableId: string) => {
     if (selectedTables.includes(tableId)) {
-      setSelectedTables(selectedTables.filter((id) => id !== tableId));
+      chooseTables(selectedTables.filter((id) => id !== tableId));
     } else {
-      setSelectedTables([...selectedTables, tableId]);
+      chooseTables([...selectedTables, tableId]);
     }
   };
 
   /* ── Summary helpers ─────────────────────────────── */
   const getSelectionLabel = () => {
-    if (selectedTables.length === 0) return 'Sin mesa';
+    if (selectedTables.length === 0) {
+      if (initialTablesUnknown) return floorStatus === 'error' ? 'Mesas actuales (sin cambios)' : 'Cargando mesas…';
+      return 'Sin mesa';
+    }
     if (selectedTables.length === 1) {
       const t = tables.find((t) => t.id === selectedTables[0]);
       return t ? `Mesa ${t.label}` : 'Mesa';
@@ -421,7 +509,10 @@ export function ReservationModal() {
       toast.error(durationError);
       return;
     }
-    for (const tableId of selectedTables) {
+    // Al editar, las mesas solo se envían si el usuario las cambió (QA F1). Si no,
+    // el servidor conserva las suyas y comprueba los solapes si cambia la hora.
+    const sendTables = !editingReservation || tablesTouched;
+    for (const tableId of sendTables ? selectedTables : []) {
       if (isTableReservedAtSlot(tableId)) {
         const conflictingTable = tables.find((t) => t.id === tableId);
         toast.error(`La Mesa ${conflictingTable?.label || 'seleccionada'} ya está reservada en ese intervalo.`);
@@ -436,7 +527,7 @@ export function ReservationModal() {
     const sameMembers = (g: { member_table_ids: string[] }) =>
       g.member_table_ids.length === selectedTables.length && selectedTables.every((id) => g.member_table_ids.includes(id));
 
-    if (selectedTables.length > 1) {
+    if (sendTables && selectedTables.length > 1) {
       // Reutilizar la unión activa con exactamente esas mesas (la de la propia
       // reserva u otra libre). Si no hay ninguna en local, mergeTables reutiliza la
       // del servidor (otro cliente o un reintento) o crea una nueva, para que la
@@ -456,7 +547,7 @@ export function ReservationModal() {
         // Solo se deshace al fallar si la creó este intento.
         if (!groupsBefore.has(finalGroupId)) createdGroupId = finalGroupId;
       }
-    } else if (selectedTables.length === 1) {
+    } else if (sendTables && selectedTables.length === 1) {
       finalTableId = selectedTables[0];
     }
 
@@ -473,9 +564,7 @@ export function ReservationModal() {
         time: toHHMM(fields.time),
         guest_phone: data.guest_phone || undefined,
         guest_email: data.guest_email || undefined,
-        table_id: finalTableId,
-        group_id: finalGroupId,
-        room_id: targetRoomId,
+        ...tableFieldsForUpdate({ touched: sendTables, tableId: finalTableId, groupId: finalGroupId, roomId: targetRoomId }),
         waiter_id: data.waiter_id || null,
         send_email: data.send_email,
         is_prepayment: data.is_prepayment,
@@ -492,7 +581,7 @@ export function ReservationModal() {
         return;
       }
 
-      if (editingReservation.group_id && editingReservation.group_id !== finalGroupId) {
+      if (sendTables && editingReservation.group_id && editingReservation.group_id !== finalGroupId) {
         // El servidor la mantiene si otra reserva viva la usa.
         await splitGroup(editingReservation.group_id);
       }
@@ -734,7 +823,9 @@ export function ReservationModal() {
           style={{ width: '100%', height: CONTAINER_H }}
         >
           {roomTables.length === 0 && (
-            <p className="absolute inset-0 flex items-center justify-center text-slate-400 text-xs font-bold">Sin mesas en este salón</p>
+            <p className="absolute inset-0 flex items-center justify-center text-slate-400 text-xs font-bold">
+              {floorStatus === 'loading' ? 'Cargando mesas…' : floorStatus === 'error' ? 'No se han podido cargar las mesas' : 'Sin mesas en este salón'}
+            </p>
           )}
           {groupOverlay}
           {roomTables.map((table) => {
@@ -793,7 +884,7 @@ export function ReservationModal() {
               <span className="text-green-900 text-xs font-black">{getSelectionLabel()} · {getCapacityLabel()}</span>
               <button
                 type="button"
-                onClick={() => setSelectedTables([])}
+                onClick={() => chooseTables([])}
                 className="text-xs text-green-700 hover:text-green-900 font-extrabold cursor-pointer"
               >
                 Limpiar
@@ -1028,7 +1119,15 @@ export function ReservationModal() {
 
                     {!showMapPicker && (
                       <div className="space-y-2">
-                        {!hasSuggestions && watchDate && watchTime && (
+                        {floorStatus === 'loading' && tables.length === 0 && (
+                          <p className="text-xs text-slate-400 font-bold text-center py-3">Cargando mesas…</p>
+                        )}
+                        {floorStatus === 'error' && tables.length === 0 && (
+                          <div className="p-3 bg-red-50 border-2 border-red-200 rounded-2xl text-xs text-red-800 font-bold text-center">
+                            No se han podido cargar las mesas. Cierra y vuelve a abrir la reserva.
+                          </div>
+                        )}
+                        {!hasSuggestions && watchDate && watchTime && !(floorStatus !== 'ready' && tables.length === 0) && (
                           <div className="p-3 bg-amber-50 border-2 border-amber-200 rounded-2xl text-xs text-amber-800 font-bold text-center">
                             Sin mesas disponibles para {watchPartySize} personas a las {watchTime}.<br />
                             <span className="text-amber-700">Prueba otra hora o zona.</span>
