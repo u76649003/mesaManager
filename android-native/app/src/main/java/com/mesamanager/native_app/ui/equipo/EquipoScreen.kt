@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,7 +54,10 @@ private fun parseColor(hex: String): Color = try {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
-    val waiters by viewModel.waiters.collectAsState()
+    val allWaiters by viewModel.waiters.collectAsState()
+    val filter by viewModel.filter.collectAsState()
+    // Active/inactive filter on is_active (issue #27, P3).
+    val waiters = remember(allWaiters, filter) { allWaiters.filterBy(filter) }
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val showForm by viewModel.showForm.collectAsState()
@@ -69,12 +73,15 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { viewModel.showCreate() },
-                containerColor = Green800,
-                contentColor = Color.White,
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Añadir persona")
+            // Hidden until waiter management is enabled (#36): today it fails with 42501.
+            if (WAITER_MANAGEMENT_ENABLED) {
+                FloatingActionButton(
+                    onClick = { viewModel.showCreate() },
+                    containerColor = Green800,
+                    contentColor = Color.White,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Añadir persona")
+                }
             }
         },
     ) { innerPadding ->
@@ -84,45 +91,64 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                 .padding(innerPadding)
                 .background(Stone50),
         ) {
-            when {
-                isLoading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = Green800,
-                    )
-                }
-                waiters.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            Icons.Default.Group,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp),
-                            tint = Stone200,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Sin personal. Pulsa + para añadir",
-                            color = Stone500,
-                            fontSize = 15.sp,
-                        )
-                    }
-                }
-                else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(waiters, key = { it.id }) { waiter ->
-                            WaiterCard(
-                                waiter = waiter,
-                                onEdit = { viewModel.showEdit(waiter) },
+            Column(modifier = Modifier.fillMaxSize()) {
+                WaiterFilterRow(
+                    selected = filter,
+                    counts = WaiterFilter.entries.associateWith { allWaiters.countBy(it) },
+                    onSelect = { viewModel.selectFilter(it) },
+                )
+                if (!WAITER_MANAGEMENT_ENABLED) WaiterManagementPendingBanner()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when {
+                        isLoading -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center),
+                                color = Green800,
                             )
+                        }
+                        waiters.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    Icons.Default.Group,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(56.dp),
+                                    tint = Stone200,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    when {
+                                        allWaiters.isEmpty() && WAITER_MANAGEMENT_ENABLED -> "Sin personal. Pulsa + para añadir"
+                                        allWaiters.isEmpty() -> "Sin personal"
+                                        filter == WaiterFilter.INACTIVE -> "No hay personal inactivo"
+                                        else -> "No hay personal activo"
+                                    },
+                                    color = Stone500,
+                                    fontSize = 15.sp,
+                                )
+                            }
+                        }
+                        else -> {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 160.dp),
+                                contentPadding = PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(waiters, key = { it.id }) { waiter ->
+                                    WaiterCard(
+                                        waiter = waiter,
+                                        onEdit = if (WAITER_MANAGEMENT_ENABLED) {
+                                            { viewModel.showEdit(waiter) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -140,7 +166,8 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
         }
     }
 
-    if (showForm) {
+    // Writes are off until #36 ships tenant/role-checked RPCs; showForm never opens.
+    if (WAITER_MANAGEMENT_ENABLED && showForm) {
         WaiterFormSheet(
             waiter = editingWaiter,
             onDismiss = { viewModel.dismissForm() },
@@ -152,14 +179,71 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
     }
 }
 
+/** Read-only notice while create/edit/deactivate waiters is disabled (#36). */
 @Composable
-private fun WaiterCard(waiter: Waiter, onEdit: () -> Unit) {
-    val dotColor = parseColor(waiter.color)
+private fun WaiterManagementPendingBanner() {
+    Surface(
+        color = Color(0xFFFEF3C7),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.Info,
+                contentDescription = null,
+                tint = Color(0xFF92400E),
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                WAITER_MANAGEMENT_PENDING_MESSAGE,
+                fontSize = 13.sp,
+                color = Color(0xFF92400E),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaiterFilterRow(
+    selected: WaiterFilter,
+    counts: Map<WaiterFilter, Int>,
+    onSelect: (WaiterFilter) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WaiterFilter.entries.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text("${option.label} (${counts[option] ?: 0})") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Green800,
+                    selectedLabelColor = Color.White,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaiterCard(waiter: Waiter, onEdit: (() -> Unit)?) {
+    // Inactive waiters are greyed out and labelled (issue #27, P3).
+    val dotColor = if (waiter.is_active) parseColor(waiter.color) else Stone500
     val initial = waiter.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(
+            containerColor = if (waiter.is_active) Color.White else Stone100,
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(12.dp),
     ) {
@@ -189,7 +273,22 @@ private fun WaiterCard(waiter: Waiter, onEdit: () -> Unit) {
                     )
                 }
 
-                IconButton(
+                if (!waiter.is_active) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Stone200,
+                    ) {
+                        Text(
+                            "Inactivo",
+                            fontSize = 11.sp,
+                            color = Stone900,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+
+                if (onEdit != null) IconButton(
                     onClick = onEdit,
                     modifier = Modifier.size(32.dp),
                 ) {
@@ -208,7 +307,7 @@ private fun WaiterCard(waiter: Waiter, onEdit: () -> Unit) {
                 text = waiter.name,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
-                color = Stone900,
+                color = if (waiter.is_active) Stone900 else Stone500,
             )
 
             waiter.phone?.let {

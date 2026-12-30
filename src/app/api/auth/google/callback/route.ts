@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -52,10 +53,26 @@ export async function GET(request: Request) {
       throw new Error('No se pudo recuperar la dirección de correo electrónico de Google.');
     }
     
+    // 3. Solo owner/manager activo de ESTE restaurante (el state lo controla el navegador).
+    // authenticated ya no escribe directo en tenants (20261230040000), y los tokens nunca
+    // pasan por el cliente: se guardan aquí con service_role tras comprobar el restaurante.
     const supabase = await createClient();
-    
-    // 3. Update the tenant record with the secure OAuth credentials
-    const { error } = await supabase
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      throw new Error('Sesión no válida. Vuelve a iniciar sesión.');
+    }
+    const { data: profile } = await supabase
+      .from('user_profiles')
+      .select('tenant_id, role, is_active')
+      .eq('id', user.id)
+      .single();
+    if (!profile || !profile.is_active || profile.tenant_id !== tenantId
+        || !['owner', 'manager'].includes(profile.role)) {
+      throw new Error('No tienes permiso para conectar Google en este restaurante.');
+    }
+
+    // 4. Update the tenant record with the secure OAuth credentials
+    const { error } = await createAdminClient()
       .from('tenants')
       .update({
         google_access_token: tokenData.access_token,

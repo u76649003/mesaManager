@@ -4,6 +4,12 @@ import { create } from 'zustand';
 import { persist, subscribeWithSelector } from 'zustand/middleware';
 import type { Table, TableGroup, FloorMode, Room } from '@/types';
 import { createClient } from '@/lib/supabase/client';
+import {
+  saveRoom as saveRoomRpc,
+  deleteRoom as deleteRoomRpc,
+  saveTableType as saveTableTypeRpc,
+  saveTable as saveTableRpc,
+} from '@/lib/supabase/settingsRpc';
 import { findExactGroup } from '@/lib/reservationRequest';
 import { useReservationStore } from './useReservationStore';
 
@@ -172,76 +178,71 @@ export const useFloorStore = create<FloorState>()(
           return data || [];
         },
 
+        // Salas, tipos por defecto y mesas iniciales por RPC (20261230030000): authenticated ya
+        // no escribe directo en rooms, table_types ni tables.
         addRoom: async (room) => {
           const supabase = createClient();
-          const { data: { user } } = await supabase.auth.getUser();
-          if (!user) return;
-          const { data: profile } = await supabase
-            .from('user_profiles')
-            .select('tenant_id')
-            .eq('id', user.id)
-            .single();
-          if (!profile) return;
-
-          const roomId = crypto.randomUUID();
-          const newRoom = {
-            ...room,
-            id: roomId,
-            tenant_id: profile.tenant_id,
-            created_at: new Date().toISOString(),
-          };
-
-          const { error } = await supabase.from('rooms').insert(newRoom);
-          if (error) {
+          let roomId: string;
+          try {
+            roomId = await saveRoomRpc(supabase, null, room);
+          } catch (error) {
             console.error('Error adding room:', error);
+            await notifyError('No se pudo crear el salón', error as { message?: string });
             return;
           }
+          const newRoom = { ...room, id: roomId, created_at: new Date().toISOString() } as Room;
 
           // Si el salón viene con imagen de fondo, le auto-generamos mesas
           if (newRoom.background_image_url) {
-            // Obtener tipos de mesa del tenant
-            let { data: types } = await supabase
-              .from('table_types')
-              .select('*')
-              .eq('tenant_id', profile.tenant_id);
+            try {
+              const { data: existing } = await supabase.from('table_types').select('*');
+              let types: { id: string; capacity: number }[] = existing || [];
 
-            // Si no existen tipos de mesa, crear unos por defecto
-            if (!types || types.length === 0) {
-              const defaultTypes = [
-                { id: crypto.randomUUID(), tenant_id: profile.tenant_id, name: 'Mesa 2 pers.', shape: 'square', capacity: 2, width: 60, height: 60, color: '#3b82f6' },
-                { id: crypto.randomUUID(), tenant_id: profile.tenant_id, name: 'Mesa 4 pers.', shape: 'square', capacity: 4, width: 80, height: 80, color: '#10b981' },
-                { id: crypto.randomUUID(), tenant_id: profile.tenant_id, name: 'Mesa 6 pers.', shape: 'rectangle', capacity: 6, width: 120, height: 80, color: '#f59e0b' },
-                { id: crypto.randomUUID(), tenant_id: profile.tenant_id, name: 'Mesa Circular 4p', shape: 'circle', capacity: 4, width: 80, height: 80, color: '#8b5cf6' }
+              // Si no existen tipos de mesa, crear unos por defecto
+              if (types.length === 0) {
+                const defaultTypes = [
+                  { name: 'Mesa 2 pers.', shape: 'square', capacity: 2, width: 60, height: 60, color: '#3b82f6' },
+                  { name: 'Mesa 4 pers.', shape: 'square', capacity: 4, width: 80, height: 80, color: '#10b981' },
+                  { name: 'Mesa 6 pers.', shape: 'rectangle', capacity: 6, width: 120, height: 80, color: '#f59e0b' },
+                  { name: 'Mesa Circular 4p', shape: 'circle', capacity: 4, width: 80, height: 80, color: '#8b5cf6' },
+                ];
+                types = [];
+                for (const t of defaultTypes) {
+                  types.push({ id: await saveTableTypeRpc(supabase, null, t), capacity: t.capacity });
+                }
+              }
+
+              // Distribuir 6 mesas iniciales en la sala de forma armónica
+              const type2p = types.find((t) => t.capacity === 2) || types[0];
+              const type4p = types.find((t) => t.capacity === 4) || types[0];
+              const type6p = types.find((t) => t.capacity === 6) || types[0];
+
+              const defaultTables = [
+                { label: 'M1', table_type_id: type4p.id, position_x: 200, position_y: 200 },
+                { label: 'M2', table_type_id: type4p.id, position_x: 500, position_y: 200 },
+                { label: 'M3', table_type_id: type6p.id, position_x: 800, position_y: 200 },
+                { label: 'M4', table_type_id: type2p.id, position_x: 200, position_y: 500 },
+                { label: 'M5', table_type_id: type2p.id, position_x: 500, position_y: 500 },
+                { label: 'M6', table_type_id: type4p.id, position_x: 800, position_y: 500 },
               ];
-              await supabase.from('table_types').insert(defaultTypes);
-              types = defaultTypes;
+              for (const t of defaultTables) {
+                await saveTableRpc(supabase, null, { ...t, room_id: roomId, rotation: 0 });
+              }
+            } catch (error) {
+              console.error('Error creating default tables:', error);
+              await notifyError('El salón se creó, pero no sus mesas iniciales', error as { message?: string });
             }
-
-            // Distribuir 6 mesas iniciales en la sala de forma armónica
-            const type2p = types.find((t) => t.capacity === 2) || types[0];
-            const type4p = types.find((t) => t.capacity === 4) || types[0];
-            const type6p = types.find((t) => t.capacity === 6) || types[0];
-
-            const defaultTables = [
-              { id: crypto.randomUUID(), room_id: roomId, table_type_id: type4p.id, label: 'M1', position_x: 200, position_y: 200, rotation: 0, status: 'available', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-              { id: crypto.randomUUID(), room_id: roomId, table_type_id: type4p.id, label: 'M2', position_x: 500, position_y: 200, rotation: 0, status: 'available', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-              { id: crypto.randomUUID(), room_id: roomId, table_type_id: type6p.id, label: 'M3', position_x: 800, position_y: 200, rotation: 0, status: 'available', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-              { id: crypto.randomUUID(), room_id: roomId, table_type_id: type2p.id, label: 'M4', position_x: 200, position_y: 500, rotation: 0, status: 'available', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-              { id: crypto.randomUUID(), room_id: roomId, table_type_id: type2p.id, label: 'M5', position_x: 500, position_y: 500, rotation: 0, status: 'available', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-              { id: crypto.randomUUID(), room_id: roomId, table_type_id: type4p.id, label: 'M6', position_x: 800, position_y: 500, rotation: 0, status: 'available', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
-            ];
-
-            await supabase.from('tables').insert(defaultTables);
           }
 
-          set((state) => ({ rooms: [...state.rooms, newRoom as Room] }));
+          set((state) => ({ rooms: [...state.rooms, newRoom] }));
         },
 
         updateRoom: async (id, updates) => {
-          const supabase = createClient();
-          const { error } = await supabase.from('rooms').update(updates).eq('id', id);
-          if (error) {
+          try {
+            await saveRoomRpc(createClient(), id, updates);
+          } catch (error) {
             console.error('Error updating room:', error);
+            await notifyError('No se pudo guardar el salón', error as { message?: string });
             return;
           }
 
@@ -251,10 +252,11 @@ export const useFloorStore = create<FloorState>()(
         },
 
         deleteRoom: async (id) => {
-          const supabase = createClient();
-          const { error } = await supabase.from('rooms').delete().eq('id', id);
-          if (error) {
+          try {
+            await deleteRoomRpc(createClient(), id);
+          } catch (error) {
             console.error('Error deleting room:', error);
+            await notifyError('No se pudo eliminar el salón (no se puede si tiene reservas o mesas ocupadas)', error as { message?: string });
             return;
           }
 

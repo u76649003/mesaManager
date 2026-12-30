@@ -38,89 +38,92 @@ export default function SettingsPage() {
 
   // Stub functions to fix TypeScript compilation for settings actions
   // Stub functions to fix TypeScript compilation for settings actions
+  // Escrituras por RPC (20261230030000): authenticated ya no escribe directo en estas tablas.
+  const settingsRpc = async () => {
+    const [{ createClient }, rpc] = await Promise.all([
+      import('@/lib/supabase/client'),
+      import('@/lib/supabase/settingsRpc'),
+    ]);
+    return { supabase: createClient(), rpc };
+  };
+  const reportError = (what: string, err: unknown) => {
+    console.error(`Error al ${what}:`, err);
+    toast.error(`Error al ${what}: ` + ((err as { message?: string } | null)?.message || 'error desconocido'));
+  };
   const addRoom = async (room: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', user.id).single();
-    if (!profile) return;
-    
-    const newRoom = { ...room, tenant_id: profile.tenant_id };
-    await supabase.from('rooms').insert(newRoom);
-    useFloorStore.setState((s) => ({ rooms: [...s.rooms, newRoom] }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      const id = await rpc.saveRoom(supabase, null, room);
+      useFloorStore.setState((s) => ({ rooms: [...s.rooms, { ...room, id }] }));
+    } catch (err) { reportError('crear el salón', err); }
   };
   const updateRoom = async (id: string, updates: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('rooms').update(updates).eq('id', id);
-    useFloorStore.setState((s) => ({
-      rooms: s.rooms.map((r) => r.id === id ? { ...r, ...updates } : r)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.saveRoom(supabase, id, updates);
+      useFloorStore.setState((s) => ({
+        rooms: s.rooms.map((r) => r.id === id ? { ...r, ...updates } : r)
+      }));
+    } catch (err) { reportError('guardar el salón', err); }
   };
   const removeRoom = async (id: string) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('rooms').delete().eq('id', id);
-    useFloorStore.setState((s) => ({
-      rooms: s.rooms.filter((r) => r.id !== id)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.deleteRoom(supabase, id);
+      useFloorStore.setState((s) => ({
+        rooms: s.rooms.filter((r) => r.id !== id)
+      }));
+    } catch (err) { reportError('eliminar el salón (no se puede si tiene reservas o mesas ocupadas)', err); }
   };
   const addTableType = async (type: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', user.id).single();
-    if (!profile) return;
-
-    const newType = { ...type, tenant_id: profile.tenant_id };
-    await supabase.from('table_types').insert(newType);
-    useFloorStore.setState((s) => ({ tableTypes: [...s.tableTypes, newType] }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      const id = await rpc.saveTableType(supabase, null, type);
+      useFloorStore.setState((s) => ({ tableTypes: [...s.tableTypes, { ...type, id }] }));
+    } catch (err) { reportError('crear el tipo de mesa', err); }
   };
   const updateTableType = async (id: string, updates: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('table_types').update(updates).eq('id', id);
-    useFloorStore.setState((s) => ({
-      tableTypes: s.tableTypes.map((t) => t.id === id ? { ...t, ...updates } : t)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.saveTableType(supabase, id, updates);
+      useFloorStore.setState((s) => ({
+        tableTypes: s.tableTypes.map((t) => t.id === id ? { ...t, ...updates } : t)
+      }));
+    } catch (err) { reportError('guardar el tipo de mesa', err); }
   };
   const removeTableType = async (id: string) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('table_types').delete().eq('id', id);
-    useFloorStore.setState((s) => ({
-      tableTypes: s.tableTypes.filter((t) => t.id !== id)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.deleteTableType(supabase, id);
+      useFloorStore.setState((s) => ({
+        tableTypes: s.tableTypes.filter((t) => t.id !== id)
+      }));
+    } catch (err) { reportError('eliminar el tipo de mesa', err); }
   };
   const addShift = async (shift: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', user.id).single();
-    if (!profile) return;
-
-    const newShift = { ...shift, tenant_id: profile.tenant_id };
-    await supabase.from('shifts').insert(newShift);
-    useReservationStore.setState((s) => ({ shifts: [...s.shifts, newShift] }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      const id = await rpc.saveShift(supabase, null, shift);
+      useReservationStore.setState((s) => ({ shifts: [...s.shifts, { ...shift, id }] }));
+    } catch (err) { reportError('crear el turno', err); }
   };
   const updateShift = async (id: string, updates: any) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('shifts').update(updates).eq('id', id);
-    useReservationStore.setState((s) => ({
-      shifts: s.shifts.map((s) => s.id === id ? { ...s, ...updates } : s)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.saveShift(supabase, id, updates);
+      useReservationStore.setState((s) => ({
+        shifts: s.shifts.map((s) => s.id === id ? { ...s, ...updates } : s)
+      }));
+    } catch (err) { reportError('guardar el turno', err); }
   };
   const removeShift = async (id: string) => {
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    await supabase.from('shifts').delete().eq('id', id);
-    useReservationStore.setState((s) => ({
-      shifts: s.shifts.filter((s) => s.id !== id)
-    }));
+    try {
+      const { supabase, rpc } = await settingsRpc();
+      await rpc.deleteShift(supabase, id);
+      useReservationStore.setState((s) => ({
+        shifts: s.shifts.filter((s) => s.id !== id)
+      }));
+    } catch (err) { reportError('eliminar el turno', err); }
   };
 
   // Local Page State
@@ -146,6 +149,11 @@ export default function SettingsPage() {
   const [bizumPhone, setBizumPhone] = useState('');
   const [bizumName, setBizumName] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
+  // H1/H2: los secretos nunca llegan al navegador (solo si están configurados). Se guarda solo lo
+  // que cambia respecto a lo cargado, y no se guarda nada si la carga falló.
+  const [loadedSettings, setLoadedSettings] = useState<Record<string, unknown> | null>(null);
+  const [settingsLoadError, setSettingsLoadError] = useState(false);
+  const [secretsConfigured, setSecretsConfigured] = useState({ smtp: false, stripe: false, gemini: false });
 
   // Entrando por URL directa (/dashboard/settings) los stores llegan vacíos:
   // salas, tipos de mesa y turnos solo se cargaban desde el plano o la agenda.
@@ -184,25 +192,46 @@ export default function SettingsPage() {
       const { data: profile } = await supabase.from('user_profiles').select('tenant_id').eq('id', user.id).single();
       if (profile) {
         setTenantId(profile.tenant_id);
-        const { data: tenant } = await supabase
-          .from('tenants')
-          .select('grace_period_minutes, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_from, stripe_secret_key, stripe_publishable_key, google_email, assistant_name, bizum_phone, bizum_name, gemini_api_key')
-          .eq('id', profile.tenant_id)
-          .single();
+        const [{ data: tenant, error: tenantError }, { data: flags, error: flagsError }] = await Promise.all([
+          supabase
+            .from('tenants')
+            .select('grace_period_minutes, smtp_host, smtp_port, smtp_user, smtp_from, stripe_publishable_key, google_email, assistant_name, bizum_phone, bizum_name')
+            .eq('id', profile.tenant_id)
+            .single(),
+          supabase.rpc('ui_get_settings'),
+        ]);
+        if (tenantError || flagsError || !tenant) {
+          setSettingsLoadError(true);
+          toast.error('No se pudieron cargar los ajustes. Recarga la página antes de guardar.');
+          return;
+        }
         if (tenant) {
           setGracePeriod(tenant.grace_period_minutes || 10);
           setSmtpHost(tenant.smtp_host || '');
           setSmtpPort(tenant.smtp_port || 587);
           setSmtpUser(tenant.smtp_user || '');
-          setSmtpPass(tenant.smtp_pass || '');
           setSmtpFrom(tenant.smtp_from || '');
-          setStripeSecretKey(tenant.stripe_secret_key || '');
           setStripePublishableKey(tenant.stripe_publishable_key || '');
           setGoogleEmail(tenant.google_email || '');
           setAssistantName(tenant.assistant_name || '');
           setBizumPhone(tenant.bizum_phone || '');
           setBizumName(tenant.bizum_name || '');
-          setGeminiApiKey(tenant.gemini_api_key || '');
+          setSecretsConfigured({
+            smtp: Boolean(flags?.smtp_configured),
+            stripe: Boolean(flags?.stripe_configured),
+            gemini: Boolean(flags?.gemini_configured),
+          });
+          setLoadedSettings({
+            grace_period_minutes: tenant.grace_period_minutes || 10,
+            smtp_host: tenant.smtp_host || null,
+            smtp_port: tenant.smtp_port || 587,
+            smtp_user: tenant.smtp_user || null,
+            smtp_from: tenant.smtp_from || null,
+            stripe_publishable_key: tenant.stripe_publishable_key || null,
+            assistant_name: tenant.assistant_name || null,
+            bizum_phone: tenant.bizum_phone || null,
+            bizum_name: tenant.bizum_name || null,
+          });
 
           if (tenant.smtp_host === 'smtp.gmail.com' || !tenant.smtp_host) {
             setEmailProvider('gmail');
@@ -222,11 +251,8 @@ export default function SettingsPage() {
 
   const handleDisconnectGoogle = async () => {
     if (!tenantId) return;
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
-    const { error } = await supabase
-      .from('tenants')
-      .update({
+    const { supabase, rpc } = await settingsRpc();
+    const { error } = await rpc.updateTenantIntegrations(supabase, {
         google_access_token: null,
         google_refresh_token: null,
         google_token_expiry: null,
@@ -236,8 +262,7 @@ export default function SettingsPage() {
         smtp_user: null,
         smtp_pass: null,
         smtp_from: null,
-      })
-      .eq('id', tenantId);
+      }).then(() => ({ error: null }), (error) => ({ error }));
 
     if (error) {
       toast.error('Error al desconectar Google: ' + error.message);
@@ -245,37 +270,63 @@ export default function SettingsPage() {
       setGoogleEmail('');
       setSmtpUser('');
       setSmtpPass('');
+      setSecretsConfigured((c) => ({ ...c, smtp: false }));
+      setLoadedSettings((l) => l && { ...l, smtp_host: null, smtp_port: 587, smtp_user: null, smtp_from: null });
       toast.success('Cuenta de Google desconectada correctamente');
     }
   };
 
   const saveGeneralSettings = async () => {
     if (!tenantId) return;
-    const { createClient } = await import('@/lib/supabase/client');
-    const supabase = createClient();
+    if (settingsLoadError || !loadedSettings) {
+      toast.error('No se pudieron cargar los ajustes. Recarga la página antes de guardar.');
+      return;
+    }
+    const { supabase, rpc } = await settingsRpc();
 
     const finalHost = emailProvider === 'gmail' ? 'smtp.gmail.com' : smtpHost;
     const finalPort = emailProvider === 'gmail' ? 587 : smtpPort;
     const finalFrom = smtpFrom || (emailProvider === 'gmail' && smtpUser ? `"MesaManager" <${smtpUser}>` : null);
 
-    const { error } = await supabase
-      .from('tenants')
-      .update({
-        grace_period_minutes: gracePeriod,
-        smtp_host: finalHost || null,
-        smtp_port: finalPort || 587,
-        smtp_user: smtpUser || null,
-        smtp_pass: smtpPass || null,
-        smtp_from: finalFrom || null,
-        stripe_secret_key: stripeSecretKey || null,
-        stripe_publishable_key: stripePublishableKey || null,
-        assistant_name: assistantName.trim() || null,
-        assistant_enabled: true,
-        bizum_phone: bizumPhone.trim() || null,
-        bizum_name: bizumName.trim() || null,
-        gemini_api_key: geminiApiKey.trim() || null,
-      })
-      .eq('id', tenantId);
+    const next: Record<string, unknown> = {
+      grace_period_minutes: gracePeriod,
+      smtp_host: finalHost || null,
+      smtp_port: finalPort || 587,
+      smtp_user: smtpUser || null,
+      smtp_from: finalFrom || null,
+      stripe_publishable_key: stripePublishableKey || null,
+      assistant_name: assistantName.trim() || null,
+      bizum_phone: bizumPhone.trim() || null,
+      bizum_name: bizumName.trim() || null,
+    };
+    // Solo lo que cambia (H1). Los secretos solo si se ha escrito uno nuevo: vacío = no cambiar.
+    const changes: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(next)) {
+      if (loadedSettings[key] !== value) changes[key] = value;
+    }
+    if (changes.assistant_name !== undefined) changes.assistant_enabled = true;
+    if (smtpPass) changes.smtp_pass = smtpPass;
+    if (stripeSecretKey.trim()) changes.stripe_secret_key = stripeSecretKey.trim();
+    if (geminiApiKey.trim()) changes.gemini_api_key = geminiApiKey.trim();
+    if (Object.keys(changes).length === 0) {
+      toast.success('No hay cambios que guardar');
+      return;
+    }
+
+    const { error } = await rpc.updateTenantIntegrations(supabase, changes)
+      .then(() => ({ error: null }), (error) => ({ error }));
+
+    if (!error) {
+      setLoadedSettings({ ...loadedSettings, ...next });
+      setSecretsConfigured((c) => ({
+        smtp: c.smtp || Boolean(changes.smtp_pass),
+        stripe: c.stripe || Boolean(changes.stripe_secret_key),
+        gemini: c.gemini || Boolean(changes.gemini_api_key),
+      }));
+      setSmtpPass('');
+      setStripeSecretKey('');
+      setGeminiApiKey('');
+    }
 
     if (error) {
       toast.error('Error al guardar los ajustes: ' + error.message);
@@ -658,7 +709,7 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider mb-2">Clave de API Gemini (Para IA online)</label>
-                        <input type="password" value={geminiApiKey} onChange={(e) => setGeminiApiKey(e.target.value)} placeholder="AIzaSy..." className="w-full px-4 py-3 bg-slate-50 border-2 border-slate-200 rounded-xl outline-none font-bold text-slate-900 text-sm focus:border-blue-500" />
+                        <input type="password" value={geminiApiKey} onChange={(e) => setGeminiApiKey(e.target.value)} placeholder={secretsConfigured.gemini ? 'Configurada · escribe una nueva para sustituirla' : 'AIzaSy...'} className="w-full px-4 py-3 bg-slate-50 border-2 border-slate-200 rounded-xl outline-none font-bold text-slate-900 text-sm focus:border-blue-500" />
                         <p className="text-[10px] text-slate-450 mt-2 font-bold">Introduce tu API Key gratuita de Google Gemini para habilitar el asistente por voz online de forma autónoma.</p>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -742,7 +793,7 @@ export default function SettingsPage() {
                             </label>
                             <input
                               type="password"
-                              placeholder="••••••••••••••••"
+                              placeholder={secretsConfigured.smtp ? 'Configurada · escribe una nueva para sustituirla' : '••••••••••••••••'}
                               value={smtpPass}
                               onChange={(e) => setSmtpPass(e.target.value)}
                               className="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl outline-none font-bold text-slate-900 text-xs focus:border-blue-500"
@@ -807,7 +858,7 @@ export default function SettingsPage() {
                             </label>
                             <input
                               type="password"
-                              placeholder="••••••••••••••••"
+                              placeholder={secretsConfigured.smtp ? 'Configurada · escribe una nueva para sustituirla' : '••••••••••••••••'}
                               value={smtpPass}
                               onChange={(e) => setSmtpPass(e.target.value)}
                               className="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl outline-none font-bold text-slate-900 text-xs focus:border-blue-500"
@@ -923,7 +974,7 @@ export default function SettingsPage() {
                           </label>
                           <input
                             type="password"
-                            placeholder="sk_live_..."
+                            placeholder={secretsConfigured.stripe ? 'Configurada · escribe una nueva para sustituirla' : 'sk_live_...'}
                             value={stripeSecretKey}
                             onChange={(e) => setStripeSecretKey(e.target.value)}
                             className="w-full px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl outline-none font-bold text-slate-900 text-xs focus:border-blue-500"
