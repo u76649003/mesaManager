@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -150,13 +149,9 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                         else -> {
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 160.dp),
-                                // Room below the last row so the FAB does not cover it.
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    top = 12.dp,
-                                    end = 12.dp,
-                                    bottom = if (canManage) 88.dp else 12.dp,
-                                ),
+                                // Room below the last row so the FABs (add, and the voice assistant
+                                // shown for every role) do not cover it.
+                                contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 88.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxSize(),
@@ -236,18 +231,19 @@ private fun WaiterReadOnlyBanner(message: String, onRetry: (() -> Unit)?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WaiterFilterRow(
     selected: WaiterFilter,
     counts: Map<WaiterFilter, Int>,
     onSelect: (WaiterFilter) -> Unit,
 ) {
-    // Scrolls sideways instead of squeezing a chip into a tall column with large text (QA #65 F1).
-    Row(
+    // Wraps to a second line instead of squeezing a chip into a tall column with large text
+    // (QA #65 F1); every filter stays visible.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color.White)
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
