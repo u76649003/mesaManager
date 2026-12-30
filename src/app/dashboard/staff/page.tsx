@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { Room } from '@/types';
 import { toast } from 'sonner';
+import { settingsErrorKind, settingsErrorMessage, WAITER_ACTIVE_MESSAGE } from '@/lib/supabase/settingsErrors';
 
 interface Waiter {
   id: string;
@@ -119,7 +120,8 @@ export default function StaffPage() {
       fetchWaiters();
     } catch (err: any) {
       console.error('Error saving waiter:', err);
-      toast.error(err.message || 'Error al guardar los datos del camarero.');
+      // H8: mensaje legible (settings_forbidden → sin permiso), nunca el código crudo.
+      toast.error('No se pudo guardar el camarero. ' + settingsErrorMessage(err, 'personal'));
     }
   };
 
@@ -134,7 +136,10 @@ export default function StaffPage() {
       fetchWaiters();
     } catch (err: any) {
       console.error('Error deleting waiter:', err);
-      toast.error('Error al eliminar el camarero.');
+      // waiter_active (409, #73): solo se elimina personal dado de baja.
+      toast.error(settingsErrorKind(err) === 'waiter_active'
+        ? WAITER_ACTIVE_MESSAGE
+        : 'No se pudo eliminar el camarero. ' + settingsErrorMessage(err, 'personal'));
     }
   };
 
