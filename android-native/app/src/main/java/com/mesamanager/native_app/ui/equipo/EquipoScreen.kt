@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +64,17 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
     val errorMessage by viewModel.errorMessage.collectAsState()
     val showForm by viewModel.showForm.collectAsState()
     val editingWaiter by viewModel.editingWaiter.collectAsState()
+    val isSaving by viewModel.isSaving.collectAsState()
+    val infoMessage by viewModel.infoMessage.collectAsState()
+    val role by viewModel.role.collectAsState()
+    val roleError by viewModel.roleError.collectAsState()
+    // Owner/manager manage waiters; other roles (or an unknown role) read only (issue #36).
+    val canManage = canManageWaiters(role)
+    val readOnlyNotice = waiterReadOnlyNotice(role, roleError)
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(infoMessage) {
+        infoMessage?.let { snackbar.showSnackbar(it); viewModel.infoMessage.value = null }
+    }
 
     Scaffold(
         topBar = {
@@ -72,15 +85,15 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Green800),
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            // Hidden until waiter management is enabled (#36): today it fails with 42501.
-            if (WAITER_MANAGEMENT_ENABLED) {
+            if (canManage) {
                 FloatingActionButton(
                     onClick = { viewModel.showCreate() },
                     containerColor = Green800,
                     contentColor = Color.White,
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Añadir persona")
+                    Icon(Icons.Default.Add, contentDescription = "Añadir camarero")
                 }
             }
         },
@@ -97,7 +110,7 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                     counts = WaiterFilter.entries.associateWith { allWaiters.countBy(it) },
                     onSelect = { viewModel.selectFilter(it) },
                 )
-                if (!WAITER_MANAGEMENT_ENABLED) WaiterManagementPendingBanner()
+                if (!isLoading) readOnlyNotice?.let { WaiterReadOnlyBanner(it, onRetry = if (roleError) viewModel::load else null) }
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
                         isLoading -> {
@@ -120,7 +133,7 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                                 Spacer(Modifier.height(12.dp))
                                 Text(
                                     when {
-                                        allWaiters.isEmpty() && WAITER_MANAGEMENT_ENABLED -> "Sin personal. Pulsa + para añadir"
+                                        allWaiters.isEmpty() && canManage -> "Sin personal. Pulsa + para añadir"
                                         allWaiters.isEmpty() -> "Sin personal"
                                         filter == WaiterFilter.INACTIVE -> "No hay personal inactivo"
                                         else -> "No hay personal activo"
@@ -141,7 +154,7 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                                 items(waiters, key = { it.id }) { waiter ->
                                     WaiterCard(
                                         waiter = waiter,
-                                        onEdit = if (WAITER_MANAGEMENT_ENABLED) {
+                                        onEdit = if (canManage) {
                                             { viewModel.showEdit(waiter) }
                                         } else {
                                             null
@@ -154,7 +167,8 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
                 }
             }
 
-            errorMessage?.let { msg ->
+            // Errors of an open form are shown inside it; this covers loading.
+            if (!showForm) errorMessage?.let { msg ->
                 Snackbar(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -166,22 +180,24 @@ fun EquipoScreen(viewModel: EquipoViewModel = viewModel()) {
         }
     }
 
-    // Writes are off until #36 ships tenant/role-checked RPCs; showForm never opens.
-    if (WAITER_MANAGEMENT_ENABLED && showForm) {
+    if (canManage && showForm) {
         WaiterFormSheet(
             waiter = editingWaiter,
+            saving = isSaving,
+            error = errorMessage,
             onDismiss = { viewModel.dismissForm() },
             onSave = { name, phone, email, color ->
                 viewModel.save(name, phone, email, color)
             },
-            onDelete = editingWaiter?.let { w -> { viewModel.delete(w.id) } },
+            onSetActive = editingWaiter?.let { w -> { active: Boolean -> viewModel.setActive(w, active) } },
+            onDeletePermanently = editingWaiter?.takeIf { !it.is_active }?.let { w -> { viewModel.deletePermanently(w) } },
         )
     }
 }
 
-/** Read-only notice while create/edit/deactivate waiters is disabled (#36). */
+/** Read-only notice for roles that cannot manage waiters (issue #36). */
 @Composable
-private fun WaiterManagementPendingBanner() {
+private fun WaiterReadOnlyBanner(message: String, onRetry: (() -> Unit)?) {
     Surface(
         color = Color(0xFFFEF3C7),
         modifier = Modifier.fillMaxWidth(),
@@ -198,10 +214,14 @@ private fun WaiterManagementPendingBanner() {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                WAITER_MANAGEMENT_PENDING_MESSAGE,
+                message,
                 fontSize = 13.sp,
                 color = Color(0xFF92400E),
+                modifier = Modifier.weight(1f),
             )
+            if (onRetry != null) {
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reintentar") }
+            }
         }
     }
 }
@@ -290,11 +310,11 @@ private fun WaiterCard(waiter: Waiter, onEdit: (() -> Unit)?) {
 
                 if (onEdit != null) IconButton(
                     onClick = onEdit,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Default.Edit,
-                        contentDescription = "Editar",
+                        contentDescription = "Editar ${waiter.name}",
                         tint = Stone500,
                         modifier = Modifier.size(18.dp),
                     )
@@ -329,15 +349,18 @@ private fun WaiterCard(waiter: Waiter, onEdit: (() -> Unit)?) {
 @Composable
 private fun WaiterFormSheet(
     waiter: Waiter?,
+    saving: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onSave: (name: String, phone: String?, email: String?, color: String) -> Unit,
-    onDelete: (() -> Unit)?,
+    onSetActive: ((Boolean) -> Unit)?,
+    onDeletePermanently: (() -> Unit)?,
 ) {
     var name by remember { mutableStateOf(waiter?.name ?: "") }
     var phone by remember { mutableStateOf(waiter?.phone ?: "") }
     var email by remember { mutableStateOf(waiter?.email ?: "") }
     var selectedColor by remember { mutableStateOf(waiter?.color ?: presetColors.first()) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<WaiterConfirm?>(null) }
 
     val nameError = name.isBlank()
 
@@ -349,12 +372,18 @@ private fun WaiterFormSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = if (waiter == null) "Nueva persona" else "Editar persona",
+                text = when {
+                    waiter == null -> "Nuevo camarero"
+                    waiter.is_active -> "Editar camarero"
+                    else -> "Editar camarero (inactivo)"
+                },
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
                 color = Stone900,
@@ -425,6 +454,10 @@ private fun WaiterFormSheet(
                 }
             }
 
+            error?.let {
+                Text(it, color = Color(0xFFB91C1C), fontSize = 13.sp)
+            }
+
             // Save / Cancel row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -448,44 +481,79 @@ private fun WaiterFormSheet(
                             )
                         }
                     },
-                    enabled = !nameError,
+                    enabled = !nameError && !saving,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Green800),
                 ) {
-                    Text("Guardar")
+                    if (saving) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Text("Guardar")
+                    }
                 }
             }
 
-            // Delete button (only when editing)
-            if (onDelete != null) {
-                if (showDeleteConfirm) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "¿Eliminar persona?",
-                            color = Stone500,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { showDeleteConfirm = false }) {
-                            Text("No", color = Stone500)
-                        }
-                        TextButton(onClick = onDelete) {
-                            Text("Sí, eliminar", color = Color(0xFFEF4444))
+            // Baja / reactivación / borrado definitivo (only when editing, issue #36).
+            if (waiter != null && onSetActive != null) {
+                when (val pending = confirm) {
+                    null -> {
+                        if (waiter.is_active) {
+                            OutlinedButton(
+                                onClick = { confirm = WaiterConfirm.DEACTIVATE },
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) { Text("Dar de baja", color = Color(0xFFB91C1C)) }
+                        } else {
+                            Button(
+                                onClick = { onSetActive(true) },
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Green800),
+                            ) { Text("Reactivar") }
+                            if (onDeletePermanently != null) {
+                                TextButton(
+                                    onClick = { confirm = WaiterConfirm.DELETE },
+                                    enabled = !saving,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) { Text("Eliminar definitivamente", color = Color(0xFFB91C1C)) }
+                            }
                         }
                     }
-                } else {
-                    TextButton(
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Eliminar persona", color = Color(0xFFEF4444))
+                    else -> {
+                        Text(
+                            if (pending == WaiterConfirm.DEACTIVATE)
+                                "¿Dar de baja a ${waiter.name}? Sus reservas conservan el camarero, pero no se podrá asignar a mesas nuevas. Se puede reactivar."
+                            else
+                                "¿Eliminar a ${waiter.name} definitivamente? Las reservas que lo tienen asignado quedarán sin camarero. No se puede deshacer.",
+                            color = Stone900,
+                            fontSize = 13.sp,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        ) {
+                            TextButton(onClick = { confirm = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("No", color = Stone500)
+                            }
+                            TextButton(
+                                onClick = {
+                                    confirm = null
+                                    if (pending == WaiterConfirm.DEACTIVATE) onSetActive(false) else onDeletePermanently?.invoke()
+                                },
+                                enabled = !saving,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    if (pending == WaiterConfirm.DEACTIVATE) "Sí, dar de baja" else "Sí, eliminar",
+                                    color = Color(0xFFB91C1C),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private enum class WaiterConfirm { DEACTIVATE, DELETE }

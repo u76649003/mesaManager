@@ -11,13 +11,31 @@ import com.mesamanager.native_app.data.model.Waiter
  * new choice, but keeps showing one that is already assigned.
  */
 /**
- * Create/edit/deactivate/reactivate waiters is off in Android: `authenticated`
- * only has SELECT on `waiters` (42501 on write). It comes back with the
- * tenant/role-checked RPCs of #36; no broad GRANT.
+ * Waiter management (issue #36): create, edit, deactivate/reactivate and delete
+ * go through ui_upsert_waiter / ui_delete_waiter. Only the owner or a manager
+ * can use them in Android; other roles see Equipo read-only.
  */
-internal const val WAITER_MANAGEMENT_ENABLED = false
-internal const val WAITER_MANAGEMENT_PENDING_MESSAGE =
-    "Alta, edición y baja de camareros: disponible cuando se active la gestión de camareros (#36)."
+internal fun canManageWaiters(role: String?): Boolean = role == "owner" || role == "manager"
+
+/** Read-only notice for Equipo, or null when the user can manage waiters. */
+internal fun waiterReadOnlyNotice(role: String?, roleError: Boolean): String? = when {
+    canManageWaiters(role) -> null
+    roleError || role == null ->
+        "No se pudo comprobar tu rol. Equipo queda en solo lectura hasta que reintentes."
+    else -> "Solo el propietario o un encargado pueden dar de alta, editar o dar de baja camareros."
+}
+
+/** User-facing text for a failed waiter write. */
+internal fun waiterErrorMessage(error: Throwable): String {
+    val text = error.message.orEmpty()
+    return when {
+        "settings_invalid" in text || "22023" in text ->
+            "Revisa los datos: el nombre es obligatorio (hasta 120 caracteres), el teléfono hasta 50 y el email hasta 254."
+        "settings_forbidden" in text || "42501" in text ->
+            "No tienes permiso o el camarero ya no existe. Actualiza la lista."
+        else -> "No se pudo completar la operación. Revisa la conexión y vuelve a intentarlo."
+    }
+}
 
 enum class WaiterFilter(val label: String) {
     ACTIVE("Activos"),

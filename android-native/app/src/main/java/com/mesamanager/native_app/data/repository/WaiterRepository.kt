@@ -57,9 +57,17 @@ class WaiterRepository {
         )
     }
 
-    /** Baja lógica: is_active = false (las reservas conservan su camarero). */
-    suspend fun deleteWaiter(id: String) {
-        saveWaiter(id, buildJsonObject { put("is_active", false) })
+    /**
+     * Baja lógica (is_active = false; las reservas conservan su camarero) o
+     * reactivación (issue #36).
+     */
+    suspend fun setActive(id: String, active: Boolean) {
+        saveWaiter(id, buildJsonObject { put("is_active", active) })
+    }
+
+    /** Borrado definitivo (ui_delete_waiter): las reservas pierden waiter_id. */
+    suspend fun deletePermanently(id: String) {
+        db.rpc("ui_delete_waiter", buildJsonObject { put("p_id", id) })
     }
 
     /** ui_upsert_waiter: alta (id null) o edición parcial; devuelve el id guardado. */
