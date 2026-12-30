@@ -12,12 +12,13 @@
 #   --fingerprint <etiqueta> solo calcula y muestra la huella del destino (lectura; mismas confirmaciones del modo).
 # Opciones:
 #   --migrations-dir <dir>  carpeta con las migraciones (por defecto supabase/migrations del repositorio)
-#   --plan A|B              B (por defecto): main + #53/#54/#55 (S16 #46, S17 #51, S18 puerta revoke).
+#   --plan A|B              B (por defecto): main (S16 #54, S17 #55, S18 #62, S19 #77; S20 y S21 puertas).
 #                           A (contingencia): solo main 64b2406 (S16 puerta revoke). Ver RUNBOOK §1.
 #   --expected <fichero>    huellas esperadas (por defecto audit/runbook/huellas-esperadas-<plan>.txt)
 #   --run-dir <dir>         registro y estado (por defecto $TEMP/ventana-p025; SIEMPRE fuera del repositorio)
 #   --until <paso>          parar (con éxito) tras ese paso
-#   --include-revoke        habilita el paso con puerta (revoke_tables_write: S16 en el plan A, S18 en el B); pide confirmación aparte
+#   --include-revoke        habilita los pasos con puerta (plan A: S16 revoke_tables_write; plan B: S20 revoke_tables_write y
+#                           S21 revoke de escrituras de authenticated); cada uno pide su confirmación. Con --until S20 se para entre ambos
 #   --record-expected       (solo --rehearse) escribe las huellas observadas en --expected en lugar de compararlas
 #   --fail-at <paso>        (solo --rehearse) inyecta un fallo SQL en ese paso para el ensayo negativo
 #   --after-step-hook <cmd> (solo --rehearse) ejecuta "<cmd> <paso>" tras cada paso correcto (p. ej. suites SQL)
@@ -66,11 +67,16 @@ PLAN_TAIL_A=$(cat <<'EOF'
 S16|gated|20261216010000|20261216010000_revoke_tables_write.sql|@20261216010000|audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql|revoke_tables_write (SOLO con la web nueva desplegada)
 EOF
 )
-# Plan B: #46 y #51 rebasadas sobre main (PR #54 y #55), después la puerta.
+# Plan B: main (#54 y #55 integradas), después las RPC de ajustes/personal/plano/importador (#62) y dos puertas:
+# revoke_tables_write (S20) y la retirada de las escrituras directas clásicas de authenticated (S21, #63).
+# S19 (#77, versión 20261230050000) va antes de las puertas: no retira nada.
 PLAN_TAIL_B=$(cat <<'EOF'
-S16|apply|20261230010000|20261230010000_reservation_commitments.sql|@20261230010000|audit/runbook/rollbacks/20261230010000_reservation_commitments.down.sql|#54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+S16|apply|20261230010000|20261230010000_reservation_commitments.sql|@20261230010000|supabase/rollbacks/20261230010000_reservation_commitments.down.sql|#54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
 S17|apply|20261230020000|20261230020000_ui_create_reservation_tables.sql|@20261230020000|supabase/rollbacks/20261230020000_ui_create_reservation_tables.down.sql|#55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
-S18|gated|20261216010000|20261216010000_revoke_tables_write.sql|@20261216010000|audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql|revoke_tables_write (SOLO con la web nueva desplegada)
+S18|apply|20261230030000|20261230030000_ui_settings_write_rpcs.sql|@20261230030000|supabase/rollbacks/20261230030000_ui_settings_write_rpcs.down.sql|#62 RPC de ajustes, personal, plano e importador (no retira nada)
+S19|apply|20261230050000|20261230050000_ui_delete_waiter_inactive.sql|@20261230050000|supabase/rollbacks/20261230050000_ui_delete_waiter_inactive.down.sql|#77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+S20|gated|20261216010000|20261216010000_revoke_tables_write.sql|@20261216010000|audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql|revoke_tables_write (SOLO con la web nueva desplegada)
+S21|gated|20261230040000|20261230040000_revoke_authenticated_writes.sql|@20261230040000|supabase/rollbacks/20261230040000_revoke_authenticated_writes.down.sql|#63 revoke de escrituras directas de authenticated (SOLO con la web y el Android de #62 desplegados)
 EOF
 )
 # #19 no añade migraciones: no tiene paso.
@@ -102,6 +108,9 @@ HASHES=$(cat <<'EOF'
 20261230010000|45246a0a75dc39265af5f6899a6a4cb23f7fd43c12c31e8e464afe2aec128937
 20261230020000|f2c7feee11666786e8029effb3924396a3ecde06a4270204669d34668608bb4d
 20261216010000|8ce61f6bbe83b8b51085d38caa3cdda7a385debd06a10011714caadfa7f1adc8
+20261230030000|e26c0268c3aaa2477fe8ec095d40c7c5e26e585b6cd7e6d747b67cfb12860990
+20261230040000|a9328b303f6baeef357caceda67a09c70fa674442942bd5a37ec26cec4d16575
+20261230050000|83e789a7adee579c768aa3c53c40814ebd81cc999658063ef4c2762b73eb94fd
 EOF
 )
 
@@ -253,8 +262,14 @@ run_step(){
     [ $INCLUDE_REVOKE = 1 ] || { log "  PUERTA: $s no se ejecuta sin --include-revoke (solo con la web nueva desplegada). Fin sin cambios."; echo "PUERTA|$(ts)|$s" >> "$STATE"; exit 0; }
     if [ "$MODE" = remote ]; then
       [ "${VENTANA_CONFIRMAR_REVOKE:-}" = si ] || die "falta VENTANA_CONFIRMAR_REVOKE=si para $s"
-      echo "¿La web nueva (#43) está desplegada y verificada en producción? Escribe REVOCAR ESCRITURA DE MESAS:"; read -r a
-      [ "$a" = "REVOCAR ESCRITURA DE MESAS" ] || die "confirmación de la puerta incorrecta"
+      local phrase question
+      if [ "$v" = 20261230040000 ]; then
+        question="¿La web Y la app Android de #62 están desplegadas y verificadas (ajustes, personal, plano e importador)?"; phrase="REVOCAR ESCRITURAS DIRECTAS"
+      else
+        question="¿La web nueva (#43) está desplegada y verificada en producción?"; phrase="REVOCAR ESCRITURA DE MESAS"
+      fi
+      echo "$question Escribe $phrase:"; read -r a
+      [ "$a" = "$phrase" ] || die "confirmación de la puerta incorrecta"
     fi
     log "  puerta abierta para $s"
   fi

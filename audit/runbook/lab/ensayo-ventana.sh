@@ -7,20 +7,21 @@ set -u
 command -v psql >/dev/null || export PATH="/c/Program Files/PostgreSQL/18/bin:$PATH"   # cliente PostgreSQL (psql, pg_dump, pg_restore)
 W=${SUPA_WORKDIR:?}; : "${VENTANA_DB_URL:?}"; export VENTANA_DB_URL
 case "$VENTANA_DB_URL" in *@127.0.0.1:*|*@localhost:*) ;; *) echo "solo BD local"; exit 2;; esac
-PLAN_ID=${PLAN_ID:-B}   # A: solo main · B: main + #54/#55 (ver RUNBOOK §1)
+PLAN_ID=${PLAN_ID:-B}   # A: solo main 64b2406 · B: main + #62/#63 (ver RUNBOOK §1)
 RB=audit/runbook; LAB=$RB/lab; R=${ENSAYO_DIR:-$TEMP/p025rb_ensayo/$PLAN_ID}; mkdir -p "$R"; EXP=$RB/huellas-esperadas-$PLAN_ID.txt
 REL=$R/release; export SUITES_DIR=$R/suites
 PSQL="psql -X -q -d $VENTANA_DB_URL -v ON_ERROR_STOP=1"
-# S13 #43 · S14 #49 · S15 #50 · plan A: S16 revoke · plan B: S16 #54 · S17 #55 · S18 revoke
-if [ $PLAN_ID = A ]; then STEPS_REV="S16 S15 S14 S13 S12 S11 S10"; LAST=S16; else STEPS_REV="S18 S17 S16 S15 S14 S13 S12 S11 S10"; LAST=S18; fi
+# S13 #43 · S14 #49 · S15 #50 · plan A: S16 revoke · plan B: S16 #54 · S17 #55 · S18 #62 · S19 #77 · S20 revoke_tables_write · S21 #63
+if [ $PLAN_ID = A ]; then STEPS_REV="S16 S15 S14 S13 S12 S11 S10"; LAST=S16; GATE=S16
+else STEPS_REV="S21 S20 S19 S18 S17 S16 S15 S14 S13 S12 S11 S10"; LAST=S21; GATE=S20; fi
 ts(){ date -u +%H:%M:%S; }
 say(){ echo; echo "######## [$(ts)] $*"; }
 V(){ bash $RB/ventana.sh --plan $PLAN_ID --migrations-dir "$REL" "$@"; }
 prep(){
   bash $LAB/preparar-release.sh "$REL" $PLAN_ID
   rm -rf "$SUITES_DIR"; mkdir -p "$SUITES_DIR"
-  local T; [ $PLAN_ID = A ] && T=origin/main || T=${R55_REF:-origin/u76649003/and006-b-mesas-tenant}   # B: suites de main + #54 + #55
-  for f in $(git ls-tree --name-only $T supabase/tests/); do git show "$T:$f" > "$SUITES_DIR/$(basename $f)"; done
+  local T=${MAIN_REF:-origin/main}   # suites de main (las mismas que el release)
+  for f in $(git ls-tree --name-only $T supabase/tests/ | grep '\.sql$'); do git show "$T:$f" > "$SUITES_DIR/$(basename $f)"; done
   echo "suites: $(ls "$SUITES_DIR" | grep -v security_fingerprint | tr '\n' ' ')"
 }
 seed(){ # datos ficticios en la base emulada
@@ -38,6 +39,7 @@ END $s$;
 SQL
   counts
 }
+defacl(){ $PSQL -tAc "select a.grantee::regrole||':'||a.privilege_type from pg_default_acl d, aclexplode(d.defaclacl) a where d.defaclnamespace='public'::regnamespace and d.defaclrole='postgres'::regrole order by 1"; }
 counts(){ echo "datos: $($PSQL -tAc "select (select count(*) from tenants)||' tenants, '||(select count(*) from tables)||' mesas, '||(select count(*) from reservations)||' reservas, '||(select count(*) from waiters)||' camareros'")"; }
 for phase in "${@:-grabar verificar restaurar negativo}"; do for p in $phase; do case $p in
 grabar)
@@ -75,10 +77,10 @@ negativo)
   V --rehearse --include-revoke --run-dir "$R/negativo" > "$R/negativo/n2.out" 2>&1; echo "  código de salida: $?"
   grep -E '== |DISTINTA|PARADA|^ +[<>]' "$R/negativo/n2.out" | head -10 | sed 's/^/  /'
   $PSQL -c "REVOKE INSERT ON public.tenants FROM anon"
-  echo "-- N3: puerta de $LAST: sin --include-revoke debe pararse antes de revoke_tables_write sin cambios"
+  echo "-- N3: puerta de $GATE: sin --include-revoke debe pararse antes de la primera puerta sin cambios"
   V --rehearse --run-dir "$R/negativo" > "$R/negativo/n3.out" 2>&1; echo "  código de salida: $?"
-  grep -E '== S1[5-8]|PUERTA|PARADA|terminada' "$R/negativo/n3.out" | sed 's/^/  /'
-  echo "  20261216010000 registrada: $($PSQL -tAc "select count(*) from supabase_migrations.schema_migrations where version='20261216010000'")"
+  grep -E '== S(1[5-9]|20)|PUERTA|PARADA|terminada' "$R/negativo/n3.out" | sed 's/^/  /'
+  echo "  puertas registradas (20261216010000, 20261230040000): $($PSQL -tAc "select count(*) from supabase_migrations.schema_migrations where version in ('20261216010000','20261230040000')")"
   echo "-- N4: carpeta con la migración excluida de #32, la versión antigua de #21, la de #46 (ventana posterior) y una intrusa: --check debe avisar y rechazar"
   rm -rf "$R/neg_rel"; cp -r "$REL" "$R/neg_rel"
   git show origin/u76649003/p0-25-reservas-solapes:supabase/migrations/20261229010000_ui_create_reservation_overlap.sql > "$R/neg_rel/20261229010000_ui_create_reservation_overlap.sql"
@@ -99,6 +101,7 @@ negativo)
 restaurar)
   say "FASE restaurar: base emulada con datos ficticios -> copia cifrada -> ventana completa -> restauración"
   prep; bash $LAB/emular-remoto.sh >/dev/null; seed
+  defacl > "$R/defacl_antes.txt"   # privilegios por defecto de postgres en public (S21 los cambia; la huella no los incluye)
   export ENSAYO_PASS=$(openssl rand -hex 24)   # clave efímera en memoria; nunca en ficheros
   pg_dump -d "$VENTANA_DB_URL" -Fc -n public -n app_private -n supabase_migrations | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:ENSAYO_PASS -out "$R/copia_ficticia.pgc.enc"
   sha256sum < "$R/copia_ficticia.pgc.enc" | cut -d' ' -f1 > "$R/copia_ficticia.sha256"
@@ -115,6 +118,8 @@ restaurar)
   t0=$(date +%s); bash $RB/restaurar.sh "$R/restaurar/copia.pgc" "$R/restaurar" | sed 's/^/  /'; echo "restauración total en $(( $(date +%s)-t0 )) s"
   rm -f "$R/restaurar/copia.pgc"; unset PGPASSWORD ENSAYO_PASS
   V --rehearse --fingerprint restaurada --run-dir "$R/restaurar" > /dev/null
+  defacl > "$R/defacl_despues.txt"
+  diff -q "$R/defacl_antes.txt" "$R/defacl_despues.txt" >/dev/null && echo "privilegios por defecto de postgres en public = antes de la ventana ($(wc -l < "$R/defacl_antes.txt") entradas)" || { echo "privilegios por defecto DISTINTOS tras restaurar:"; diff "$R/defacl_antes.txt" "$R/defacl_despues.txt"; }
   if diff <(awk -F'|' '$1=="S01"&&$2=="pre"{print $3"|"$4"|"$5}' $EXP) "$R/restaurar/fp_restaurada.txt" >/dev/null; then echo "huella restaurada = S01 pre (previa a la ventana)"; else echo "huella restaurada DISTINTA de S01 pre:"; diff <(awk -F'|' '$1=="S01"&&$2=="pre"{print $3"|"$4"|"$5}' $EXP) "$R/restaurar/fp_restaurada.txt"; fi
   counts
   ;;

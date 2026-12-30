@@ -16,10 +16,16 @@ Hay dos planes. El guion los selecciona con `--plan A|B`; por defecto, B.
 
 | Plan | Cuándo usarlo | Puerta |
 |---|---|---|
-| **B (objetivo)** | main **a26f4f3**: #53, #54 y #55 ya integradas (30-12-2026) | S18 |
+| **B (objetivo)** | main **16dcf089** (#53, #54, #55, #59, #62 y #63 integradas) **+ #73** (`ui_delete_waiter` solo borra personal inactivo; cambia 20261230030000), integrada antes de la ventana: todo sale de `supabase/migrations` y `supabase/rollbacks` de main | S19 y S20 |
 | **A (contingencia)** | main 64b2406, anterior a #53–#55. Ya no aplica a main; solo si se revirtieran #54/#55 antes de la ventana | S16 |
 
 S01–S15 son idénticos en los dos planes, con las mismas huellas.
+
+**Puertas del plan B** (🔒; el guion se detiene en ellas y pide una frase escrita):
+- **S19, revoke_tables_write (20261216010000):** solo con la **web nueva** desplegada y verificada en producción. Frase: «REVOCAR ESCRITURA DE MESAS».
+- **S20, revoke de escrituras clásicas y del SELECT de secretos de `tenants` (20261230040000):** solo con la **web nueva y el Android de #62** desplegados (Android distribuido a todos los dispositivos). Frase: «REVOCAR ESCRITURAS DIRECTAS». Una web anterior dejaría de cargar Ajustes (`tenants select('*')`) y de guardar ajustes, personal, plano e importador.
+
+Todos los demás pasos se aplican sin puerta. S18 (#62) no retira nada y es compatible con los clientes anteriores.
 
 | Paso | Versión | Origen | Qué hace | Reversión |
 |---|---|---|---|---|
@@ -39,9 +45,11 @@ S01–S15 son idénticos en los dos planes, con las mismas huellas.
 | S14 | 20261229120000 | main (#49) | `ui_update_reservation` (editar por RPC) | `supabase/rollbacks/20261229120000_…down.sql` |
 | S15 | 20261229130000 | main (#50) | `ui_delete_reservation` (borrar por RPC) | `supabase/rollbacks/20261229130000_…down.sql` |
 | **Plan A** · S16 🔒 | 20261216010000 | main | **revoke_tables_write**: **solo** con la web nueva desplegada y verificada. Paso con puerta | `audit/runbook/rollbacks/20261216010000_…down.sql` |
-| **Plan B** · S16 | **20261230010000** | **#54** (sustituye a #46, #21 y #32) | asignaciones físicas (`assigned_tables`), claves idempotentes y `guard_booking` con marca de reasignación. Amplía `ui_update_reservation`, la única RPC de edición | `audit/runbook/rollbacks/20261230010000_…down.sql`. Es la versión **repetible de #59** (issue 58); cuando #59 se integre, coincidirá con la de `supabase/rollbacks` |
-| **Plan B** · S17 | **20261230020000** | **#55** (sustituye a #51) | `ui_create_reservation`: sala, mesas y grupo del restaurante (cierre del P1); `table_ids` | `supabase/rollbacks/20261230020000_…down.sql` |
-| **Plan B** · S18 🔒 | 20261216010000 | main | **revoke_tables_write**, con la misma puerta que S16 del plan A | `audit/runbook/rollbacks/20261216010000_…down.sql` |
+| **Plan B** · S16 | **20261230010000** | main (#54, sustituye a #46, #21 y #32) | asignaciones físicas (`assigned_tables`), claves idempotentes y `guard_booking` con marca de reasignación. Amplía `ui_update_reservation`, la única RPC de edición | `supabase/rollbacks/20261230010000_…down.sql`, la versión **repetible** de #59 (issue 58), ya en main |
+| **Plan B** · S17 | **20261230020000** | main (#55, sustituye a #51) | `ui_create_reservation`: sala, mesas y grupo del restaurante (cierre del P1); `table_ids` | `supabase/rollbacks/20261230020000_…down.sql` |
+| **Plan B** · S18 | **20261230030000** | main (#62) | RPC `ui_save_room`, `ui_delete_room`, `ui_save_table_type`, `ui_save_shift`, `ui_delete_shift`, `ui_upsert_waiter`, `ui_delete_waiter` y `ui_update_tenant_integrations` para ajustes, personal, plano e importador, todas solo owner/manager (el camarero, solo lectura). `ui_delete_waiter` solo borra personal inactivo; con uno activo da 409 `waiter_active` (#73). Da a authenticated SELECT por columnas en `tenants` salvo los secretos (H2). **No retira nada**: la web y el Android anteriores siguen funcionando | `supabase/rollbacks/20261230030000_…down.sql` |
+| **Plan B** · S19 🔒 | 20261216010000 | main | **revoke_tables_write**, con la misma puerta que S16 del plan A | `audit/runbook/rollbacks/20261216010000_…down.sql` |
+| **Plan B** · S20 🔒 | **20261230040000** | main (#63) | **revoke de escrituras directas de authenticated** (§9.4): quita INSERT/UPDATE/DELETE (y TRUNCATE, REFERENCES, TRIGGER, MAINTAIN) en todas las tablas de public, salvo lo de #35, y la escritura en los privilegios por defecto; retira también el SELECT de tabla de `tenants` a authenticated y anon, así que `smtp_pass`, `stripe_secret_key`, `gemini_api_key` y los tokens de Google dejan de ser legibles desde el cliente (H2). Puerta propia: **solo** con la web **y** el Android de #62 desplegados | `supabase/rollbacks/20261230040000_…down.sql` (instantánea de ACL de tabla, columna y por defecto: reversión exacta) |
 
 #53 (sustituye a #45/#19) no añade migraciones.
 
@@ -59,7 +67,7 @@ Cualquier otro fichero de `supabase/migrations` que no esté en el plan ni entre
 
 ### 1.1 Colisiones de versión y su resolución
 
-Revisé main (64b2406) y todas las PR abiertas con cambios en `supabase/migrations`: #14, #53, #54 y #55. #38 y #40 no añaden migraciones.
+Revisé main (16dcf089) y las PR abiertas con cambios en `supabase/migrations`: #14 y #73 (edita 20261230030000, que aún no está en el remoto; no es una versión nueva). #60, #61, #62 y #63 ya están en main; #60 y #61 no añaden migraciones.
 
 | Versión | Conflicto | Resolución |
 |---|---|---|
@@ -68,12 +76,13 @@ Revisé main (64b2406) y todas las PR abiertas con cambios en `supabase/migratio
 | 20261229050000 → **20261230020000** | #51 tiene que ir detrás de #54 | Renombrada en la PR nueva #55 |
 | 20261229010000 | #32 | Cerrada en favor de #54 y excluida en el guion |
 | 20261216010000 | revoke_tables_write está en main con una versión antigua, pero en el remoto se aplica la última, fuera del orden de versiones | No se renombra: ya está integrada y aplicada en otros entornos. En bases nuevas se aplica pronto, lo cual es correcto porque el editor usa RPC (#43). La CLI lo admite con `--include-all` |
+| 20261230030000 / 20261230040000 | La primera propuesta para la revoke era 20261230030000, pero las RPC de #62 tienen que ir antes | Las RPC son 20261230030000 (#62) y la revoke 20261230040000 (#63). No colisionan con main ea248d2 ni con las PR abiertas (#14, #60 y #61; las dos últimas no traen migraciones) |
 | 20261229030000, 20261229100000, 20261229120000, 20261229130000 | ninguno | — |
 
 ## 2. Prerrequisitos
 
 1. **Elegir el plan:**
-   - **plan B:** #53, #54 y #55 integradas en main con QA superado;
+   - **plan B:** main con #73 integrada (16dcf089 + 46ef37b, o posterior sin más cambios en `supabase/migrations`; `--check` lo comprueba: main 16dcf089 sin #73 para en S18 con «HASH DISTINTO»). Antes de abrir S19, la web nueva desplegada; antes de abrir S20, la web **y** el Android de #62 deben estar desplegados (Android: versión distribuida a todos los dispositivos);
    - **plan A:** solo main 64b2406.
 
    El día de la ventana, `supabase/migrations` de main debe contener **exactamente** los ficheros ensayados para ese plan, con el mismo hash. `ventana.sh --check --plan <A|B>` lo comprueba. Si alguna PR cambia su migración tras el ensayo, el hash no coincide y **hay que reensayar** (§10).
@@ -91,9 +100,10 @@ Revisé main (64b2406) y todas las PR abiertas con cambios en `supabase/migratio
 | Quién | Qué aprueba | Cuándo |
 |---|---|---|
 | Fundador | **Ejecución en remoto** (`--execute-remote`) y el horario de la ventana | Antes de abrir la ventana |
-| QA | Plan B: #53, #54 y #55 en verde. #43, #49 y #50 ya están en main | Antes de integrar en main |
+| QA | Plan B: #62 y #63 aprobadas por QA (44a5f4b y 5537d25) e integradas en main 16dcf089 con #53, #54, #55 y #59. **#73** (46ef37b) aprobada e integrada | #62/#63 hecho; #73 antes de la ventana |
 | Líder Técnico | **Lanza la ventana** tras el QA de #43 y elige el plan (A o B); custodia la clave de la copia cifrada | Al abrir la ventana |
-| Líder Técnico + web | Abrir la **puerta** (revoke_tables_write; S16 en el plan A, S18 en el B): solo con la web nueva desplegada y verificada en producción | Al final, en la misma ventana o en otra |
+| Líder Técnico + web | Abrir la **puerta S19** (revoke_tables_write; S16 en el plan A): solo con la web nueva desplegada y verificada en producción | Al final, en la misma ventana o en otra |
+| Líder Técnico + web + Android | Abrir la **puerta S20** (revoke de escrituras de authenticated): solo con la web **y** el Android de #62 desplegados y verificados (ajustes, personal, plano e importador) | Tras S19; puede ir en otra ventana (`--until S19`) |
 
 ## 4. Cómo se ejecuta
 
@@ -110,12 +120,14 @@ export VENTANA_COPIA_SHA256='<sha256 que da el Líder Técnico>'
 bash audit/runbook/ventana.sh --execute-remote --plan B --run-dir "$TEMP/ventana-p025-$(date +%Y%m%d)"
 #    -> pide teclear el project_ref y «EJECUTAR VENTANA»
 #    -> hace supabase link en un directorio temporal FUERA del repo; si pide la contraseña de la BD, solo se teclea
-#    -> plan B: aplica S01–S17 y se detiene en la puerta S18 sin cambios (plan A: S01–S15 y puerta S16)
+#    -> plan B: aplica S01–S18 y se detiene en la puerta S19 sin cambios (plan A: S01–S15 y puerta S16)
 
-# 2) Puerta, solo con la web nueva desplegada y verificada
+# 2) Puertas, solo con los clientes nuevos desplegados y verificados
 export VENTANA_CONFIRMAR_REVOKE=si
+bash audit/runbook/ventana.sh --execute-remote --plan B --include-revoke --until S19 --run-dir <el mismo run-dir>
+#    -> reanuda: salta lo registrado, valida con la huella pre de S19 y pide «REVOCAR ESCRITURA DE MESAS» (web nueva)
 bash audit/runbook/ventana.sh --execute-remote --plan B --include-revoke --run-dir <el mismo run-dir>
-#    -> reanuda: salta los pasos ya registrados, valida el estado con la huella pre de la puerta y pide «REVOCAR ESCRITURA DE MESAS»
+#    -> S20: pide «REVOCAR ESCRITURAS DIRECTAS» (web Y Android de #62 desplegados)
 ```
 
 Qué hace el guion en cada paso:
@@ -153,8 +165,8 @@ En remoto hay que sumar la latencia: cada llamada a la CLI es un viaje de red, y
 | Tramo | Duración |
 |---|---|
 | Plan A, S01–S15 | **25–40 min** |
-| Plan B, S01–S17 | **30–45 min** |
-| Puerta (S16 en A, S18 en B) | 3–5 min, aparte |
+| Plan B, S01–S18 | **30–45 min** |
+| Puertas: S16 en A; S19 y S20 en B | 3–5 min cada una, aparte |
 | Cambios de esquema efectivos | < 1 min en total |
 
 ## 6. Si el guion para
@@ -167,7 +179,7 @@ En remoto hay que sumar la latencia: cada llamada a la CLI es un viaje de red, y
    | Huella **pre** distinta | El destino no está como se ensayó, y el paso no se ha ejecutado | Comparar el `dump_<paso>_pre.sql` con el ensayo. Si la diferencia es esperada (calibración pendiente), recalibrar (§10) y reensayar. Si no, escalar al Líder Técnico |
    | Fallo de `db push`, `repair` o `link` | La migración falló **dentro de su transacción**: no hay cambios parciales ni registro | Leer `push_<paso>.out`, corregir la causa fuera de la ventana y reensayar |
    | Huella **post** distinta | El paso se aplicó y quedó registrado, pero el resultado no es el ensayado | Decidir con el Líder Técnico entre revertir el paso (§7.1) o restaurar (§7.3) |
-   | Puerta (S16 en A, S18 en B) | No es un error | Fin normal hasta desplegar la web nueva |
+   | Puerta (S16 en A; S19 o S20 en B) | No es un error | Fin normal hasta desplegar la web nueva (S19) o la web y el Android de #62 (S20) |
 
 3. **Reanudar:** se relanza el mismo comando con el mismo `--run-dir`.
 
@@ -183,7 +195,7 @@ Cómo funciona:
 - La CLI no ejecuta SQL suelto, así que el guion aplica el script de reversión como **migración temporal** (versión `20991231hhmmss`) y después desregistra esa temporal y la versión revertida (`repair --status reverted`).
 - Después comprueba que la huella vuelve a la **pre** del paso, o a la «rev» ensayada si es distinta.
 - Hay que revertir **en orden inverso**:
-  - plan B: S18 → S17 → S16 → S15 → … → S10;
+  - plan B: S20 → S19 → S18 → S17 → S16 → S15 → … → S10;
   - plan A: S16 → S15 → … → S10.
 
 Particularidades:
@@ -198,7 +210,9 @@ Particularidades:
 
   Los clientes de main siguen funcionando: envían `request_id`, que el servidor anterior ignora. Antes hay que revertir S17.
 - **Plan B · S17 (#55):** vuelve al `create_ui` de #54 y se pierde la validación de sala, mesas y grupo (vuelve el P1). Con varias mesas, el Android de #55 envía también `expected_table_ids`, y #54 agrupa por esa lista.
-- **Puerta (S16 en A, S18 en B):** reabre la escritura directa de mesas. Solo en emergencia.
+- **Plan B · S18 (#62):** quita las RPC. Antes hay que revertir S20: sin RPC y sin grants clásicos, la web y el Android de #62 no pueden guardar ajustes, personal, plano ni importador. Con los grants clásicos devueltos, los clientes anteriores vuelven a funcionar.
+- **Puerta S19 (S16 en A):** reabre la escritura directa de mesas. Solo en emergencia.
+- **Puerta S20 (#63):** devuelve a `authenticated`, desde la instantánea, **exactamente** los privilegios que retiró: de tabla, por columna y por defecto, incluido el SELECT de tabla de `tenants` de authenticated y anon (vuelven a ser legibles los secretos). Reabre la escritura directa clásica. Solo en emergencia (por ejemplo, un cliente antiguo que no se puede actualizar a tiempo). Es repetible: la instantánea queda como `*_snapshot_reverted`, fuera de la huella.
 - **S01:** `supabase migration repair --status reverted <las 9>` (solo historial). **S02:** nada.
 - **S03–S09:** no tienen script. Se vuelve atrás restaurando la copia (§7.3).
 
@@ -254,12 +268,18 @@ Este camino **no se ha ensayado**. Confirmar el formato con el Líder Técnico a
 - `supabase migration list --linked`: local y remoto coinciden en todas las versiones del plan.
 - Smoke HTTP con usuarios de prueba: login, plano, unir mesas, alta y edición de reserva, Ajustes, formulario público. Es lo mismo que `audit/lab/deploy-rehearsal/clientes-main.mjs`, ejecutado contra producción solo con datos de prueba autorizados.
 - **No ejecutar las suites SQL contra producción:** crean datos y consumen secuencias.
-- **Grants de authenticated y anon** (solo lectura). Hay que comparar con §9.4:
+- **Grants de authenticated y anon** (solo lectura). Tras S20, `authenticated` solo debe conservar SELECT, más INSERT/DELETE en `table_groups` e INSERT en `table_group_members` (#35); en `tenants`, solo SELECT por columnas sin los secretos; `anon`, nada. Ver §9.4:
   ```sql
   select c.relname, a.grantee::regrole, string_agg(a.privilege_type, ',' order by a.privilege_type)
   from pg_class c, aclexplode(c.relacl) a
   where c.relnamespace = 'public'::regnamespace and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
   group by 1, 2 order by 1, 2;
+  ```
+- **Secretos de tenants** (solo lectura, plan B tras S20): debe dar 0 filas.
+  ```sql
+  select r, col from unnest(array['authenticated','anon']) r,
+    unnest(array['smtp_pass','stripe_secret_key','gemini_api_key','google_access_token','google_refresh_token']) col
+  where has_column_privilege(r, 'public.tenants', col, 'SELECT');
   ```
 
 ## 9. Resultados del ensayo local
@@ -332,7 +352,13 @@ Que las suites fallen en los primeros pasos es lo esperado: prueban funciones qu
 | N5 | Migración del plan modificada | «HASH DISTINTO … reensayar» y **para** en el paso 0 |
 | N6 | S01 revertido solo con la CLI (`repair --status reverted` de las 9) | La huella vuelve exactamente a la pre de S01 |
 
-### 9.2 Plan B (main a26f4f3), 30-12-2026
+### 9.2 Plan B final (main 16dcf089 + #73 46ef37b), 30-12-2026
+
+@RESULTADOS_B2@
+
+### 9.2.1 Plan B anterior (main a26f4f3, S01–S18 sin #62/#63), 30-12-2026
+
+Ensayo previo, sustituido por §9.2. En él, S18 era revoke_tables_write; ahora es S19.
 
 Ensayo del 30-12-2026, misma pila y misma base emulada que el plan A.
 - **Carpeta de migraciones:** 33 migraciones, idénticas a `supabase/migrations` de main **a26f4f3** (#53, #54 y #55 integradas).
@@ -428,6 +454,7 @@ En local, con la máquina descargada, el avance del plan A duró 12–16 min. Co
 
 | Rama | Suites |
 |---|---|
+| #62 44a5f4b + #63 5537d25 (integradas en main 16dcf089) | 13/13 suites OK, con `settings_write_rpcs` (96 PASS); `security_fingerprint.sql` no es una suite, es la consulta de huella de seguridad. e2e PostgREST con JWT reales y la puerta aplicada 71/71; `repeat_20261230030000_040000.sh` PASS (reversión exacta y repetible con grants clásicos emulados) |
 | #53 `and006-b-capacidad` f52d2e1 | 10/10 OK |
 | #54 `and006-b-commitments` f2a5714 | 11/11 OK (con commitments M1–M9) |
 | #55 `and006-b-mesas-tenant` 486d1ab/1774fe1 | 12/12 OK (create_reservation_tables 21 PASS) |
@@ -449,11 +476,18 @@ En una base nueva con la CLI 2.108 no existen esos grants por defecto. Por eso l
 
 Consecuencia: «reservas sin escritura directa» (#50) y el resto de reglas «solo por RPC» **no se cumplen por grants en producción**, solo por RLS (restaurante). Con el plan B, `guard_booking` impide además cambiar la asignación por escritura directa.
 
-Recomendación:
-- una migración propia, con puerta como `revoke_tables_write`, que revoque a authenticated esas escrituras directas y deje solo las que conceden las migraciones (#35, etc.);
-- ensayarla con esta misma base emulada, en la que esas 4 suites deben pasar.
+**Resuelto en el plan B con #62 y #63** (S18 y la puerta S20):
+- **#62** pasa a RPC todas las escrituras directas de los clientes. Inventario sobre main ea248d2:
+  - **web:** ajustes (salas, tipos, turnos, ajustes generales y desconectar Google), personal, plano (`useFloorStore`: crear, editar y borrar sala; tipos y mesas iniciales), importador de layout y nombre del asistente;
+  - **Android:** alta, edición y baja de personal;
+  - el callback OAuth de Google guarda los tokens con service_role tras comprobar owner/manager;
+  - unir y separar mesas sigue con los grants de #35.
+- **#62** exige owner/manager en las 8 RPC: un camarero recibe 42501 y conserva la lectura (H6).
+- **H2:** los secretos de `tenants` (`smtp_pass`, `stripe_secret_key`, `gemini_api_key` y los tokens de Google) solo se escriben con `ui_update_tenant_integrations` (owner/manager) y no se leen desde el cliente. `ui_get_settings` devuelve booleanos; correo, chat del asistente y prueba SMTP los leen en servidor con service_role tras comprobar el perfil. Ajustes envía solo los campos cambiados y no deja guardar si falla la carga (H1).
+- **#63** revoca a `authenticated` las escrituras en todas las tablas de public, salvo #35, y la escritura en los privilegios por defecto. También retira el SELECT de tabla de `tenants` a authenticated y anon, y deja a authenticated el SELECT por columnas sin secretos. Va en la puerta, no en S18, porque la web anterior hace `tenants select('*')`.
+- **Resultado en la base emulada:** las 4 suites pasan tras S20 (§9.2).
 
-Hasta entonces, §8 incluye una consulta de solo lectura para comprobarlo tras la ventana.
+§8 incluye la consulta de solo lectura para comprobarlo tras la ventana.
 
 ## 10. Reensayar o recalibrar
 
@@ -465,7 +499,7 @@ export SUPA_WORKDIR=$W VENTANA_DB_URL='postgresql://postgres:<contraseña de la 
 PLAN_ID=B bash audit/runbook/lab/ensayo-ventana.sh grabar verificar restaurar negativo   # y PLAN_ID=A para la contingencia
 ```
 
-- `lab/preparar-release.sh <dir> A|B` monta la carpeta de migraciones: main, más #54 y #55 desde sus ramas en el plan B. El día de la ventana, la carpeta es `supabase/migrations` de main.
+- `lab/preparar-release.sh <dir> A|B` copia `supabase/migrations` de main (`MAIN_REF`, por defecto origin/main; en el plan A, 64b2406), sin ramas ni copias. En el plan B para si falta alguna de 20261230010000–040000. El día de la ventana, la carpeta es `supabase/migrations` de main: `--check --plan B` compara cada fichero con `HASHES` y rechaza cualquier migración fuera del plan.
 - Tras regenerar, hay que actualizar en el mismo commit los hashes (`HASHES` en `ventana.sh`) y `huellas-esperadas-<plan>.txt`.
-- Hay que reensayar el plan B si #54 o #55 cambian su migración antes de integrarse. Los cambios solo de Android o web no afectan.
+- Hay que reensayar si cualquier PR posterior cambia una migración del plan o añade una (el `--check` lo detecta: HASH DISTINTO o RECHAZADA). Los cambios solo de Android o web, como la PR de H5/H8, no afectan.
 - **Para calibrar:** sustituir `lab/emular-remoto.sh` por la carga del volcado de esquema del remoto en la pila local, más el historial de 8 versiones. Después hay que regenerar las huellas.

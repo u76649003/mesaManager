@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# Monta la carpeta de migraciones ensayada (lo que debe haber en supabase/migrations de main el día de la ventana).
-#   plan A: main 64b2406 (con #30, #35, #37, #42, #43, #49 y #50).
-#   plan B: lo anterior + #54 (20261230010000) + #55 (20261230020000), tomadas de sus ramas si aún no están en main.
-# Uso: bash audit/runbook/lab/preparar-release.sh <carpeta-destino> [A|B]
+# Monta la carpeta de migraciones ensayada: supabase/migrations de main, sin ramas ni copias.
+#   plan A: main 64b2406 (con #30, #35, #37, #42, #43, #49 y #50); MAIN_REF=64b2406.
+#   plan B: main con #54, #55, #62, #63 y #77 (20261230050000). Para si falta alguna migración del plan B.
+# Uso: [MAIN_REF=<sha>] bash audit/runbook/lab/preparar-release.sh <carpeta-destino> [A|B]
 set -euo pipefail
 OUT=${1:?}; PLAN_ID=${2:-B}; mkdir -p "$OUT"; rm -f "$OUT"/*.sql
 MAIN=${MAIN_REF:-origin/main}
-R54=${R54_REF:-origin/u76649003/and006-b-commitments}
-R55=${R55_REF:-origin/u76649003/and006-b-mesas-tenant}
 for f in $(git ls-tree --name-only $MAIN supabase/migrations/); do git show "$MAIN:$f" > "$OUT/$(basename $f)"; done
-take(){ [ -f "$OUT/$2" ] || git show "$1:supabase/migrations/$2" > "$OUT/$2"; }
 if [ "$PLAN_ID" = B ]; then
-  take $R54 20261230010000_reservation_commitments.sql
-  take $R55 20261230020000_ui_create_reservation_tables.sql
-  echo "release B: $(ls "$OUT" | wc -l) migraciones (main $(git rev-parse --short $MAIN), #54 $(git rev-parse --short $R54), #55 $(git rev-parse --short $R55))"
-else
-  echo "release A: $(ls "$OUT" | wc -l) migraciones (main $(git rev-parse --short $MAIN))"
+  for v in 20261230010000_reservation_commitments 20261230020000_ui_create_reservation_tables \
+           20261230030000_ui_settings_write_rpcs 20261230040000_revoke_authenticated_writes \
+           20261230050000_ui_delete_waiter_inactive; do
+    [ -f "$OUT/$v.sql" ] || { echo "falta $v.sql en $MAIN: el plan B exige #54, #55, #62, #63 y #77 integradas" >&2; exit 3; }
+  done
 fi
+echo "release $PLAN_ID: $(ls "$OUT" | wc -l) migraciones de main $(git rev-parse $MAIN)"
