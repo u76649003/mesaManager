@@ -25,14 +25,17 @@ internal fun waiterReadOnlyNotice(role: String?, roleError: Boolean): String? = 
     else -> "Solo el propietario o un encargado pueden dar de alta, editar o dar de baja camareros."
 }
 
-/** User-facing text for a failed waiter write. */
+/**
+ * User-facing text for a failed waiter write (H8): never the raw RPC code. The
+ * form shows it inside the sheet, not in a snackbar behind it.
+ */
 internal fun waiterErrorMessage(error: Throwable): String {
     val text = error.message.orEmpty()
     return when {
         "settings_invalid" in text || "22023" in text ->
             "Revisa los datos: el nombre es obligatorio (hasta 120 caracteres), el teléfono hasta 50 y el email hasta 254."
         "settings_forbidden" in text || "42501" in text ->
-            "No tienes permiso o el camarero ya no existe. Actualiza la lista."
+            WAITER_FORBIDDEN_MESSAGE
         else -> "No se pudo completar la operación. Revisa la conexión y vuelve a intentarlo."
     }
 }
@@ -76,3 +79,5 @@ internal fun Waiter.assignmentLabel(): String = if (is_active) name else "$name 
 /** Label of the waiter assigned to a reservation, or null when none/unknown. */
 internal fun List<Waiter>.labelFor(waiterId: String?): String? =
     waiterId?.let { id -> firstOrNull { it.id == id }?.assignmentLabel() }
+
+internal const val WAITER_FORBIDDEN_MESSAGE = "No tienes permiso para gestionar el personal."

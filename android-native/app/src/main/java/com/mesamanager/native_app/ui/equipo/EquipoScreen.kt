@@ -22,6 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -389,6 +392,22 @@ private fun WaiterFormSheet(
                 color = Stone900,
             )
 
+            // H8: errors (e.g. "No tienes permiso para gestionar el personal.") are shown
+            // inside the sheet, at the top, never in a snackbar hidden behind it.
+            error?.let {
+                Surface(color = Color(0xFFFEE2E2), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        it,
+                        color = Color(0xFF991B1B),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -452,10 +471,6 @@ private fun WaiterFormSheet(
                         )
                     }
                 }
-            }
-
-            error?.let {
-                Text(it, color = Color(0xFFB91C1C), fontSize = 13.sp)
             }
 
             // Save / Cancel row

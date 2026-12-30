@@ -94,9 +94,14 @@ class WaiterRulesTest {
             "Revisa los datos: el nombre es obligatorio (hasta 120 caracteres), el teléfono hasta 50 y el email hasta 254.",
             waiterErrorMessage(Exception("settings_invalid (22023)")),
         )
+        // H8: 42501 / settings_forbidden as PostgREST reports it.
         assertEquals(
-            "No tienes permiso o el camarero ya no existe. Actualiza la lista.",
+            "No tienes permiso para gestionar el personal.",
             waiterErrorMessage(Exception("settings_forbidden")),
+        )
+        assertEquals(
+            "No tienes permiso para gestionar el personal.",
+            waiterErrorMessage(Exception("{\"code\":\"42501\",\"message\":\"settings_forbidden\"}")),
         )
         assertEquals(
             "No se pudo completar la operación. Revisa la conexión y vuelve a intentarlo.",
