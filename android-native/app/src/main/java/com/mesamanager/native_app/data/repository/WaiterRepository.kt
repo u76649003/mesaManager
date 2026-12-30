@@ -3,6 +3,12 @@ package com.mesamanager.native_app.data.repository
 import com.mesamanager.native_app.data.SupabaseClient
 import com.mesamanager.native_app.data.model.Waiter
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.rpc
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class WaiterRepository {
     private val db = SupabaseClient.client.postgrest
@@ -19,9 +25,19 @@ class WaiterRepository {
         db["waiters"].select().decodeList()
 
     suspend fun createWaiter(waiter: Waiter): Waiter =
-        db["waiters"].insert(waiter) {
-            select()
-        }.decodeSingle()
+        // Escrituras por RPC (20261230030000): authenticated ya no escribe directo en waiters.
+        waiter.copy(
+            id = saveWaiter(
+                null,
+                buildJsonObject {
+                    put("name", waiter.name)
+                    put("phone", waiter.phone?.let(::JsonPrimitive) ?: JsonNull)
+                    put("email", waiter.email?.let(::JsonPrimitive) ?: JsonNull)
+                    put("color", waiter.color)
+                    put("is_active", waiter.is_active)
+                },
+            ),
+        )
 
     suspend fun updateWaiter(
         id: String,
@@ -30,29 +46,29 @@ class WaiterRepository {
         email: String?,
         color: String,
     ) {
-        db["waiters"].update(
-            {
-                set("name", name)
-                set("phone", phone)
-                set("email", email)
-                set("color", color)
-            }
-        ) {
-            filter {
-                eq("id", id)
-            }
-        }
+        saveWaiter(
+            id,
+            buildJsonObject {
+                put("name", name)
+                put("phone", phone?.let(::JsonPrimitive) ?: JsonNull)
+                put("email", email?.let(::JsonPrimitive) ?: JsonNull)
+                put("color", color)
+            },
+        )
     }
 
+    /** Baja lógica: is_active = false (las reservas conservan su camarero). */
     suspend fun deleteWaiter(id: String) {
-        db["waiters"].update(
-            {
-                set("is_active", false)
-            }
-        ) {
-            filter {
-                eq("id", id)
-            }
-        }
+        saveWaiter(id, buildJsonObject { put("is_active", false) })
     }
+
+    /** ui_upsert_waiter: alta (id null) o edición parcial; devuelve el id guardado. */
+    private suspend fun saveWaiter(id: String?, fields: JsonObject): String =
+        db.rpc(
+            "ui_upsert_waiter",
+            buildJsonObject {
+                put("p_id", id?.let(::JsonPrimitive) ?: JsonNull)
+                put("p_data", fields)
+            },
+        ).decodeAs()
 }

@@ -2,6 +2,7 @@
 
 import nodemailer from 'nodemailer';
 import { createClient } from '@/lib/supabase/server';
+import { readTenantSecrets } from '@/lib/supabase/tenantSecrets';
 import type { Reservation } from '@/types';
 
 // Helper to check if SMTP settings are present
@@ -40,12 +41,12 @@ async function sendMail({ to, subject, html, tenantId }: SendEmailParams) {
 
   if (tenantId) {
     try {
-      const supabase = await createClient();
-      const { data: tenant } = await supabase
-        .from('tenants')
-        .select('name, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_from, google_email, google_refresh_token')
-        .eq('id', tenantId)
-        .single();
+      // H2: secretos solo en servidor, tras comprobar que el usuario es del restaurante.
+      const tenant = await readTenantSecrets(tenantId,
+        ['name', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'google_email', 'google_refresh_token'] as const) as {
+          name: string | null; smtp_host: string | null; smtp_port: number | null; smtp_user: string | null;
+          smtp_pass: string | null; smtp_from: string | null; google_email: string | null; google_refresh_token: string | null;
+        } | null;
 
       if (tenant && tenant.google_refresh_token && tenant.google_email) {
         // Use Google OAuth2 for sending emails

@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { saveRoom, saveTable, saveTableType } from '@/lib/supabase/settingsRpc';
 
 interface ParsedTable {
   label: string;
@@ -260,22 +261,12 @@ Return a JSON object containing an array of rooms, where each room has a name an
         color = '#8b5cf6';
       }
 
-      // Insert new type
-      const { data: newType, error: insertError } = await supabase
-        .from('table_types')
-        .insert({
-          tenant_id: tenantId,
-          name,
-          shape,
-          capacity,
-          width,
-          height,
-          color,
-        })
-        .select()
-        .single();
-
-      if (insertError || !newType) {
+      // Insert new type (RPC, 20261230030000: authenticated ya no escribe directo en table_types)
+      let newType;
+      try {
+        const id = await saveTableType(supabase, null, { name, shape, capacity, width, height, color });
+        newType = { id, tenant_id: tenantId, name, shape, capacity, width, height, color };
+      } catch (insertError) {
         console.error('Error inserting table type:', insertError);
         // Fallback to first existing type if creation fails
         if (tableTypesList.length > 0) return tableTypesList[0].id;
@@ -297,7 +288,6 @@ Return a JSON object containing an array of rooms, where each room has a name an
     let sortOrderCounter = (currentRoomsCount || 0) + 1;
 
     for (const parsedRoom of parsedData.rooms) {
-      const roomId = crypto.randomUUID();
       
       // Clean up room name: title case, or clean uppercase
       const cleanRoomName = parsedRoom.name
@@ -307,20 +297,19 @@ Return a JSON object containing an array of rooms, where each room has a name an
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
         .join(' ');
 
-      // Insert Room
-      const { error: roomError } = await supabase.from('rooms').insert({
-        id: roomId,
-        tenant_id: tenantId,
-        name: cleanRoomName || 'Nuevo Salón',
-        canvas_width: 1200,
-        canvas_height: 800,
-        background_color: '#0f172a',
-        background_image_url: publicUrl, // All detected rooms share the same background sheet
-        is_active: true,
-        sort_order: sortOrderCounter++,
-      });
-
-      if (roomError) {
+      // Insert Room (RPC, 20261230030000)
+      let roomId: string;
+      try {
+        roomId = await saveRoom(supabase, null, {
+          name: cleanRoomName || 'Nuevo Salón',
+          canvas_width: 1200,
+          canvas_height: 800,
+          background_color: '#0f172a',
+          background_image_url: publicUrl, // All detected rooms share the same background sheet
+          is_active: true,
+          sort_order: sortOrderCounter++,
+        });
+      } catch (roomError) {
         console.error(`Error creating room "${cleanRoomName}":`, roomError);
         continue;
       }
@@ -372,27 +361,24 @@ Return a JSON object containing an array of rooms, where each room has a name an
           }
 
           tablesToInsert.push({
-            id: crypto.randomUUID(),
             room_id: roomId,
             table_type_id: typeId,
             label: parsedTable.label,
             position_x: Math.round(posX),
             position_y: Math.round(posY),
             rotation: parsedTable.rotation,
-            status: 'available',
-            is_active: true,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
           });
         } catch (tableErr) {
           console.error('Error preparing table structure:', tableErr);
         }
       }
 
-      if (tablesToInsert.length > 0) {
-        const { error: tablesError } = await supabase.from('tables').insert(tablesToInsert);
-        if (tablesError) {
-          console.error(`Error inserting tables for room "${cleanRoomName}":`, tablesError);
+      // Mesas por ui_upsert_table (authenticated no tiene INSERT en tables)
+      for (const table of tablesToInsert) {
+        try {
+          await saveTable(supabase, null, table);
+        } catch (tablesError) {
+          console.error(`Error inserting table "${table.label}" for room "${cleanRoomName}":`, tablesError);
         }
       }
     }

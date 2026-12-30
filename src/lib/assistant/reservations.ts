@@ -1,3 +1,4 @@
+import { updateTenantIntegrations } from '@/lib/supabase/settingsRpc';
 import { createClient } from '@/lib/supabase/client';
 import type { AssistantMutationIntent } from './intents';
 
@@ -38,6 +39,8 @@ export async function loadAssistantConfiguration() {
 
 export async function saveAssistantConfiguration(tenantId: string, name: string) {
   const supabase = createClient();
-  const { error } = await supabase.from('tenants').update({ assistant_name: name, assistant_enabled: true }).eq('id', tenantId);
-  if (error) throw error;
+  // RPC (20261230030000): owner/manager del restaurante de la sesión; tenantId ya no se usa
+  // para escribir (authenticated no tiene UPDATE en tenants tras 20261230040000).
+  void tenantId;
+  await updateTenantIntegrations(supabase, { assistant_name: name, assistant_enabled: true });
 }
