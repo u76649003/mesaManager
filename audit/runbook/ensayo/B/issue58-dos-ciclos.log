@@ -1,0 +1,69 @@
+######## [04:09:09] ciclo 1: revertir S18, S17, S16 (down repetible de #59)
+[2026-12-30T04:09:51Z] == Revertir S18 con audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql
+[2026-12-30T04:10:39Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T04:11:25Z] == Revertir S17 con supabase/rollbacks/20261230020000_ui_create_reservation_tables.down.sql
+[2026-12-30T04:12:33Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T04:13:22Z] == Revertir S16 con audit/runbook/rollbacks/20261230010000_reservation_commitments.down.sql
+[2026-12-30T04:14:38Z]   huella rev = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+  archivos en rollback_archive: alloc_20261230, alloc_20261230_041413_541615, requests, requests_20261230_041413_541615
+######## [04:14:39] ciclo 1: reaplicar S16–S18
+[2026-12-30T04:15:50Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:50Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:51Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:51Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:52Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:52Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:53Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:53Z] == S08 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:54Z] == S09 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:54Z] == S10 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:55Z] == S11 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:55Z] == S12 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:56Z] == S13 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:56Z] == S14 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:57Z] == S15 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:15:58Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T04:16:12Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T04:17:22Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T04:17:34Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T04:17:57Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T04:19:10Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T04:19:15Z] == S18 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T04:19:29Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T04:20:39Z]   huella post = esperada (acl|119 policies|32 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|33 )
+[2026-12-30T04:20:43Z] Ventana terminada en 302 s.
+######## [04:20:43] ciclo 2: revertir S18, S17, S16 (down repetible de #59)
+[2026-12-30T04:21:39Z] == Revertir S18 con audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql
+[2026-12-30T04:23:06Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T04:24:16Z] == Revertir S17 con supabase/rollbacks/20261230020000_ui_create_reservation_tables.down.sql
+[2026-12-30T04:25:50Z]   huella rev = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T04:26:45Z] == Revertir S16 con audit/runbook/rollbacks/20261230010000_reservation_commitments.down.sql
+[2026-12-30T04:28:00Z]   huella rev = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+  archivos en rollback_archive: alloc_20261230, alloc_20261230_041413_541615, alloc_20261230_042746_117649, requests, requests_20261230_041413_541615, requests_20261230_042746_117649
+######## [04:28:01] ciclo 2: reaplicar S16–S18
+[2026-12-30T04:29:17Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:17Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:18Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:18Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:19Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:19Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:20Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:20Z] == S08 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:20Z] == S09 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:21Z] == S10 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:21Z] == S11 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:22Z] == S12 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:22Z] == S13 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:23Z] == S14 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:23Z] == S15 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T04:29:24Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T04:29:35Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T04:30:10Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T04:30:13Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T04:30:23Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T04:31:01Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T04:31:04Z] == S18 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T04:31:22Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T04:32:07Z]   huella post = esperada (acl|119 policies|32 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|33 )
+[2026-12-30T04:32:10Z] Ventana terminada en 176 s.
+######## [04:32:10] FIN

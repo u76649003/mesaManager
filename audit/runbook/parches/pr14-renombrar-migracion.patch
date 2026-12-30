@@ -1,0 +1,43 @@
+diff --git a/AND-004.md b/AND-004.md
+index fbd7a1b..a562e7a 100644
+--- a/AND-004.md
++++ b/AND-004.md
+@@ -25,7 +25,7 @@ La cancelación de la **reserva** pasa por /api/reservations/cancel, con sesión
+ 
+ ## Sesiones y transición
+ 
+-Antes de habilitar esta versión, dejar de emitir enlaces antiguos y conciliar las sesiones anteriores, que carecen de identificador persistido. Esperar a que caduquen o cerrarlas en Stripe, comprobar los cobros pendientes y aplicar la migración `20261216000000_reservation_checkout.sql` antes de usar la nueva versión. Esta PR no modifica ninguna base de datos remota.
++Antes de habilitar esta versión, dejar de emitir enlaces antiguos y conciliar las sesiones anteriores, que carecen de identificador persistido. Esperar a que caduquen o cerrarlas en Stripe, comprobar los cobros pendientes y aplicar la migración `20261230000000_reservation_checkout.sql` antes de usar la nueva versión. Esta PR no modifica ninguna base de datos remota.
+ 
+ Cada reserva admite un anticipo. Una escritura condicional asigna el intento y la [clave de idempotencia de Stripe](https://docs.stripe.com/api/idempotent_requests). El enlace se publica tras persistir la sesión. Cancelar en Checkout deja la reserva pendiente y el reintento abre la misma sesión. Tras la caducidad verificada se asigna otro intento. Un intento sin URL publicada se recupera con la misma clave y caduca a la hora. Una sesión completada pendiente de liquidación queda bloqueada para evitar duplicados. Si falla de forma definitiva, requiere conciliación. La base protege el importe y el método durante el intento y evita reabrir un anticipo pagado.
+ 
+diff --git a/scripts/and004-db.cjs b/scripts/and004-db.cjs
+index 05a318d..19b39cf 100644
+--- a/scripts/and004-db.cjs
++++ b/scripts/and004-db.cjs
+@@ -17,7 +17,7 @@ async function main() {
+       );
+       GRANT ALL ON reservations TO service_role, authenticated;
+     `);
+-    await db.exec(readFileSync('supabase/migrations/20261216000000_reservation_checkout.sql', 'utf8'));
++    await db.exec(readFileSync('supabase/migrations/20261230000000_reservation_checkout.sql', 'utf8'));
+     await db.exec(`
+       SET ROLE authenticated;
+       INSERT INTO reservations VALUES ('pending',1, 1, 15, true, 'online', 'pending');
+diff --git a/scripts/and004-postgres.ps1 b/scripts/and004-postgres.ps1
+index 8b89925..7a6600e 100644
+--- a/scripts/and004-postgres.ps1
++++ b/scripts/and004-postgres.ps1
+@@ -28,7 +28,7 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
+ CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS 'SELECT current_user::text';
+ '@
+     foreach ($migration in Get-ChildItem supabase/migrations/*.sql | Sort-Object Name) {
+-        if ($migration.Name -eq '20261216000000_reservation_checkout.sql') {
++        if ($migration.Name -eq '20261230000000_reservation_checkout.sql') {
+             Invoke-DisposableSql @'
+ INSERT INTO tenants(name,slug) VALUES ('Test','test');
+ INSERT INTO reservations(tenant_id,guest_name,party_size,date,time,is_prepayment,payment_status,payment_method,prepayment_amount)
+diff --git a/supabase/migrations/20261216000000_reservation_checkout.sql b/supabase/migrations/20261230000000_reservation_checkout.sql
+similarity index 100%
+rename from supabase/migrations/20261216000000_reservation_checkout.sql
+rename to supabase/migrations/20261230000000_reservation_checkout.sql
