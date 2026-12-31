@@ -1,0 +1,657 @@
+[2026-12-29T23:35:40Z] #### ventana.sh · modo rehearse · 2026-12-29T23:35:40Z
+[2026-12-29T23:35:40Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:35:41Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:35:41Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:35:43Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:35:44Z] Docker 28.3.2
+[2026-12-29T23:35:45Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:35:46Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:35:47Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:35:48Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:35:49Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:35:50Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:35:51Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:35:52Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:35:53Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:35:53Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:35:54Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:35:55Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:35:56Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:35:57Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:35:58Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:36:10Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:36:10Z] Plan:
+[2026-12-29T23:36:10Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:36:10Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:36:10Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:36:10Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:36:10Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:36:10Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:36:10Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:36:10Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:36:11Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:36:11Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:36:11Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:36:11Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:36:11Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:36:11Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:36:11Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:36:11Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:36:15Z] == S01 · Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:36:25Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|8 )
+[2026-12-29T23:36:59Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
+[2026-12-29T23:36:59Z]   tiempos: acción 18100 ms · huellas 24553 ms
+      suites tras S01: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  function "public.ui_transition_reservation(uuid,text,uuid)"] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not e] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:37:11Z]   hook tras S01 en 11060 ms
+[2026-12-29T23:37:14Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:37:15Z] == S03 · tenants.gemini_api_key
+[2026-12-29T23:37:25Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20260831000000_add_tenant_gemini_api_key.sql
+       [Y/n] y
+      Applying migration 20260831000000_add_tenant_gemini_api_key.sql...
+      Finished supabase db push.
+[2026-12-29T23:37:54Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
+[2026-12-29T23:37:54Z]   tiempos: acción 19155 ms · huellas 19068 ms
+      suites tras S03: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  function "public.ui_transition_reservation(uuid,text,uuid)"] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not e] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:38:00Z]   hook tras S03 en 5150 ms
+[2026-12-29T23:38:03Z] == S04 · service_read
+[2026-12-29T23:38:13Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261215000000_service_read.sql
+       [Y/n] y
+      Applying migration 20261215000000_service_read.sql...
+      Finished supabase db push.
+[2026-12-29T23:38:38Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
+[2026-12-29T23:38:38Z]   tiempos: acción 14693 ms · huellas 18609 ms
+      suites tras S04: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  function "public.ui_transition_reservation(uuid,text,uuid)"] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not e] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:38:44Z]   hook tras S04 en 5324 ms
+[2026-12-29T23:38:47Z] == S05 · reservation_transitions
+[2026-12-29T23:38:57Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261215010000_reservation_transitions.sql
+       [Y/n] y
+      Applying migration 20261215010000_reservation_transitions.sql...
+      Finished supabase db push.
+[2026-12-29T23:39:22Z]   huella post = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
+[2026-12-29T23:39:22Z]   tiempos: acción 14984 ms · huellas 18720 ms
+      suites tras S05: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  function "public.ui_set_table_status(uuid,text)" does not e] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:39:28Z]   hook tras S05 en 5261 ms
+[2026-12-29T23:39:31Z] == S06 · ui_set_table_status
+[2026-12-29T23:39:43Z]   huella pre = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261216000000_ui_set_table_status.sql
+       [Y/n] y
+      Applying migration 20261216000000_ui_set_table_status.sql...
+      Finished supabase db push.
+[2026-12-29T23:40:14Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
+[2026-12-29T23:40:14Z]   tiempos: acción 15648 ms · huellas 25942 ms
+      suites tras S06: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:40:19Z]   hook tras S06 en 4808 ms
+[2026-12-29T23:40:22Z] == S07 · web_form_read_grants
+[2026-12-29T23:40:37Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261216100000_web_form_read_grants.sql
+       [Y/n] y
+      Applying migration 20261216100000_web_form_read_grants.sql...
+      Finished supabase db push.
+[2026-12-29T23:41:02Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
+[2026-12-29T23:41:03Z]   tiempos: acción 15891 ms · huellas 23010 ms
+      suites tras S07: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=FALLA[ERROR:  function "public.ui_get_settings()" does not exist] update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:41:08Z]   hook tras S07 en 5017 ms
+[2026-12-29T23:41:11Z] == S08 · ui_settings
+[2026-12-29T23:41:20Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261217000000_ui_settings.sql
+       [Y/n] y
+      Applying migration 20261217000000_ui_settings.sql...
+      Finished supabase db push.
+[2026-12-29T23:41:55Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
+[2026-12-29T23:41:55Z]   tiempos: acción 14840 ms · huellas 27686 ms
+      suites tras S08: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=FALLA[ERROR:  function public.ui_update_tenant_settings(p_bizum_phone => ] update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:42:00Z]   hook tras S08 en 5113 ms
+[2026-12-29T23:42:03Z] == S09 · ui_settings parcial
+[2026-12-29T23:42:13Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261217010000_ui_tenant_settings_partial.sql
+       [Y/n] y
+      Applying migration 20261217010000_ui_tenant_settings_partial.sql...
+      Finished supabase db push.
+[2026-12-29T23:42:43Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
+[2026-12-29T23:42:43Z]   tiempos: acción 20533 ms · huellas 17531 ms
+      suites tras S09: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S15 anon sigue sin privilegios en tablas y secuencias ] table_groups_grants=FALLA[ERROR:  FAIL G8 owner A no mete mesa de B en su grupo: got [ok 1] e] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=FALLA[ERROR:  FAIL A1 anon sin privilegios en tablas de public: got [12] ] ui_settings=OK(0) update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  anon must not read user_profiles] 
+[2026-12-29T23:42:48Z]   hook tras S09 en 5143 ms
+[2026-12-29T23:42:52Z] == S10 · #30 aislamiento de restaurantes
+[2026-12-29T23:43:06Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229000000_tenant_isolation_hardening.sql
+       [Y/n] y
+      Applying migration 20261229000000_tenant_isolation_hardening.sql...
+      NOTICE (00000): policy "tenant_insert_public" for relation "public.tenants" does not exist, skipping
+      NOTICE (00000): policy "users_insert_public" for relation "public.user_profiles" does not exist, skipping
+      NOTICE (00000): policy "users_insert" for relation "public.user_profiles" does not exist, skipping
+      NOTICE (00000): policy "users_update" for relation "public.user_profiles" does not exist, skipping
+      Finished supabase db push.
+[2026-12-29T23:43:36Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-29T23:43:36Z]   tiempos: acción 20688 ms · huellas 22124 ms
+      suites tras S10: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRU] table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [tru] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=OK(61) ui_settings=OK(0) update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] 
+[2026-12-29T23:43:41Z]   hook tras S10 en 5168 ms
+[2026-12-29T23:43:44Z] == S11 · #35 grants de unir mesas
+[2026-12-29T23:43:54Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229020000_table_groups_write_grants.sql
+       [Y/n] y
+      Applying migration 20261229020000_table_groups_write_grants.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      Finished supabase db push.
+[2026-12-29T23:44:25Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-29T23:44:25Z]   tiempos: acción 21169 ms · huellas 17570 ms
+      suites tras S11: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRU] table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [tru] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=OK(61) ui_settings=OK(0) update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] 
+[2026-12-29T23:44:30Z]   hook tras S11 en 5289 ms
+[2026-12-29T23:44:33Z] == S12 · #37 service_role
+[2026-12-29T23:44:42Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229030000_service_role_grants.sql
+       [Y/n] y
+      Applying migration 20261229030000_service_role_grants.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      Finished supabase db push.
+[2026-12-29T23:45:15Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-29T23:45:15Z]   tiempos: acción 23029 ms · huellas 17574 ms
+      suites tras S12: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRU] table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [tru] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=OK(61) ui_settings=OK(0) update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] 
+[2026-12-29T23:45:21Z]   hook tras S12 en 5195 ms
+[2026-12-29T23:45:24Z] == S13 · #43 RPC del editor del plano
+[2026-12-29T23:45:33Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229100000_ui_floor_editor_rpcs.sql
+       [Y/n] y
+      Applying migration 20261229100000_ui_floor_editor_rpcs.sql...
+      Finished supabase db push.
+[2026-12-29T23:46:00Z]   huella post = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-29T23:46:00Z]   tiempos: acción 17916 ms · huellas 17455 ms
+      suites tras S13: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRU] table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [tru] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=OK(61) ui_settings=OK(0) update_reservation=FALLA[ERROR:  function "public.ui_update_reservation(uuid, jsonb)" does n] web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] 
+[2026-12-29T23:46:06Z]   hook tras S13 en 5335 ms
+[2026-12-29T23:46:09Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:46:18Z]   huella pre = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229120000_ui_update_reservation.sql
+       [Y/n] y
+      Applying migration 20261229120000_ui_update_reservation.sql...
+      Finished supabase db push.
+[2026-12-29T23:46:56Z]   huella post = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-29T23:46:56Z]   tiempos: acción 27531 ms · huellas 17515 ms
+      suites tras S14: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=FALLA[ERROR:  function "public.ui_delete_reservation(uuid)" does not exis] service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRU] table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [tru] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=OK(61) ui_settings=OK(0) update_reservation=OK(38) web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] 
+[2026-12-29T23:47:02Z]   hook tras S14 en 5697 ms
+[2026-12-29T23:47:05Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:47:20Z]   huella pre = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229130000_ui_delete_reservation.sql
+       [Y/n] y
+      Applying migration 20261229130000_ui_delete_reservation.sql...
+      Finished supabase db push.
+[2026-12-29T23:47:58Z]   huella post = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-29T23:47:58Z]   tiempos: acción 22772 ms · huellas 29080 ms
+      suites tras S15: floor_editor=FALLA[ERROR:  FAIL E0 UPDATE directo en tables sigue revocado: got [ok 1]] reservations_rpc_only=OK(24) service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRU] table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [tru] table_status=FALLA[ERROR:  Unexpected privileges] tenant_isolation=OK(61) ui_settings=OK(0) update_reservation=OK(38) web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] 
+[2026-12-29T23:48:04Z]   hook tras S15 en 5290 ms
+[2026-12-29T23:48:07Z] == S16 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:48:17Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-29T23:48:17Z]   puerta abierta para S16
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261216010000_revoke_tables_write.sql
+       [Y/n] y
+      Applying migration 20261216010000_revoke_tables_write.sql...
+      Finished supabase db push.
+[2026-12-29T23:48:51Z]   huella post = esperada (acl|110 policies|32 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|31 )
+[2026-12-29T23:48:51Z]   tiempos: acción 24020 ms · huellas 18960 ms
+      suites tras S16: floor_editor=OK(28) reservations_rpc_only=OK(24) service_read=FALLA[ERROR:  Unexpected privileges] service_role_grants=FALLA[ERROR:  FAIL S16 authenticated: solo las escrituras de #35, sin TRU] table_groups_grants=FALLA[ERROR:  FAIL G23 authenticated sin UPDATE en table_groups: got [tru] table_status=OK(0) tenant_isolation=OK(61) ui_settings=OK(0) update_reservation=OK(38) web_form_read=FALLA[ERROR:  unexpected UPDATE on table_groups for authenticated] 
+[2026-12-29T23:48:57Z]   hook tras S16 en 5191 ms
+[2026-12-29T23:49:00Z] Ventana terminada en 767 s.
+[2026-12-29T23:49:01Z] #### ventana.sh · modo rehearse · 2026-12-29T23:49:01Z
+[2026-12-29T23:49:01Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:49:01Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:49:01Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:49:03Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:49:05Z] Docker 28.3.2
+[2026-12-29T23:49:06Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:49:06Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:49:07Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:49:08Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:49:09Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:49:10Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:49:11Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:49:12Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:49:13Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:49:13Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:49:14Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:49:15Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:49:16Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:49:17Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:49:18Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:49:29Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:49:29Z] Plan:
+[2026-12-29T23:49:29Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:49:29Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:49:29Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:49:29Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:49:29Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:49:29Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:49:29Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:49:29Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:49:30Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:49:30Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:49:30Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:49:30Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:49:30Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:49:30Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:49:30Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:49:30Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:49:33Z] == Revertir S16 con audit/runbook/rollbacks/20261216010000_revoke_tables_write.down.sql
+[2026-12-29T23:50:22Z]   huella rev = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-29T23:50:24Z] #### ventana.sh · modo rehearse · 2026-12-29T23:50:24Z
+[2026-12-29T23:50:24Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:50:24Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:50:24Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:50:26Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:50:27Z] Docker 28.3.2
+[2026-12-29T23:50:29Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:50:29Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:50:30Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:50:31Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:50:37Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:50:38Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:50:44Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:50:50Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:50:51Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:50:52Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:50:53Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:50:54Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:50:55Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:50:56Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:50:57Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:51:09Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:51:09Z] Plan:
+[2026-12-29T23:51:09Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:51:09Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:51:09Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:51:09Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:51:09Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:51:09Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:51:09Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:51:09Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:51:09Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:51:10Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:51:10Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:51:10Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:51:10Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:51:10Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:51:10Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:51:10Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:51:13Z] == Revertir S15 con supabase/rollbacks/20261229130000_ui_delete_reservation.down.sql
+[2026-12-29T23:51:56Z]   huella rev = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-29T23:51:57Z] #### ventana.sh · modo rehearse · 2026-12-29T23:51:57Z
+[2026-12-29T23:51:57Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:51:57Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:51:57Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:51:59Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:52:00Z] Docker 28.3.2
+[2026-12-29T23:52:01Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:52:02Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:52:03Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:52:04Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:52:05Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:52:06Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:52:07Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:52:08Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:52:09Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:52:09Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:52:10Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:52:11Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:52:12Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:52:13Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:52:14Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:52:25Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:52:25Z] Plan:
+[2026-12-29T23:52:25Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:52:25Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:52:25Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:52:26Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:52:26Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:52:26Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:52:26Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:52:26Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:52:26Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:52:26Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:52:26Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:52:26Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:52:26Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:52:26Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:52:27Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:52:27Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:52:29Z] == Revertir S14 con supabase/rollbacks/20261229120000_ui_update_reservation.down.sql
+[2026-12-29T23:53:07Z]   huella rev = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-29T23:53:09Z] #### ventana.sh · modo rehearse · 2026-12-29T23:53:08Z
+[2026-12-29T23:53:09Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:53:09Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:53:09Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:53:11Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:53:12Z] Docker 28.3.2
+[2026-12-29T23:53:13Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:53:14Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:53:15Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:53:16Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:53:16Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:53:17Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:53:18Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:53:19Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:53:20Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:53:20Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:53:21Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:53:22Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:53:23Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:53:24Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:53:25Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:53:36Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:53:36Z] Plan:
+[2026-12-29T23:53:36Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:53:37Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:53:37Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:53:37Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:53:37Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:53:37Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:53:37Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:53:37Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:53:37Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:53:37Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:53:37Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:53:37Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:53:38Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:53:38Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:53:38Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:53:38Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:53:41Z] == Revertir S13 con supabase/rollbacks/20261229100000_ui_floor_editor_rpcs.down.sql
+[2026-12-29T23:54:20Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-29T23:54:21Z] #### ventana.sh · modo rehearse · 2026-12-29T23:54:21Z
+[2026-12-29T23:54:21Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:54:21Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:54:22Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:54:24Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:54:25Z] Docker 28.3.2
+[2026-12-29T23:54:26Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:54:27Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:54:27Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:54:28Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:54:29Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:54:30Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:54:31Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:54:32Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:54:33Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:54:34Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:54:35Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:54:35Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:54:36Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:54:37Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:54:38Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:54:48Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:54:48Z] Plan:
+[2026-12-29T23:54:49Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:54:49Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:54:49Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:54:49Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:54:49Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:54:49Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:54:49Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:54:49Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:54:49Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:54:49Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:54:50Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:54:50Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:54:50Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:54:50Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:54:50Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:54:50Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:54:53Z] == Revertir S12 con supabase/rollbacks/20261229030000_service_role_grants.down.sql
+[2026-12-29T23:55:35Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-29T23:55:37Z] #### ventana.sh · modo rehearse · 2026-12-29T23:55:36Z
+[2026-12-29T23:55:37Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:55:37Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:55:37Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:55:39Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:55:40Z] Docker 28.3.2
+[2026-12-29T23:55:41Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:55:42Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:55:43Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:55:44Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:55:44Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:55:45Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:55:46Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:55:47Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:55:48Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:55:48Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:55:49Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:55:50Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:55:51Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:55:52Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:55:53Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:56:08Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:56:08Z] Plan:
+[2026-12-29T23:56:08Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:56:09Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:56:09Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:56:09Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:56:09Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:56:09Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:56:09Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:56:09Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:56:09Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:56:09Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:56:09Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:56:09Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:56:09Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:56:10Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:56:10Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:56:10Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:56:12Z] == Revertir S11 con supabase/rollbacks/20261229020000_table_groups_write_grants.down.sql
+[2026-12-29T23:56:48Z]   huella rev = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-29T23:56:50Z] #### ventana.sh · modo rehearse · 2026-12-29T23:56:50Z
+[2026-12-29T23:56:50Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:56:50Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:56:50Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:56:52Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:56:54Z] Docker 28.3.2
+[2026-12-29T23:56:55Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:57:02Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:57:03Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:57:03Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:57:04Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:57:05Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:57:06Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:57:07Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:57:08Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:57:08Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:57:09Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:57:10Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:57:11Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:57:11Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:57:12Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:57:23Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:57:23Z] Plan:
+[2026-12-29T23:57:23Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:57:23Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:57:23Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:57:23Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:57:23Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:57:23Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:57:23Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:57:24Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:57:24Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:57:24Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:57:24Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:57:24Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:57:24Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:57:24Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:57:24Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:57:24Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:57:27Z] == Revertir S10 con supabase/rollbacks/20261229000000_tenant_isolation_hardening.down.sql
+[2026-12-29T23:58:08Z]   huella rev = esperada (acl|104 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|2 history|24 )
+[2026-12-29T23:58:14Z] #### ventana.sh · modo rehearse · 2026-12-29T23:58:14Z
+[2026-12-29T23:58:14Z] == Paso 0 · comprobaciones locales · modo rehearse
+[2026-12-29T23:58:14Z] repositorio: u76649003/p0-25-runbook-ventana @ 64b2406 · migraciones: /tmp/p025rb_ensayo/release
+[2026-12-29T23:58:14Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar
+[2026-12-29T23:58:16Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-29T23:58:18Z] Docker 28.3.2
+[2026-12-29T23:58:19Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-29T23:58:19Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-29T23:58:20Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-29T23:58:21Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-29T23:58:22Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-29T23:58:23Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-29T23:58:23Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-29T23:58:24Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-29T23:58:25Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-29T23:58:26Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-29T23:58:26Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-29T23:58:27Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-29T23:58:28Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-29T23:58:29Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-29T23:58:30Z]   S16 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-29T23:58:41Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas.txt (312 líneas)
+[2026-12-29T23:58:41Z] Plan:
+[2026-12-29T23:58:41Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-29T23:58:41Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-29T23:58:41Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-29T23:58:41Z]   S04 [apply] 20261215000000 service_read
+[2026-12-29T23:58:41Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-29T23:58:41Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-29T23:58:41Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-29T23:58:42Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-29T23:58:42Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-29T23:58:42Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-29T23:58:42Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-29T23:58:42Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-29T23:58:42Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-29T23:58:42Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-29T23:58:42Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-29T23:58:42Z]   S16 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-29T23:58:46Z] == S01 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:46Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:46Z] == S03 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:47Z] == S04 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:47Z] == S05 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:48Z] == S06 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:48Z] == S07 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:49Z] == S08 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:50Z] == S09 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-29T23:58:51Z] == S10 · #30 aislamiento de restaurantes
+[2026-12-29T23:59:00Z]   huella pre = «rev» ensayada de S10 (estado tras revertir el paso): se acepta como punto de partida
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229000000_tenant_isolation_hardening.sql
+       [Y/n] y
+      Applying migration 20261229000000_tenant_isolation_hardening.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      NOTICE (00000): policy "tenant_insert_public" for relation "public.tenants" does not exist, skipping
+      NOTICE (00000): policy "users_insert_public" for relation "public.user_profiles" does not exist, skipping
+      NOTICE (00000): policy "users_insert" for relation "public.user_profiles" does not exist, skipping
+      NOTICE (00000): policy "users_update" for relation "public.user_profiles" does not exist, skipping
+      Finished supabase db push.
+[2026-12-29T23:59:25Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-29T23:59:25Z]   tiempos: acción 15865 ms · huellas 17307 ms
+[2026-12-29T23:59:29Z] == S11 · #35 grants de unir mesas
+[2026-12-29T23:59:38Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229020000_table_groups_write_grants.sql
+       [Y/n] y
+      Applying migration 20261229020000_table_groups_write_grants.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      Finished supabase db push.
+[2026-12-30T00:00:15Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-30T00:00:15Z]   tiempos: acción 26737 ms · huellas 17832 ms
+[2026-12-30T00:00:18Z] == S12 · #37 service_role
+[2026-12-30T00:00:27Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229030000_service_role_grants.sql
+       [Y/n] y
+      Applying migration 20261229030000_service_role_grants.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      Finished supabase db push.
+[2026-12-30T00:00:59Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-30T00:00:59Z]   tiempos: acción 21820 ms · huellas 17171 ms
+[2026-12-30T00:01:03Z] == S13 · #43 RPC del editor del plano
+[2026-12-30T00:01:17Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229100000_ui_floor_editor_rpcs.sql
+       [Y/n] y
+      Applying migration 20261229100000_ui_floor_editor_rpcs.sql...
+      Finished supabase db push.
+[2026-12-30T00:01:43Z]   huella post = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-30T00:01:43Z]   tiempos: acción 17465 ms · huellas 22181 ms
+[2026-12-30T00:01:46Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-30T00:01:56Z]   huella pre = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229120000_ui_update_reservation.sql
+       [Y/n] y
+      Applying migration 20261229120000_ui_update_reservation.sql...
+      Finished supabase db push.
+[2026-12-30T00:02:39Z]   huella post = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-30T00:02:39Z]   tiempos: acción 33217 ms · huellas 18346 ms
+[2026-12-30T00:02:43Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-30T00:02:52Z]   huella pre = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229130000_ui_delete_reservation.sql
+       [Y/n] y
+      Applying migration 20261229130000_ui_delete_reservation.sql...
+      Finished supabase db push.
+[2026-12-30T00:03:20Z]   huella post = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T00:03:20Z]   tiempos: acción 19109 ms · huellas 17294 ms
+[2026-12-30T00:03:24Z] == S16 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T00:03:33Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T00:03:33Z]   puerta abierta para S16
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/verificar/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261216010000_revoke_tables_write.sql
+       [Y/n] y
+      Applying migration 20261216010000_revoke_tables_write.sql...
+      Finished supabase db push.
+[2026-12-30T00:04:02Z]   huella post = esperada (acl|110 policies|32 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|31 )
+[2026-12-30T00:04:02Z]   tiempos: acción 18640 ms · huellas 17865 ms
+[2026-12-30T00:04:04Z] Ventana terminada en 321 s.

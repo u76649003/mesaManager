@@ -1,0 +1,275 @@
+[2026-12-30T13:57:30Z] #### ventana.sh · modo rehearse · 2026-12-30T13:57:30Z
+[2026-12-30T13:57:30Z] == Paso 0 · comprobaciones locales · modo rehearse · plan B
+[2026-12-30T13:57:30Z] repositorio: u76649003/p0-25-runbook-ventana @ 766cf83 · migraciones: /tmp/p025rb_ensayo/B/release
+[2026-12-30T13:57:30Z] directorio de trabajo (fuera del repo): C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd
+[2026-12-30T13:57:32Z] Supabase CLI 2.108.0 (ensayada: 2.108.0)
+[2026-12-30T13:57:34Z] Docker 28.3.2
+[2026-12-30T13:57:35Z]   S02 ok 20261215121301_add_waiter_assigned_tables.sql (sha256 f571f031decd)
+[2026-12-30T13:57:35Z]   S03 ok 20260831000000_add_tenant_gemini_api_key.sql (sha256 a664585d6839)
+[2026-12-30T13:57:36Z]   S04 ok 20261215000000_service_read.sql (sha256 7aa6999b2011)
+[2026-12-30T13:57:37Z]   S05 ok 20261215010000_reservation_transitions.sql (sha256 6277b7083dbd)
+[2026-12-30T13:57:38Z]   S06 ok 20261216000000_ui_set_table_status.sql (sha256 b2c81620ea5c)
+[2026-12-30T13:57:39Z]   S07 ok 20261216100000_web_form_read_grants.sql (sha256 e386d7178ff9)
+[2026-12-30T13:57:39Z]   S08 ok 20261217000000_ui_settings.sql (sha256 342d944de3e1)
+[2026-12-30T13:57:40Z]   S09 ok 20261217010000_ui_tenant_settings_partial.sql (sha256 5f120a2d0363)
+[2026-12-30T13:57:42Z]   S10 ok 20261229000000_tenant_isolation_hardening.sql (sha256 76a11fba3ff3)
+[2026-12-30T13:57:43Z]   S11 ok 20261229020000_table_groups_write_grants.sql (sha256 21d0db6103f4)
+[2026-12-30T13:57:49Z]   S12 ok 20261229030000_service_role_grants.sql (sha256 08807351a6bc)
+[2026-12-30T13:57:50Z]   S13 ok 20261229100000_ui_floor_editor_rpcs.sql (sha256 4194fa9bfcc1)
+[2026-12-30T13:57:51Z]   S14 ok 20261229120000_ui_update_reservation.sql (sha256 0d86493d85c3)
+[2026-12-30T13:57:51Z]   S15 ok 20261229130000_ui_delete_reservation.sql (sha256 9d4b81f918ef)
+[2026-12-30T13:57:52Z]   S16 ok 20261230010000_reservation_commitments.sql (sha256 45246a0a75dc)
+[2026-12-30T13:57:53Z]   S17 ok 20261230020000_ui_create_reservation_tables.sql (sha256 f2c7feee1166)
+[2026-12-30T13:57:54Z]   S18 ok 20261230030000_ui_settings_write_rpcs.sql (sha256 e26c0268c3aa)
+[2026-12-30T13:57:55Z]   S19 ok 20261230050000_ui_delete_waiter_inactive.sql (sha256 83e789a7adee)
+[2026-12-30T13:58:01Z]   S20 ok 20261216010000_revoke_tables_write.sql (sha256 8ce61f6bbe83)
+[2026-12-30T13:58:02Z]   S21 ok 20261230040000_revoke_authenticated_writes.sql (sha256 a9328b303f6b)
+[2026-12-30T13:58:28Z] huellas esperadas: /c/Users/JUSTO/orca/workspaces/mesaManager/p0-25-sql-audit/audit/runbook/huellas-esperadas-B.txt (432 líneas)
+[2026-12-30T13:58:28Z] copia cifrada presente y con el hash esperado (cc6dd8c40c45); no se descifra
+[2026-12-30T13:58:29Z] Plan:
+[2026-12-30T13:58:29Z]   S01 [repair]       -       Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-30T13:58:29Z]   S02 [marker] 20261215121301 Marcador #42 (ya registrado en remoto; solo se comprueba)
+[2026-12-30T13:58:29Z]   S03 [apply] 20260831000000 tenants.gemini_api_key
+[2026-12-30T13:58:29Z]   S04 [apply] 20261215000000 service_read
+[2026-12-30T13:58:34Z]   S05 [apply] 20261215010000 reservation_transitions
+[2026-12-30T13:58:34Z]   S06 [apply] 20261216000000 ui_set_table_status
+[2026-12-30T13:58:34Z]   S07 [apply] 20261216100000 web_form_read_grants
+[2026-12-30T13:58:34Z]   S08 [apply] 20261217000000 ui_settings
+[2026-12-30T13:58:34Z]   S09 [apply] 20261217010000 ui_settings parcial
+[2026-12-30T13:58:35Z]   S10 [apply] 20261229000000 #30 aislamiento de restaurantes
+[2026-12-30T13:58:35Z]   S11 [apply] 20261229020000 #35 grants de unir mesas
+[2026-12-30T13:58:35Z]   S12 [apply] 20261229030000 #37 service_role
+[2026-12-30T13:58:35Z]   S13 [apply] 20261229100000 #43 RPC del editor del plano
+[2026-12-30T13:58:35Z]   S14 [apply] 20261229120000 #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-30T13:58:35Z]   S15 [apply] 20261229130000 #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-30T13:58:35Z]   S16 [apply] 20261230010000 #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T13:58:35Z]   S17 [apply] 20261230020000 #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T13:58:35Z]   S18 [apply] 20261230030000 #62 RPC de ajustes, personal, plano e importador (no retira nada)
+[2026-12-30T13:58:35Z]   S19 [apply] 20261230050000 #77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+[2026-12-30T13:58:36Z]   S20 [gated] 20261216010000 revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T13:58:36Z]   S21 [gated] 20261230040000 #63 revoke de escrituras directas de authenticated (SOLO con la web y el Android de #62 desplegados)
+[2026-12-30T13:58:40Z] == S01 · Reparar el registro: 9 versiones presentes sin registrar
+[2026-12-30T13:58:51Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|8 )
+[2026-12-30T13:59:37Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
+[2026-12-30T13:59:37Z]   tiempos: acción 28518 ms · huellas 22349 ms
+[2026-12-30T13:59:41Z] == S02 ya aplicado (registrado): se omite; su resultado se valida con la huella pre del siguiente paso pendiente
+[2026-12-30T13:59:42Z] == S03 · tenants.gemini_api_key
+[2026-12-30T14:00:02Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|17 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20260831000000_add_tenant_gemini_api_key.sql
+       [Y/n] y
+      Applying migration 20260831000000_add_tenant_gemini_api_key.sql...
+      Finished supabase db push.
+[2026-12-30T14:00:33Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
+[2026-12-30T14:00:34Z]   tiempos: acción 15773 ms · huellas 33851 ms
+[2026-12-30T14:00:37Z] == S04 · service_read
+[2026-12-30T14:00:48Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|18 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261215000000_service_read.sql
+       [Y/n] y
+      Applying migration 20261215000000_service_read.sql...
+      Finished supabase db push.
+[2026-12-30T14:01:28Z]   huella post = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
+[2026-12-30T14:01:28Z]   tiempos: acción 29862 ms · huellas 19491 ms
+[2026-12-30T14:01:32Z] == S05 · reservation_transitions
+[2026-12-30T14:01:40Z]   huella pre = esperada (acl|77 policies|36 functions|7 secdef|5 columns|45 triggers|7 schemas|1 history|19 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261215010000_reservation_transitions.sql
+       [Y/n] y
+      Applying migration 20261215010000_reservation_transitions.sql...
+      Finished supabase db push.
+[2026-12-30T14:02:11Z]   huella post = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
+[2026-12-30T14:02:11Z]   tiempos: acción 20244 ms · huellas 17581 ms
+[2026-12-30T14:02:15Z] == S06 · ui_set_table_status
+[2026-12-30T14:02:25Z]   huella pre = esperada (acl|80 policies|36 functions|8 secdef|6 columns|45 triggers|7 schemas|1 history|20 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261216000000_ui_set_table_status.sql
+       [Y/n] y
+      Applying migration 20261216000000_ui_set_table_status.sql...
+      Finished supabase db push.
+[2026-12-30T14:02:49Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
+[2026-12-30T14:02:49Z]   tiempos: acción 14294 ms · huellas 18550 ms
+[2026-12-30T14:02:53Z] == S07 · web_form_read_grants
+[2026-12-30T14:03:09Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|21 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261216100000_web_form_read_grants.sql
+       [Y/n] y
+      Applying migration 20261216100000_web_form_read_grants.sql...
+      Finished supabase db push.
+[2026-12-30T14:03:57Z]   huella post = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
+[2026-12-30T14:03:57Z]   tiempos: acción 26606 ms · huellas 36266 ms
+[2026-12-30T14:04:02Z] == S08 · ui_settings
+[2026-12-30T14:04:13Z]   huella pre = esperada (acl|83 policies|36 functions|9 secdef|7 columns|45 triggers|7 schemas|1 history|22 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261217000000_ui_settings.sql
+       [Y/n] y
+      Applying migration 20261217000000_ui_settings.sql...
+      Finished supabase db push.
+[2026-12-30T14:04:43Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
+[2026-12-30T14:04:43Z]   tiempos: acción 15451 ms · huellas 19073 ms
+[2026-12-30T14:04:47Z] == S09 · ui_settings parcial
+[2026-12-30T14:04:56Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|23 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261217010000_ui_tenant_settings_partial.sql
+       [Y/n] y
+      Applying migration 20261217010000_ui_tenant_settings_partial.sql...
+      Finished supabase db push.
+[2026-12-30T14:05:32Z]   huella post = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
+[2026-12-30T14:05:32Z]   tiempos: acción 26137 ms · huellas 17439 ms
+[2026-12-30T14:05:35Z] == S10 · #30 aislamiento de restaurantes
+[2026-12-30T14:05:44Z]   huella pre = esperada (acl|103 policies|36 functions|16 secdef|14 columns|45 triggers|7 schemas|1 history|24 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229000000_tenant_isolation_hardening.sql
+       [Y/n] y
+      Applying migration 20261229000000_tenant_isolation_hardening.sql...
+      NOTICE (00000): policy "tenant_insert_public" for relation "public.tenants" does not exist, skipping
+      NOTICE (00000): policy "users_insert_public" for relation "public.user_profiles" does not exist, skipping
+      NOTICE (00000): policy "users_insert" for relation "public.user_profiles" does not exist, skipping
+      NOTICE (00000): policy "users_update" for relation "public.user_profiles" does not exist, skipping
+      Finished supabase db push.
+[2026-12-30T14:06:17Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+[2026-12-30T14:06:17Z]   tiempos: acción 22198 ms · huellas 18710 ms
+[2026-12-30T14:06:21Z] == S11 · #35 grants de unir mesas
+[2026-12-30T14:06:31Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|47 triggers|7 schemas|2 history|25 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229020000_table_groups_write_grants.sql
+       [Y/n] y
+      Applying migration 20261229020000_table_groups_write_grants.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      Finished supabase db push.
+[2026-12-30T14:06:58Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+[2026-12-30T14:06:58Z]   tiempos: acción 16933 ms · huellas 18511 ms
+[2026-12-30T14:07:02Z] == S12 · #37 service_role
+[2026-12-30T14:07:13Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|49 triggers|7 schemas|2 history|26 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229030000_service_role_grants.sql
+       [Y/n] y
+      Applying migration 20261229030000_service_role_grants.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      Finished supabase db push.
+[2026-12-30T14:08:08Z]   huella post = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+[2026-12-30T14:08:08Z]   tiempos: acción 41641 ms · huellas 22703 ms
+[2026-12-30T14:08:12Z] == S13 · #43 RPC del editor del plano
+[2026-12-30T14:08:25Z]   huella pre = esperada (acl|94 policies|34 functions|21 secdef|15 columns|51 triggers|7 schemas|2 history|27 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229100000_ui_floor_editor_rpcs.sql
+       [Y/n] y
+      Applying migration 20261229100000_ui_floor_editor_rpcs.sql...
+      Finished supabase db push.
+[2026-12-30T14:09:33Z]   huella post = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+[2026-12-30T14:09:33Z]   tiempos: acción 51720 ms · huellas 27337 ms
+[2026-12-30T14:09:36Z] == S14 · #49 ui_update_reservation (editar reservas por RPC)
+[2026-12-30T14:09:52Z]   huella pre = esperada (acl|104 policies|34 functions|25 secdef|18 columns|51 triggers|7 schemas|2 history|28 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229120000_ui_update_reservation.sql
+       [Y/n] y
+      Applying migration 20261229120000_ui_update_reservation.sql...
+      Finished supabase db push.
+[2026-12-30T14:10:49Z]   huella post = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+[2026-12-30T14:10:49Z]   tiempos: acción 46086 ms · huellas 20132 ms
+[2026-12-30T14:10:52Z] == S15 · #50 ui_delete_reservation (borrar reservas por RPC)
+[2026-12-30T14:11:09Z]   huella pre = esperada (acl|107 policies|34 functions|26 secdef|19 columns|51 triggers|7 schemas|2 history|29 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261229130000_ui_delete_reservation.sql
+       [Y/n] y
+      Applying migration 20261229130000_ui_delete_reservation.sql...
+      Finished supabase db push.
+[2026-12-30T14:12:03Z]   huella post = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+[2026-12-30T14:12:03Z]   tiempos: acción 43362 ms · huellas 25638 ms
+[2026-12-30T14:12:12Z] == S16 · #54 (sustituye a #46/#21/#32) asignaciones físicas, claves idempotentes, ui_update_reservation ampliada
+[2026-12-30T14:12:21Z]   huella pre = esperada (acl|110 policies|34 functions|27 secdef|20 columns|51 triggers|7 schemas|2 history|30 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261230010000_reservation_commitments.sql
+       [Y/n] y
+      Applying migration 20261230010000_reservation_commitments.sql...
+      Finished supabase db push.
+[2026-12-30T14:12:57Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+[2026-12-30T14:12:57Z]   tiempos: acción 26047 ms · huellas 17822 ms
+[2026-12-30T14:13:01Z] == S17 · #55 (sustituye a #51) ui_create_reservation: restaurante de sala/mesas/grupo y table_ids
+[2026-12-30T14:13:12Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|31 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261230020000_ui_create_reservation_tables.sql
+       [Y/n] y
+      Applying migration 20261230020000_ui_create_reservation_tables.sql...
+      Finished supabase db push.
+[2026-12-30T14:14:07Z]   huella post = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+[2026-12-30T14:14:07Z]   tiempos: acción 44249 ms · huellas 21048 ms
+[2026-12-30T14:14:12Z] == S18 · #62 RPC de ajustes, personal, plano e importador (no retira nada)
+[2026-12-30T14:14:22Z]   huella pre = esperada (acl|119 policies|34 functions|34 secdef|25 columns|55 triggers|10 schemas|3 history|32 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261230030000_ui_settings_write_rpcs.sql
+       [Y/n] y
+      Applying migration 20261230030000_ui_settings_write_rpcs.sql...
+      Finished supabase db push.
+[2026-12-30T14:15:13Z]   huella post = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 )
+[2026-12-30T14:15:13Z]   tiempos: acción 40470 ms · huellas 19502 ms
+[2026-12-30T14:15:18Z] == S19 · #77 ui_delete_waiter solo borra personal inactivo (no retira nada)
+[2026-12-30T14:15:34Z]   huella pre = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|33 )
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261230050000_ui_delete_waiter_inactive.sql
+       [Y/n] y
+      Applying migration 20261230050000_ui_delete_waiter_inactive.sql...
+      Finished supabase db push.
+[2026-12-30T14:17:02Z]   huella post = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 )
+[2026-12-30T14:17:03Z]   tiempos: acción 67007 ms · huellas 36027 ms
+[2026-12-30T14:17:07Z] == S20 · revoke_tables_write (SOLO con la web nueva desplegada)
+[2026-12-30T14:17:21Z]   huella pre = esperada (acl|175 policies|34 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|34 )
+[2026-12-30T14:17:21Z]   puerta abierta para S20
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261216010000_revoke_tables_write.sql
+       [Y/n] y
+      Applying migration 20261216010000_revoke_tables_write.sql...
+      Finished supabase db push.
+[2026-12-30T14:19:02Z]   huella post = esperada (acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 )
+[2026-12-30T14:19:02Z]   tiempos: acción 79080 ms · huellas 33091 ms
+[2026-12-30T14:19:08Z] == S21 · #63 revoke de escrituras directas de authenticated (SOLO con la web y el Android de #62 desplegados)
+[2026-12-30T14:19:29Z]   huella pre = esperada (acl|175 policies|32 functions|44 secdef|33 columns|55 triggers|10 schemas|3 history|35 )
+[2026-12-30T14:19:29Z]   puerta abierta para S21
+      Using workdir C:\Users\JUSTO\AppData\Local\Temp/p025rb_ensayo/B/restaurar_fwd/workdir
+      Connecting to local database...
+      Do you want to push these migrations to the local database?
+       • 20261230040000_revoke_authenticated_writes.sql
+       [Y/n] y
+      Applying migration 20261230040000_revoke_authenticated_writes.sql...
+      NOTICE (42P06): schema "app_private" already exists, skipping
+      NOTICE (00000): defaults de supabase_admin sin cambiar (sin permiso)
+      Finished supabase db push.
+[2026-12-30T14:20:14Z]   huella post = esperada (acl|174 policies|32 functions|44 secdef|33 columns|57 triggers|10 schemas|3 history|36 )
+[2026-12-30T14:20:14Z]   tiempos: acción 27546 ms · huellas 32426 ms
+[2026-12-30T14:20:20Z] Ventana terminada en 1303 s.
