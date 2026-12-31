@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { settingsErrorMessage } from '@/lib/supabase/settingsErrors';
 import { parseAndCreateRoomsFromImage } from '@/app/actions/layoutParser';
+import { floorImportErrorMessage } from '@/lib/floorImportMessages';
 import type { Room } from '@/types';
 
 interface RoomModalProps {
@@ -125,17 +126,8 @@ export function RoomModal({ onRoomChange }: RoomModalProps) {
         const parseResult = await parseAndCreateRoomsFromImage(base64Data, imageFile.type, finalImageUrl || '');
 
         if (!parseResult.success) {
-          if (parseResult.error === 'GEMINI_KEY_MISSING') {
-            toast.error(
-              "Falta la configuración de IA. Por favor, añade GEMINI_API_KEY a tu archivo .env.local y reinicia la aplicación.",
-              { id: toastId, duration: 8000 }
-            );
-          } else {
-            toast.error(
-              `Error al procesar el plano: ${parseResult.error || 'error desconocido'}`,
-              { id: toastId }
-            );
-          }
+          // #87: sin clave de IA el servidor no crea nada y el aviso va tal cual (sin texto técnico).
+          toast.error(floorImportErrorMessage(parseResult), { id: toastId, duration: 8000 });
           setIsUploading(false);
           return;
         }
