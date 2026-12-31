@@ -10,6 +10,7 @@
     "test:assistant": "npx tsx --test src/lib/assistant/intents.test.ts",
     "test:reservations": "npx tsx --test src/lib/reservationRequest.test.ts src/lib/reservationTables.test.ts",
     "test:settings": "npx tsx --test src/lib/supabase/settingsErrors.test.ts src/lib/siteUrl.test.ts src/lib/formErrors.test.ts",
+    "test:floor-import": "npx tsx --test src/lib/floorImportCore.test.ts",
     "test:register": "npx tsx --test src/lib/registerTenantCore.test.ts src/lib/loginErrors.test.ts"
   },
   "dependencies": {

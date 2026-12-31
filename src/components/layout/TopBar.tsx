@@ -27,6 +27,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { parseAndCreateRoomsFromImage } from '@/app/actions/layoutParser';
+import { FLOOR_IMPORT_UNAVAILABLE_CODE, floorImportErrorMessage } from '@/lib/floorImportMessages';
 
 interface TopBarProps {
   room: Room;
@@ -109,16 +110,12 @@ export function TopBar({
         const parseResult = await parseAndCreateRoomsFromImage(base64Data, file.type, publicUrl);
 
         if (!parseResult.success) {
-          if (parseResult.error === 'GEMINI_KEY_MISSING') {
-            toast.error(
-              "Falta la configuración de IA. Por favor, añade GEMINI_API_KEY a tu archivo .env.local y reinicia la aplicación.",
-              { id: toastId, duration: 8000 }
-            );
-          } else {
-            toast.error(
-              `Error al procesar el plano: ${parseResult.error || 'error desconocido'}`,
-              { id: toastId }
-            );
+          // #87: sin clave de IA el servidor no crea nada y el aviso va tal cual (sin texto técnico).
+          toast.error(floorImportErrorMessage(parseResult), { id: toastId, duration: 8000 });
+          // No disponible vale para todos los archivos: no se sigue subiendo el resto.
+          if (parseResult.code === FLOOR_IMPORT_UNAVAILABLE_CODE) {
+            hadError = true;
+            break;
           }
           hadError = true;
           continue;

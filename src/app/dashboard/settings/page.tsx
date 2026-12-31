@@ -25,6 +25,7 @@ import type { Room, TableType, Shift } from '@/types';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { NETWORK_MESSAGE, settingsErrorMessage } from '@/lib/supabase/settingsErrors';
+import { roomDeleteConfirmMessage } from '@/lib/roomDeleteConfirm';
 
 export default function SettingsPage() {
   const isMobile = useIsMobile();
@@ -68,9 +69,16 @@ export default function SettingsPage() {
       }));
     } catch (err) { reportError('guardar el salón', err); }
   };
-  const removeRoom = async (id: string) => {
+  const removeRoom = async (id: string, roomName: string) => {
     try {
       const { supabase, rpc } = await settingsRpc();
+      // #88: si el salón tiene mesas (o no se pueden contar), se pide confirmación antes de borrar.
+      const { count, error: countError } = await supabase
+        .from('tables')
+        .select('id', { count: 'exact', head: true })
+        .eq('room_id', id);
+      const question = roomDeleteConfirmMessage(roomName, countError ? null : (count ?? null));
+      if (question && !window.confirm(question)) return;
       await rpc.deleteRoom(supabase, id);
       useFloorStore.setState((s) => ({
         rooms: s.rooms.filter((r) => r.id !== id)
@@ -1203,7 +1211,7 @@ export default function SettingsPage() {
                               <span>Editar</span>
                             </button>
                             <button
-                              onClick={() => removeRoom(room.id)}
+                              onClick={() => removeRoom(room.id, room.name)}
                               disabled={rooms.length <= 1}
                               className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-650 hover:text-red-750 border border-red-200 disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer"
                             >
